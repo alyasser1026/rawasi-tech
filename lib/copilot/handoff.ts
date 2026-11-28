@@ -69,7 +69,10 @@ export function getVerifiedActionContact(args: Record<string, unknown>, context:
 
 export function hasExplicitHandoffRequest(message: string): boolean {
   const text = normalizeText(message);
-  return /(?:حولني|حولوني|حوّلني|تحويل|اتكلم مع|اكلم|كلموني|يكلموني|يتواصل معايا|يتواصل معي|تواصل معايا|تواصل معي|تواصل مع).{0,32}(?:مهندس|المهندس|فريق|الفريق|مبيعات|المبيعات|مسؤول|بشر|موظف|خدمه العملاء)/.test(text)
+  if (/(?:ازاي|كيف|ايه الخطوات)/.test(text) && /(?:لو\s+محتاج|لو\s+عايز|لو\s+حبيت)/.test(text)) {
+    return false;
+  }
+  return /(?:حولني|حولوني|حوّلني|تحويل|اتحول|احول|اتكلم مع|اكلم|كلموني|يكلموني|يتواصل معايا|يتواصل معي|تواصل معايا|تواصل معي|تواصل مع).{0,32}(?:مهندس|المهندس|فريق|الفريق|مبيعات|المبيعات|مسؤول|بشر|انسان|موظف|خدمه العملاء)/.test(text)
     || /(?:عايز|عاوز|اريد|محتاج).{0,15}(?:مهندس|موظف|بني ادم).{0,15}(?:يكلمني|يتواصل|اكلمه)/.test(text)
     || /(?:speak|talk|connect|transfer|escalate).{0,24}(?:human|person|agent|engineer|sales|support)/i.test(text)
     || /(?:call me|contact me|human please|engineer please)/i.test(text);
@@ -101,6 +104,49 @@ function resolveConsent(messages: string[], accepts: (message: string) => boolea
 
 export const resolveHandoffConsent = (userMessages: string[]): boolean => resolveConsent(userMessages, hasExplicitHandoffRequest);
 export const resolveSubmissionConsent = (userMessages: string[]): boolean => resolveConsent(userMessages, hasExplicitSubmissionRequest);
+
+const SAVED_CONTACT_PROMPT_PATTERN = /(?:بيانات تواصل محفوظة|باسمك ورقمك المحفوظ|أحوّلك.*(?:المحفوظ|البيانات دي)|تحب أحوّلك للفريق المختص بيهم)/;
+const SAVED_CONTACT_CONFIRM_PATTERN = /(?:ايوه|أيوة|أيوه|نعم|تمام|ماشي|موافق|اكد|أكد|بيهم|بنفس البيانات|حولني|حول|اتفضل|yes|ok|confirm)/i;
+
+/**
+ * Prevents silent escalation using browser-prefilled profile/localStorage details unless the
+ * customer either typed their phone digits in chat OR explicitly confirmed after being asked.
+ */
+export function isHandoffContactConfirmedInChat(params: {
+  customerPhone?: string;
+  userMessages?: string[];
+  history?: Array<{ role: string; text: string }>;
+}): boolean {
+  if (isCopilotVerifiedHandoffDisabled()) return true;
+  const phoneDigits = normalizeDigits(params.customerPhone || '').replace(/\D/g, '');
+  if (phoneDigits.length < 8) return false;
+  const userMsgs = params.userMessages || [];
+  if (userMsgs.some(m => normalizeDigits(m).replace(/\D/g, '').includes(phoneDigits))) {
+    return true;
+  }
+  const hist = params.history || [];
+  let askedSavedPrompt = false;
+  let confirmed = false;
+  for (const turn of hist) {
+    if ((turn.role === 'assistant' || turn.role === 'model') && SAVED_CONTACT_PROMPT_PATTERN.test(turn.text || '')) {
+      askedSavedPrompt = true;
+      confirmed = false;
+    } else if (askedSavedPrompt && turn.role === 'user') {
+      if (hasActionRefusal(turn.text || '')) confirmed = false;
+      else if (SAVED_CONTACT_CONFIRM_PATTERN.test(normalizeText(turn.text || ''))) confirmed = true;
+    }
+  }
+  if (askedSavedPrompt && userMsgs.length > 0) {
+    const latestUser = userMsgs[userMsgs.length - 1] || '';
+    if (hasActionRefusal(latestUser)) return false;
+    if (SAVED_CONTACT_CONFIRM_PATTERN.test(normalizeText(latestUser))) return true;
+  }
+  return confirmed;
+}
+
+export function buildSavedContactConfirmationPrompt(name: string, phone: string): string {
+  return `لقيت بيانات تواصل محفوظة عندك (${name} — ${phone}). أحوّلك للفريق المختص باسمك ورقمك المحفوظ، ولا تحب تكتب اسم ورقم تاني للتأكيد؟`;
+}
 
 const HANDOFF_SUCCESS = /(?:تم\s+(?:تحويل|ارسال|إرسال|تسجيل)|حو[ّ]?لت|سجلت|سجّلت|بعت(?:ت)?|اتحول).{0,65}(?:مهندس|فريق|مبيعات|مختص|استفسار|متابعه|متابعة|طلب|بيانات|تفاصيل)|(?:هيتواصل|هيكلمك|سيتواصل|سيتصل).{0,45}(?:المهندس|الفريق|المختص)|(?:transferred|forwarded|escalated|registered|submitted).{0,35}(?:request|engineer|team|sales|contact)/i;
 const HANDOFF_TIME_PROMISE = /(?:هيرد|سيرد|هيتواصل|سيتواصل|هيكلمك|سيتصل|يتواصل\s+معاك).{0,30}(?:خلال|في\s+خلال|بعد).{0,18}(?:دقائق|دقايق|دقيقه|ساعه|ساعات)/i;

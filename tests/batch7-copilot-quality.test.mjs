@@ -125,11 +125,13 @@ test('7.1 splitCompoundProductQueries splits open misses #3 & #4 cleanly, enforc
   assert.equal(offRes.truncatedCount, 0);
 });
 
-test('7.1 execSearchProducts runs sub-queries and returns groupedResults per category', async () => {
+test('7.1 execSearchProducts runs sub-queries and returns groupedResults per category while filtering industrial sensors on security intent', async () => {
   const { tools } = makeToolsMocks();
   const sampleRows = [
     { id: 'c1', code: 'KC-MC30M', name: 'كاميرا خارجية كوكوم', category: 'low_current', brand: 'Kocom', price: 4455, in_stock: true, specs: [] },
-    { id: 's1', code: 'BURGLAR SENSOR', name: 'حساس مغناطيسي للوحات إنذار', category: 'safety_sensors', brand: 'Kocom', price: 248, in_stock: true, specs: [] },
+    { id: 'ind1', code: 'XS612B1NAM12', name: 'حساس تقارب صناعي تليميكانيك', category: 'electrical', brand: 'Telemecanique', price: 1882, featured: true, in_stock: true, specs: [] },
+    { id: 's1', code: 'BURGLAR SENSOR', name: 'حساس مغناطيسي للوحات إنذار', category: 'safety_sensors', brand: 'Kocom', price: 248, featured: false, in_stock: true, specs: [] },
+    { id: 's2', code: 'k-024-1', name: 'حساس حركة كيون', category: 'safety_sensors', brand: 'Keyon', price: 597.5, featured: false, in_stock: true, specs: [] },
     { id: 'l1', code: 'LDLZE000006', name: 'كالون سمارت ليزن D01', category: 'smart_home', brand: 'Lizen', price: 7828, in_stock: true, specs: [] },
     { id: 'a1', code: 'MCP-3165', name: 'زر إنذار يدوي هانيويل', category: 'safety_sensors', brand: 'Honeywell', price: 941, in_stock: true, specs: [] },
   ];
@@ -141,9 +143,9 @@ test('7.1 execSearchProducts runs sub-queries and returns groupedResults per cat
         select: () => q,
         or(expr) {
           if (expr.includes('كاميرا')) state.rows = [sampleRows[0]];
-          else if (expr.includes('حساس')) state.rows = [sampleRows[1]];
-          else if (expr.includes('كالون')) state.rows = [sampleRows[2]];
-          else if (expr.includes('إنذار')) state.rows = [sampleRows[3], sampleRows[1]];
+          else if (expr.includes('حساس')) state.rows = [sampleRows[1], sampleRows[2], sampleRows[3]];
+          else if (expr.includes('كالون')) state.rows = [sampleRows[4]];
+          else if (expr.includes('إنذار')) state.rows = [sampleRows[5], sampleRows[2]];
           return q;
         },
         order: () => q,
@@ -178,6 +180,11 @@ test('7.1 execSearchProducts runs sub-queries and returns groupedResults per cat
   for (const g of res.groupedResults) {
     assert(g.totalMatched >= 1, `Expected matched products for ${g.subQuery}`);
   }
+  const sensorGroup = res.groupedResults.find((g) => g.subQuery.includes('حساس'));
+  assert(sensorGroup, 'Expected sensor group in groupedResults');
+  assert.equal(sensorGroup.products.some((p) => p.code === 'XS612B1NAM12'), false);
+  assert.equal(sensorGroup.products.some((p) => p.code === 'BURGLAR SENSOR'), true);
+  assert.equal(sensorGroup.products.some((p) => p.code === 'k-024-1'), true);
   assert.equal(ctx.compoundGroups.length, 4);
 });
 
@@ -238,9 +245,9 @@ test('7.2 strict policy guard blocks unapproved working_hours, tax_invoice, 18% 
   assert.equal(disabledPolicy.getDeterministicPolicyReply('بتطلعوا فاتورة ضريبية معتمدة؟', knowledge), null);
 });
 
-test('7.3 execEscalateToEngineer requires dbSaved and real reference unless kill-switch is ON, and strips compensation promises', async () => {
+test('7.3 execEscalateToEngineer requires contact confirmation, dbSaved, and real reference unless kill-switch is ON, and strips compensation promises', async () => {
   // DB insert failure MUST set escalated=false even if Telegram succeeded
-  const { tools, policy } = makeToolsMocks({}, { telegramOk: true });
+  const { tools, policy, handoff } = makeToolsMocks({}, { telegramOk: true });
   const failingSb = {
     from() {
       return {
@@ -256,6 +263,7 @@ test('7.3 execEscalateToEngineer requires dbSaved and real reference unless kill
     sessionId: 'COP-HANDOFF-FAIL',
     customerName: 'عميل تجربة',
     customerPhone: '01012345678',
+    customerMessages: ['01012345678', 'حولني لمهندس'],
     handoffRequested: true,
     products: [],
     estimate: null,
@@ -270,6 +278,65 @@ test('7.3 execEscalateToEngineer requires dbSaved and real reference unless kill
   assert.equal(failRes.escalated, false);
   assert.equal(failRes.dbSaved, false);
   assert.equal(ctxFail.escalated, false);
+
+  // (a) Browser-prefilled contact without phone in chat MUST ask confirmation first and do 0 DB inserts
+  let prefillInsertCalls = 0;
+  const trackingSb = {
+    from() {
+      return {
+        insert: () => {
+          prefillInsertCalls++;
+          return {
+            select: () => ({
+              single: async () => ({ data: { id: 'should-not-run' }, error: null }),
+            }),
+          };
+        },
+      };
+    },
+  };
+  const ctxPrefill = {
+    sessionId: 'COP-HANDOFF-PREFILL',
+    customerName: 'lolo',
+    customerPhone: '01558888744',
+    customerMessages: ['حولني لخدمة العملاء'],
+    handoffRequested: true,
+    products: [],
+    estimate: null,
+    cartAction: null,
+    submittedOrder: null,
+    escalated: false,
+    actions: [],
+    toolsUsed: [],
+  };
+  const prefillRes = await tools.execEscalateToEngineer(trackingSb, { reason: 'استشارة' }, ctxPrefill);
+  assert.equal(prefillRes.ok, false);
+  assert.equal(prefillRes.escalated, false);
+  assert.equal(prefillRes.needsContactConfirmation, true);
+  assert.equal(ctxPrefill.needsHandoffConfirmation, true);
+  assert.equal(prefillInsertCalls, 0);
+
+  // (b) 2-turn handoff confirmation helper: turn 1 -> false, turn 2 after confirmation prompt + user reply -> true
+  assert.equal(
+    handoff.isHandoffContactConfirmedInChat({
+      customerPhone: '01558888744',
+      userMessages: ['عايز أتحول لخدمة العملاء'],
+      history: [],
+    }),
+    false
+  );
+  const confirmPrompt = handoff.buildSavedContactConfirmationPrompt('lolo', '01558888744');
+  assert.equal(
+    handoff.isHandoffContactConfirmedInChat({
+      customerPhone: '01558888744',
+      userMessages: ['عايز أتحول لخدمة العملاء', 'أيوة حولني بيهم'],
+      history: [
+        { role: 'user', text: 'عايز أتحول لخدمة العملاء' },
+        { role: 'assistant', text: confirmPrompt },
+      ],
+    }),
+    true
+  );
 
   // DB insert success sets escalated=true and returns CHAT-... reference
   const okSb = {

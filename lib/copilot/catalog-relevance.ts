@@ -109,7 +109,10 @@ const SMART = /(?:ذكي|ذكيه|سمارت|تاتش|بصمه|بصمات|\bsmar
 const HEATER = /(?:سخان|سخانات|\bheater\b|\bheaters\b)/;
 const GAS = /(?:غاز|\bgas\b)/;
 const CAMERA = /(?:كاميرا|كاميرات|\bcamera\b|\bcameras\b|cctv|مراقب[هة].*(?:فيديو|اطفال)|فيديو.*مراقب[هة])/;
-const SENSOR = /(?:حساس|حساسات|\bsensor\b|\bsensors\b|كاشف دخان)/;
+const SENSOR = /(?:حساس|حساسات|\bsensor\b|\bsensors\b|كاشف\s*(?:دخان|حراره|غاز|حركه))/;
+export const INDUSTRIAL_SENSOR_PATTERN = /(?:تليميكانيك|telemecanique|سعوي|حثي|حثيه|كهروضوئ|التحليليه|بالموجات فوق الصوتيه|الاقتراب|الضغط الالكترونيه|\bm12\b|\bm18\b|\bm30\b|\bxt\d|\bxs\d|\bxu[mk\d]|\bxmlg|\bvdc\b)/i;
+export const SECURITY_SENSOR_PATTERN = /(?:انذار السرقه|حركه|تواجد|كاشف\s*(?:حراره|دخان|غاز)|امان|هانيويل|كوكوم|كيو?ن|شنايدر|\babb\b|\bknx\b|burglar|k-024|cctr1p002|lksrs|hd-3240|cfas-408)/i;
+const PLUMBING_SENSOR_PATTERN = /(?:موزع صابون|خلاط حوض|صنبور|rullo pak|mxroi)/i;
 const ALARM = /(?:انذار|سرينه|سارينه|كاسر|\balarm\b|\bsiren\b)/;
 const CABLE = /(?:كابل|كابلات|اسلاك|(?:^|\s)سلك(?:\s|$)|\bcable\b|\bcables\b|\bwire\b|\bwires\b)/;
 const PAINT = /(?:دهان|دهانات|بويه|طلاء|سيلر|\bpaint\b|\bsealer\b)/;
@@ -374,7 +377,12 @@ export function scoreCatalogProduct(
         return clean.includes(' ') ? identity.includes(clean) : (words.has(clean) || words.has(clean.replace(/^ال/, '')));
       }).length
     : 0;
-  return 10 + literalMatched * 3 + Math.min(3, synMatched) * 2 + (normalize(product.code) === normalize(query) ? 100 : 0);
+  let bias = 0;
+  if (SENSOR.test(normalize(query)) && !/(?:تليميكانيك|صناعي|حثي|سعوي|كهروضوئ|telemecanique|industrial)/i.test(normalize(query))) {
+    if (SECURITY_SENSOR_PATTERN.test(identity)) bias += 40;
+    if (INDUSTRIAL_SENSOR_PATTERN.test(identity) || PLUMBING_SENSOR_PATTERN.test(identity)) bias -= 50;
+  }
+  return 10 + literalMatched * 3 + Math.min(3, synMatched) * 2 + (normalize(product.code) === normalize(query) ? 100 : 0) + bias;
 }
 
 export function filterRelevantCatalogProducts<T extends CatalogProductLike>(

@@ -45,7 +45,14 @@ import {
   isCopilotMultiItemSearchDisabled,
   splitCompoundProductQueries,
 } from '@/lib/copilot/catalog-relevance';
-import { enforceActionClaims, resolveHandoffConsent, resolveSubmissionConsent } from '@/lib/copilot/handoff';
+import {
+  buildSavedContactConfirmationPrompt,
+  enforceActionClaims,
+  getVerifiedActionContact,
+  isHandoffContactConfirmedInChat,
+  resolveHandoffConsent,
+  resolveSubmissionConsent,
+} from '@/lib/copilot/handoff';
 import {
   formatApprovedPolicyContext,
   getDeterministicPolicyReply,
@@ -427,11 +434,15 @@ function formatCompoundGroupsReply(
     if (group.totalMatched === 0 || group.products.length === 0) {
       return `${idx + 1}. ${group.query} (0 متاح مباشرة): لم تظهر نتائج مطابقة حالياً، ونقدر نتحقق مع المبيعات عند تزويد اسمك ورقم تليفونك.`;
     }
-    const itemsText = group.products.slice(0, 3).map((p) => {
+    const itemsText = group.products.slice(0, 4).map((p) => {
       const priceText = p.price > 0 ? `${p.price.toLocaleString('en-US')} ${p.currency}` : 'السعر يحتاج مراجعة';
       return `   • ${p.name} (كود: ${p.code}) — ${priceText} / ${p.unit}`;
     });
-    return `${idx + 1}. ${group.query} (${group.totalMatched} متاح):\n${itemsText.join('\n')}`;
+    const headerCount =
+      group.totalMatched > group.products.slice(0, 4).length
+        ? `أبرز ${group.products.slice(0, 4).length} من أصل ${group.totalMatched} متاح`
+        : `${group.totalMatched} متاح`;
+    return `${idx + 1}. ${group.query} (${headerCount}):\n${itemsText.join('\n')}`;
   });
   const suffix =
     truncatedCount > 0
@@ -663,6 +674,11 @@ export async function POST(req: Request) {
     ctx.customerMessages = userMessages;
     ctx.handoffRequested = resolveHandoffConsent(userMessages);
     ctx.submissionRequested = resolveSubmissionConsent(userMessages);
+    ctx.handoffContactConfirmed = isHandoffContactConfirmedInChat({
+      customerPhone: ctx.customerPhone,
+      userMessages,
+      history: cleanHistory,
+    });
     const contextQuery = [...cleanHistory].reverse().find(item => item.role === 'user' && inferCatalogIntent(item.text).kind === 'product')?.text;
 
     const [overview, training] = await Promise.all([
@@ -695,6 +711,16 @@ export async function POST(req: Request) {
       replyText = getDeterministicPolicyReply(message, ctx.verifiedPolicies || []);
     }
     const compoundPreview = !isCopilotMultiItemSearchDisabled() ? splitCompoundProductQueries(message) : { parts: [], truncatedCount: 0 };
+    const savedContactCheck = getVerifiedActionContact({}, ctx);
+    if (
+      !replyText &&
+      ctx.handoffRequested &&
+      savedContactCheck.ready &&
+      !ctx.handoffContactConfirmed &&
+      !isCopilotVerifiedHandoffDisabled()
+    ) {
+      replyText = buildSavedContactConfirmationPrompt(savedContactCheck.name, savedContactCheck.phone);
+    }
     if (!replyText && compoundPreview.parts.length >= 2) {
       await execSearchProducts(sb, { query: message, limit: 6 }, ctx);
       if (ctx.compoundGroups && ctx.compoundGroups.length >= 2) {

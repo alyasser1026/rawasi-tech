@@ -29,6 +29,7 @@ import {
 import {
   detectPriceSortIntent,
   filterRelevantCatalogProducts,
+  INDUSTRIAL_SENSOR_PATTERN,
   inferCatalogIntent,
   isCopilotMultiItemSearchDisabled,
   isCopilotPriceExtremesDisabled,
@@ -37,7 +38,12 @@ import {
   splitCompoundProductQueries,
 } from '@/lib/copilot/catalog-relevance';
 import type { ApprovedPolicyKnowledge } from '@/lib/copilot/response-policy';
-import { getVerifiedActionContact, isCopilotVerifiedHandoffDisabled } from '@/lib/copilot/handoff';
+import {
+  buildSavedContactConfirmationPrompt,
+  getVerifiedActionContact,
+  isCopilotVerifiedHandoffDisabled,
+  isHandoffContactConfirmedInChat,
+} from '@/lib/copilot/handoff';
 import { sanitizeDeliveryLocation } from '@/app/site/delivery-location';
 import {
   sendCopilotEscalationTelegram,
@@ -233,6 +239,8 @@ export interface CopilotToolExecutionContext {
   escalated: boolean;
   escalationRef?: string | null;
   escalationDbSaved?: boolean;
+  handoffContactConfirmed?: boolean;
+  needsHandoffConfirmation?: boolean;
   compoundGroups?: CopilotCompoundGroup[];
   compoundTruncatedCount?: number;
   priceSortApplied?: 'price_asc' | 'price_desc' | null;
@@ -993,9 +1001,21 @@ async function execSingleSearchQuery(
         rpcFailed = res.failed;
       } else if (intent.family === 'sensor') {
         const res = await queryCatalogPrecisionRows(sb,
-          'name.ilike.%حساس%,name.ilike.%كاشف دخان%,name.ilike.%sensor%',
-          commonOpts);
-        cards = res.cards;
+          'name.ilike.%حساس%,name.ilike.%كاشف%,name.ilike.%sensor%',
+          {
+            ...commonOpts,
+            limit: Math.max(30, fetchLimit),
+            excludeRegex: /موزع صابون|خلاط حوض|صنبور|RULLO PAK|MXROI43806/i,
+          });
+        const asksIndustrial = /(?:تليميكانيك|صناعي|سعوي|حثي|كهروضوئ|telemecanique|industrial)/i.test(normQ);
+        if (!asksIndustrial && !res.failed) {
+          const securityOnly = res.cards.filter(
+            (c) => !INDUSTRIAL_SENSOR_PATTERN.test(`${c.name} ${c.code} ${c.brand}`)
+          );
+          cards = securityOnly.length >= 2 ? securityOnly : res.cards;
+        } else {
+          cards = res.cards;
+        }
         rpcFailed = res.failed;
       } else if (intent.family === 'alarm') {
         const res = await queryCatalogPrecisionRows(sb,
@@ -1256,7 +1276,7 @@ export async function execSearchProducts(
               maxPrice,
               inStockOnly,
               sort: subSort,
-              limit: 6,
+              limit: 8,
               skipMissLog: !isLast,
             },
             ctx
@@ -1284,7 +1304,7 @@ export async function execSearchProducts(
     ctx.compoundGroups = groupRuns.map((g) => ({
       query: g.query,
       totalMatched: g.cards.length,
-      products: g.cards.slice(0, 3),
+      products: g.cards.slice(0, 4),
     }));
     ctx.compoundTruncatedCount = compound.truncatedCount;
 
@@ -1847,6 +1867,22 @@ async function execEscalateToEngineerOnce(
   }
   if (ctx.handoffRequested !== true) {
     return { ok: false, escalated: false, error: 'لم يطلب العميل التحويل بعد. اعرض عليه التواصل مع الفريق واطلب موافقته؛ لا تقل تم التحويل.' };
+  }
+  const contactConfirmed =
+    ctx.handoffContactConfirmed ??
+    isHandoffContactConfirmedInChat({
+      customerPhone: contact.phone,
+      userMessages: ctx.customerMessages,
+    });
+  if (!isCopilotVerifiedHandoffDisabled() && !contactConfirmed) {
+    ctx.needsHandoffConfirmation = true;
+    const confirmPrompt = buildSavedContactConfirmationPrompt(contact.name, contact.phone);
+    return {
+      ok: false,
+      escalated: false,
+      needsContactConfirmation: true,
+      error: confirmPrompt,
+    };
   }
   const { name: customerName, phone: customerPhone } = contact;
   const reason = String(args.reason ?? 'طلب استشارة هندسية / تسعير خاص').trim().slice(0, 180);
