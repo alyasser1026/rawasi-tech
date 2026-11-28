@@ -1,3 +1,19 @@
+export const DISABLE_COPILOT_VERIFIED_HANDOFF_KEY = 'phi_disable_copilot_verified_handoff_ref';
+
+/** Kill-switch for instant rollback of Batch 7 Item 3 strict DB handoff reference enforcement. */
+export function isCopilotVerifiedHandoffDisabled(
+  storage?: Pick<Storage, 'getItem'> | null
+): boolean {
+  if (process.env.NEXT_PUBLIC_DISABLE_COPILOT_VERIFIED_HANDOFF_REF === 'true') return true;
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!store) return false;
+  try {
+    return store.getItem(DISABLE_COPILOT_VERIFIED_HANDOFF_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export interface HandoffContact {
   ready: boolean;
   name: string;
@@ -87,6 +103,7 @@ export const resolveHandoffConsent = (userMessages: string[]): boolean => resolv
 export const resolveSubmissionConsent = (userMessages: string[]): boolean => resolveConsent(userMessages, hasExplicitSubmissionRequest);
 
 const HANDOFF_SUCCESS = /(?:تم\s+(?:تحويل|ارسال|إرسال|تسجيل)|حو[ّ]?لت|سجلت|سجّلت|بعت(?:ت)?|اتحول).{0,65}(?:مهندس|فريق|مبيعات|مختص|استفسار|متابعه|متابعة|طلب|بيانات|تفاصيل)|(?:هيتواصل|هيكلمك|سيتواصل|سيتصل).{0,45}(?:المهندس|الفريق|المختص)|(?:transferred|forwarded|escalated|registered|submitted).{0,35}(?:request|engineer|team|sales|contact)/i;
+const HANDOFF_TIME_PROMISE = /(?:هيرد|سيرد|هيتواصل|سيتواصل|هيكلمك|سيتصل|يتواصل\s+معاك).{0,30}(?:خلال|في\s+خلال|بعد).{0,18}(?:دقائق|دقايق|دقيقه|ساعه|ساعات)/i;
 const SUBMISSION_SUCCESS = /(?:تم\s+(?:تسجيل|حجز|تثبيت|تاكيد|تأكيد|ارسال|إرسال)|سجلت|سجّلت|حجزت|ثبت|اكدت|أكدت).{0,30}(?:طلب(?:ك)?|حجز(?:ك)?|معاينه|معاينة|صيانه|صيانة|زياره|زيارة)|(?:order|booking|inspection).{0,25}(?:confirmed|booked|submitted|registered)|(?:confirmed|booked|submitted).{0,25}(?:order|booking|inspection)/i;
 
 /** The model can describe a proposed action, but cannot manufacture its completion. */
@@ -95,6 +112,7 @@ export function enforceActionClaims(reply: string, state: {
   customerPhone?: string;
   handoffConfirmed: boolean;
   submissionConfirmed: boolean;
+  escalationRef?: string | null;
 }): string {
   const normalized = normalizeText(reply);
   const contact = getHandoffContact(state.customerName, state.customerPhone);
@@ -104,7 +122,7 @@ export function enforceActionClaims(reply: string, state: {
       ? 'أقدر أساعدك في تجهيز الطلب أو حجز المعاينة. لم يتم تأكيد طلب أو حجز بعد؛ أكّد الإجراء المطلوب أولًا.'
       : contact.prompt;
   }
-  if (!state.handoffConfirmed && HANDOFF_SUCCESS.test(normalized)) {
+  if (!state.handoffConfirmed && (HANDOFF_SUCCESS.test(normalized) || HANDOFF_TIME_PROMISE.test(normalized))) {
     return contact.ready
       ? 'أقدر أحوّل استفسارك للفريق لو تحب. لم يتم تأكيد إرسال طلب متابعة بعد.'
       : contact.prompt;

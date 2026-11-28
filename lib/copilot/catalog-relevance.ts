@@ -1,4 +1,54 @@
 /** Pure catalog presentation rules shared by the server and chat UI. */
+export const MAX_COMPOUND_PARTS = 4;
+export const DISABLE_COPILOT_MULTI_ITEM_KEY = 'phi_disable_copilot_multi_item_search';
+export const DISABLE_COPILOT_PRICE_EXTREMES_KEY = 'phi_disable_copilot_price_extremes_sort';
+
+/** Kill-switch for instant rollback of Batch 7 Item 1 multi-item query splitting. */
+export function isCopilotMultiItemSearchDisabled(
+  storage?: Pick<Storage, 'getItem'> | null
+): boolean {
+  if (process.env.NEXT_PUBLIC_DISABLE_COPILOT_MULTI_ITEM_SEARCH === 'true') return true;
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!store) return false;
+  try {
+    return store.getItem(DISABLE_COPILOT_MULTI_ITEM_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/** Kill-switch for instant rollback of Batch 7 Item 4 cheapest/most-expensive price sorting. */
+export function isCopilotPriceExtremesDisabled(
+  storage?: Pick<Storage, 'getItem'> | null
+): boolean {
+  if (process.env.NEXT_PUBLIC_DISABLE_COPILOT_PRICE_EXTREMES_SORT === 'true') return true;
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!store) return false;
+  try {
+    return store.getItem(DISABLE_COPILOT_PRICE_EXTREMES_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/** Detects explicit cheapest/most-expensive price sorting intent from Arabic/English queries. */
+export function detectPriceSortIntent(
+  rawQuery: string,
+  opts: { disabled?: boolean } = {}
+): 'price_asc' | 'price_desc' | null {
+  const disabled = opts.disabled ?? isCopilotPriceExtremesDisabled();
+  if (disabled) return null;
+  const text = normalize(rawQuery);
+  if (!text) return null;
+  if (/(?:^|\s)(?:ارخص|الارخص|اقل\s+سعر|ارخصهم|سعر\s+اقتصادي|cheapest|lowest\s+price)(?:\s|$)/.test(text)) {
+    return 'price_asc';
+  }
+  if (/(?:^|\s)(?:اغلي|الاغلي|اعلي\s+سعر|اغلاهم|most\s+expensive|highest\s+price)(?:\s|$)/.test(text)) {
+    return 'price_desc';
+  }
+  return null;
+}
+
 export interface CatalogProductLike {
   id?: string;
   code?: string;
@@ -58,8 +108,9 @@ const LOCK = /(?:كالون|كالونات|قفل|اقفال|\block\b|\blocks\b|
 const SMART = /(?:ذكي|ذكيه|سمارت|تاتش|بصمه|بصمات|\bsmart\b|fingerprint|touch|biometric)/;
 const HEATER = /(?:سخان|سخانات|\bheater\b|\bheaters\b)/;
 const GAS = /(?:غاز|\bgas\b)/;
-const CAMERA = /(?:كاميرا|كاميرات|مراقبه|\bcamera\b|\bcameras\b|cctv)/;
+const CAMERA = /(?:كاميرا|كاميرات|\bcamera\b|\bcameras\b|cctv|مراقب[هة].*(?:فيديو|اطفال)|فيديو.*مراقب[هة])/;
 const SENSOR = /(?:حساس|حساسات|\bsensor\b|\bsensors\b|كاشف دخان)/;
+const ALARM = /(?:انذار|سرينه|سارينه|كاسر|\balarm\b|\bsiren\b)/;
 const CABLE = /(?:كابل|كابلات|اسلاك|(?:^|\s)سلك(?:\s|$)|\bcable\b|\bcables\b|\bwire\b|\bwires\b)/;
 const PAINT = /(?:دهان|دهانات|بويه|طلاء|سيلر|\bpaint\b|\bsealer\b)/;
 const HVAC = /(?:تكييف|تكييفات|مكيف|تكيف|air condition|\bac\b)/;
@@ -86,6 +137,7 @@ export function inferCatalogIntent(query: string): CatalogIntent {
   if (HVAC.test(text)) return result('product', 'air_conditioner', 'hvac');
   if (CAMERA.test(text)) return result('product', 'camera', 'low_current');
   if (SENSOR.test(text)) return result('product', 'sensor', 'safety_sensors');
+  if (ALARM.test(text)) return result('product', 'alarm', 'safety_sensors');
   if (/(?:يو بي اس|\bups\b|uninterruptible)/.test(text)) return result('product', 'ups', 'low_current');
   if (/كهرباء/.test(text) && /اناره|اضاءه/.test(text)) return result('product', null, 'electrical');
   if (LAMP.test(text)) return result('product', 'lighting', 'electrical');
@@ -121,9 +173,10 @@ function matchesFamily(product: CatalogProductLike, family: string): boolean {
     case 'lock': return LOCK.test(identity);
     case 'cable': return CABLE.test(identity);
     case 'paint': return PAINT.test(identity);
-    case 'air_conditioner': return HVAC.test(identity);
+    case 'air_conditioner': return HVAC.test(identity) && !/(?:^|\s)(?:مفتاح|قاطع|بريزه|فيشه)\s+(?:كهرباء\s+)?تكييف/.test(identity);
     case 'camera': return CAMERA.test(identity);
     case 'sensor': return SENSOR.test(identity);
+    case 'alarm': return ALARM.test(identity);
     case 'lighting': return LAMP.test(identity);
     case 'socket': return SOCKET.test(identity);
     case 'ups': return /يو بي اس|\bups\b|uninterruptible/.test(identity);
@@ -149,7 +202,130 @@ function matchesUnifiedSynonymTokens(product: CatalogProductLike, synonymTokens?
   });
 }
 
-export function isRelevantCatalogProduct(
+const COMPOUND_FAMILY_PATTERNS: Array<{ id: string; query: string; rx: RegExp }> = [
+  { id: 'gas_heater', query: 'سخان غاز', rx: /(?:سخان(?:ات)?\s+غاز)/ },
+  { id: 'water_heater', query: 'سخان', rx: /(?:سخان(?:ات)?(?!\s+غاز))/ },
+  { id: 'camera', query: 'كاميرات مراقبة', rx: /(?:كاميرا(?:ت)?\s+مراقب[هة])/ },
+  { id: 'camera', query: 'كاميرات', rx: /(?:كاميرا(?:ت)?(?!\s+مراقب[هة]))/ },
+  { id: 'sensor', query: 'حساسات أمان ذكية', rx: /(?:حساس(?:ات)?\s+(?:امان(?:\s+ذكيه)?|حركه|دخان|غاز|ذكيه|ذكي))/ },
+  { id: 'sensor', query: 'حساسات', rx: /(?:حساس(?:ات)?(?!\s+(?:امان|حركه|دخان|غاز|ذكيه|ذكي)))/ },
+  { id: 'smart_lock', query: 'قفل ذكي', rx: /(?:(?:اقفال|قفل|كالون|كالونات)\s*(?:ذكيه|ذكي|سمارت|تاتش|بصمه)|(?:دور\s*لوك|door\s*lock))/ },
+  { id: 'alarm', query: 'إنذار', rx: /(?:(?:لوح[هة]|جهاز|وحد[هة])?\s*(?:انذار|سرينه|سارينه)|كاسر)/ },
+  { id: 'lock', query: 'قفل', rx: /(?:(?:اقفال|قفل|كالون|كالونات)(?!\s*(?:ذكيه|ذكي|سمارت|تاتش|بصمه)))/ },
+  { id: 'air_conditioner', query: 'تكييف', rx: /(?:تكييف(?:ات)?|مكيف(?:ات)?|تكيف)/ },
+  { id: 'mixer', query: 'خلاط', rx: /(?:خلاط(?:ات)?)/ },
+  { id: 'cable', query: 'سلك', rx: /(?:كابل(?:ات)?|اسلاك|(?:^|\s)سلك(?:\s|$))/ },
+  { id: 'paint', query: 'دهان', rx: /(?:دهان(?:ات)?|بويه|سيلر)/ },
+  { id: 'lighting', query: 'لمبات', rx: /(?:لمب[هة]|لمبات|اناره|اضاءه|كشاف(?:ات)?|سبوت(?:\s+ليد)?)/ },
+  { id: 'socket', query: 'فيشة', rx: /(?:فيش(?:ه)?|بريز[هة]|مفاتيح|(?:^|\s)مفتاح(?:\s|$))/ },
+  { id: 'ceramics', query: 'سيراميك', rx: /(?:سيراميك|بورسلان|بورسلين)/ },
+  { id: 'drain', query: 'بلاعة', rx: /(?:بلاع[هة]|بالوع[هة]|بيب[هة])/ },
+  { id: 'ups', query: 'يو بي اس', rx: /(?:يو\s+بي\s+اس|\bups\b)/ },
+];
+
+const COMPOUND_FRAMING_NOISE = /^(?:و\s+)?(?:عايز|عاوز|محتاج|اريد|ممكن|لو\s+سمحت|تامين|تامن|امن|اامن|شقه|الشقه|بيت|البيت|فيلا|الفيلا|منزل|المنزل|عندكم\s+ايه|عندكو\s+ايه|ايه\s+اللي\s+عندكم|في\s+المتجر)(?:\s+|$)/;
+
+function cleanCompoundPart(raw: string): string {
+  let s = String(raw || '')
+    .replace(/[\u061B\u061F?!.;:"'`()[\]{}]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const stripPrefixB = (text: string) =>
+    text.replace(/(?:^|\s)ب(?=(?:كاميرا|حساس|قفل|اقفال|كالون|سلك|لمب|خلاط|تكييف|سيراميك|دهان|مفتاح|انذار))/g, ' ').trim();
+  s = stripPrefixB(s);
+  // Strip framing words repeatedly from start/end without erasing core product terms.
+  for (let i = 0; i < 4; i++) {
+    const n = normalize(s);
+    if (!n) break;
+    const match = n.match(COMPOUND_FRAMING_NOISE);
+    if (!match) break;
+    const wordsToDrop = match[0].trim().split(' ').filter(Boolean).length;
+    s = s.split(/\s+/).slice(wordsToDrop).join(' ').trim();
+    s = stripPrefixB(s);
+  }
+  s = s.replace(/^(?:و(?=\S{2,}))\s*/u, '').trim();
+  s = s.replace(/\s+(?:لو\s+سمحت|عندكم\s+إ?يه|عندكو\s+إ?يه|من\s+فضلك|ضروري|دلوقتي)$/u, '').trim();
+  return s;
+}
+
+function extractFamiliesInOrder(normSegment: string): Array<{ id: string; query: string }> {
+  const hits: Array<{ idx: number; id: string; query: string }> = [];
+  for (const pat of COMPOUND_FAMILY_PATTERNS) {
+    const m = pat.rx.exec(normSegment);
+    if (m && !hits.some((h) => h.id === pat.id)) {
+      hits.push({ idx: m.index, id: pat.id, query: pat.query });
+    }
+  }
+  hits.sort((a, b) => a.idx - b.idx);
+  return hits.map(({ id, query }) => ({ id, query }));
+}
+
+/**
+ * Splits a multi-item product message into at most `MAX_COMPOUND_PARTS` focused queries.
+ * Returns a single-item array when the message asks for one product, a policy, or the flag is disabled.
+ */
+export function splitCompoundProductQueries(
+  query: string,
+  opts: { disabled?: boolean } = {}
+): { parts: string[]; truncatedCount: number } {
+  const raw = String(query || '').trim();
+  if (!raw) return { parts: [], truncatedCount: 0 };
+  const isDisabled = opts.disabled ?? isCopilotMultiItemSearchDisabled();
+  if (isDisabled) return { parts: [raw], truncatedCount: 0 };
+
+  const normFull = normalize(raw);
+  if (POLICY.test(normFull)) return { parts: [raw], truncatedCount: 0 };
+
+  const rawChunks = raw
+    .split(/[،,+/\n;؛]+/)
+    .map(cleanCompoundPart)
+    .filter((c) => meaningfulTokens(c).length > 0);
+
+  const collected: Array<{ key: string; query: string }> = [];
+  const pushPart = (q: string) => {
+    const cleaned = cleanCompoundPart(q);
+    if (!cleaned || meaningfulTokens(cleaned).length === 0) return;
+    const fams = extractFamiliesInOrder(normalize(cleaned));
+    const key = fams.length === 1 ? `fam:${fams[0].id}` : `txt:${normalize(cleaned)}`;
+    if (!collected.some((item) => item.key === key)) {
+      collected.push({ key, query: cleaned });
+    }
+  };
+
+  for (const chunk of rawChunks.length > 0 ? rawChunks : [cleanCompoundPart(raw)]) {
+    const normChunk = normalize(chunk);
+    const fams = extractFamiliesInOrder(normChunk);
+    if (fams.length >= 2) {
+      for (const fam of fams) {
+        pushPart(fam.query);
+      }
+      continue;
+    }
+    const conjSplit = chunk
+      .split(/\s+و(?=[\p{L}\p{N}]{2,})/u)
+      .map(cleanCompoundPart)
+      .filter((c) => meaningfulTokens(c).length > 0);
+    if (conjSplit.length >= 2 && !/(?:بانيو|دش|كهرباء|اناره|عدد|ادوات|توريد|تركيب)/.test(normChunk)) {
+      for (const sub of conjSplit) pushPart(sub);
+    } else if (rawChunks.length >= 2) {
+      pushPart(chunk);
+    } else if (fams.length === 1) {
+      pushPart(chunk);
+    }
+  }
+
+  if (collected.length <= 1) {
+    return { parts: [raw], truncatedCount: 0 };
+  }
+
+  const allParts = collected.map((c) => c.query);
+  return {
+    parts: allParts.slice(0, MAX_COMPOUND_PARTS),
+    truncatedCount: Math.max(0, allParts.length - MAX_COMPOUND_PARTS),
+  };
+}
+
+function isRelevantSingleQuery(
   product: CatalogProductLike,
   query: string,
   options: Pick<CatalogRelevanceOptions, 'synonymTokens'> = {}
@@ -168,6 +344,18 @@ export function isRelevantCatalogProduct(
   const identity = normalize(`${product.name || ''} ${product.code || ''} ${product.brand || ''}`);
   const words = identity.split(' ');
   return tokens.some(token => words.includes(token) || words.includes(token.replace(/^ال/, '')));
+}
+
+export function isRelevantCatalogProduct(
+  product: CatalogProductLike,
+  query: string,
+  options: Pick<CatalogRelevanceOptions, 'synonymTokens'> = {}
+): boolean {
+  const split = splitCompoundProductQueries(query);
+  if (split.parts.length >= 2) {
+    return split.parts.some(sub => isRelevantSingleQuery(product, sub, options));
+  }
+  return isRelevantSingleQuery(product, query, options);
 }
 
 export function scoreCatalogProduct(

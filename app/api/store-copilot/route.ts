@@ -11,6 +11,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   type CatalogOverviewData,
   type CopilotChatHistoryItem,
+  type CopilotCompoundGroup,
+  type CopilotProductCard,
   type CopilotRequestBody,
   type CopilotResponsePayload,
   type CopilotToolExecutionContext,
@@ -36,9 +38,21 @@ import {
   matchCopilotKnowledge,
 } from '@/lib/copilot/training-store';
 import { COPILOT_AI_BUDGET_MS, fetchCopilotJson } from '@/lib/copilot/runtime-budget';
-import { filterRelevantCatalogProducts, inferCatalogIntent } from '@/lib/copilot/catalog-relevance';
+import {
+  detectPriceSortIntent,
+  filterRelevantCatalogProducts,
+  inferCatalogIntent,
+  isCopilotMultiItemSearchDisabled,
+  splitCompoundProductQueries,
+} from '@/lib/copilot/catalog-relevance';
 import { enforceActionClaims, resolveHandoffConsent, resolveSubmissionConsent } from '@/lib/copilot/handoff';
-import { formatApprovedPolicyContext, getDeterministicPolicyReply, sanitizeCustomerReply } from '@/lib/copilot/response-policy';
+import {
+  formatApprovedPolicyContext,
+  getDeterministicPolicyReply,
+  isCopilotStrictPolicyGuardDisabled,
+  isCopilotVerifiedHandoffDisabled,
+  sanitizeCustomerReply,
+} from '@/lib/copilot/response-policy';
 
 export const runtime = 'nodejs';
 
@@ -405,6 +419,51 @@ async function runGroqToolLoop(params: {
   return null;
 }
 
+function formatCompoundGroupsReply(
+  groups: CopilotCompoundGroup[],
+  truncatedCount = 0
+): string {
+  const sections = groups.map((group, idx) => {
+    if (group.totalMatched === 0 || group.products.length === 0) {
+      return `${idx + 1}. ${group.query} (0 متاح مباشرة): لم تظهر نتائج مطابقة حالياً، ونقدر نتحقق مع المبيعات عند تزويد اسمك ورقم تليفونك.`;
+    }
+    const itemsText = group.products.slice(0, 3).map((p) => {
+      const priceText = p.price > 0 ? `${p.price.toLocaleString('en-US')} ${p.currency}` : 'السعر يحتاج مراجعة';
+      return `   • ${p.name} (كود: ${p.code}) — ${priceText} / ${p.unit}`;
+    });
+    return `${idx + 1}. ${group.query} (${group.totalMatched} متاح):\n${itemsText.join('\n')}`;
+  });
+  const suffix =
+    truncatedCount > 0
+      ? `\n\nملاحظة: عرضت أول ${groups.length} أصناف؛ لو تحب أبحث لك عن الـ ${truncatedCount} الباقية ابعتهم في رسالة تانية.`
+      : '\n\nتحب تفاصيل إضافية أو حساب التوريد والتركيب لأي صنف منهم؟';
+  return `لقيتلك نتائج مجمّعة لكل صنف طلبته:\n${sections.join('\n')}${suffix}`;
+}
+
+function replyCoversCompoundGroups(replyText: string, groups: CopilotCompoundGroup[]): boolean {
+  const normReply = replyText
+    .toLowerCase()
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي');
+  if (/(?:غير متوفر|ما ظهرتش|مش ظاهر)/.test(normReply)) return false;
+  return groups.every((g) => {
+    if (g.totalMatched === 0) return true;
+    return g.products.some((p) => {
+      const codeNorm = p.code.toLowerCase();
+      if (codeNorm && normReply.includes(codeNorm)) return true;
+      const firstWord = p.name
+        .toLowerCase()
+        .replace(/[أإآٱ]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .split(/\s+/)
+        .find((w) => w.length >= 4);
+      return Boolean(firstWord && normReply.includes(firstWord));
+    });
+  });
+}
+
 async function runDirectRpcFallback(
   message: string,
   sb: SupabaseClient | null,
@@ -413,17 +472,30 @@ async function runDirectRpcFallback(
   if (inferCatalogIntent(message).kind === 'policy') {
     return 'محتاج أتأكد من سياسة الشركة المعتمدة قبل ما أؤكد المعلومة. تقدر تطلب التواصل مع الفريق لتوضيحها.';
   }
-  const searchRes = await execSearchProducts(sb, { query: message, limit: 5 }, ctx);
+  const searchRes = await execSearchProducts(sb, { query: message, limit: 6 }, ctx);
   if (searchRes.status === 'catalog_read_error') {
     return 'مش قادر أجيب نتائج مؤكدة من الكتالوج دلوقتي. بتدور على منتج أو كود معين؟';
   }
+  if (!isCopilotMultiItemSearchDisabled() && ctx.compoundGroups && ctx.compoundGroups.length >= 2) {
+    return formatCompoundGroupsReply(ctx.compoundGroups, ctx.compoundTruncatedCount || 0);
+  }
   ctx.products = filterRelevantCatalogProducts(ctx.products, message);
+  const priceSort = ctx.priceSortApplied || detectPriceSortIntent(message);
+  if (priceSort && ctx.products.length > 0) {
+    ctx.products.sort((a, b) => (priceSort === 'price_asc' ? a.price - b.price : b.price - a.price));
+  }
   if (ctx.products.length > 0) {
-    const previewLines = ctx.products.slice(0, 3).map((p) => {
+    const previewLines = ctx.products.slice(0, 3).map((p: CopilotProductCard) => {
       const priceText = p.price > 0 ? `${p.price.toLocaleString('en-US')} ${p.currency}` : 'السعر يحتاج مراجعة';
-      return `• **${p.name}** (${p.brand}) — ${priceText} / ${p.unit}`;
+      return `• **${p.name}** (كود: ${p.code}، ${p.brand}) — ${priceText} / ${p.unit}`;
     });
-    return `لقيتلك المنتجات دي في الكتالوج:\n${previewLines.join('\n')}\n\nاختار أي منتج لإضافته للسلة أو قولي الكمية عشان أحسبها لك!`;
+    const header =
+      priceSort === 'price_asc'
+        ? `أرخص خيار متاح حالياً هو ${ctx.products[0].name} (كود: ${ctx.products[0].code}) بسعر ${ctx.products[0].price.toLocaleString('en-US')} ${ctx.products[0].currency}:`
+        : priceSort === 'price_desc'
+          ? `أغلى خيار متاح حالياً هو ${ctx.products[0].name} (كود: ${ctx.products[0].code}) بسعر ${ctx.products[0].price.toLocaleString('en-US')} ${ctx.products[0].currency}:`
+          : 'لقيتلك المنتجات دي في الكتالوج:';
+    return `${header}\n${previewLines.join('\n')}\n\nاختار أي منتج لإضافته للسلة أو قولي الكمية عشان أحسبها لك!`;
   }
 
   const maintRes = await execSearchExecutionAndMaintenance(sb, { query: message }, ctx);
@@ -604,7 +676,10 @@ export async function POST(req: Request) {
     const groqKey = process.env.GROQ_API_KEY?.trim() || '';
 
     const normalizedMessage = message.normalize('NFKC').replace(/[أإآ]/g, 'ا');
-    const asksActiveOffers = /عروض|خصومات|خصم|\boffers?\b|\bdiscounts?\b/i.test(normalizedMessage)
+    const strictPolicyGuard = !isCopilotStrictPolicyGuardDisabled();
+    const hasSpecificDiscountPct = strictPolicyGuard && /\d+\s*%|في\s+المي[هة]/i.test(normalizedMessage);
+    const asksActiveOffers = !hasSpecificDiscountPct
+      && /عروض|خصومات|خصم|\boffers?\b|\bdiscounts?\b/i.test(normalizedMessage)
       && !/جمله|جملة|تفاوض|موقع تاني|موقع اخر|خليه|تعملي|تعمللي|wholesale|negotiate/i.test(normalizedMessage);
     const productWarranty = /ضمان|warranty/i.test(message)
       && Boolean(body.activeProductId || inferCatalogIntent(message.replace(/ضمان|warranty/gi, '')).kind === 'product');
@@ -618,6 +693,13 @@ export async function POST(req: Request) {
     if (!replyText && productWarranty && body.activeProductId) {
       await execGetProductDetails(sb, { product_id: body.activeProductId }, ctx);
       replyText = getDeterministicPolicyReply(message, ctx.verifiedPolicies || []);
+    }
+    const compoundPreview = !isCopilotMultiItemSearchDisabled() ? splitCompoundProductQueries(message) : { parts: [], truncatedCount: 0 };
+    if (!replyText && compoundPreview.parts.length >= 2) {
+      await execSearchProducts(sb, { query: message, limit: 6 }, ctx);
+      if (ctx.compoundGroups && ctx.compoundGroups.length >= 2) {
+        replyText = formatCompoundGroupsReply(ctx.compoundGroups, ctx.compoundTruncatedCount || 0);
+      }
     }
     let provider: CopilotResponsePayload['provider'] = replyText ? 'direct_action' : 'rpc_fallback';
     const deadline = startedAt + COPILOT_AI_BUDGET_MS;
@@ -689,16 +771,29 @@ export async function POST(req: Request) {
       provider = 'rpc_fallback';
     }
 
+    if (!isCopilotMultiItemSearchDisabled() && ctx.compoundGroups && ctx.compoundGroups.length >= 2) {
+      if (!replyCoversCompoundGroups(replyText, ctx.compoundGroups)) {
+        replyText = formatCompoundGroupsReply(ctx.compoundGroups, ctx.compoundTruncatedCount || 0);
+      }
+    }
+
+    const verifyHandoff = !isCopilotVerifiedHandoffDisabled();
+    const allowHandoff = verifyHandoff ? (ctx.escalated && Boolean(ctx.escalationDbSaved)) : ctx.escalated;
     ctx.products = filterRelevantCatalogProducts(ctx.products, message, {
       contextQuery,
       activeProductId: body.activeProductId,
       synonymTokens: ctx.synonymTokens,
     });
+    const sortAfter = detectPriceSortIntent(message) || ctx.priceSortApplied;
+    if (sortAfter && ctx.products.length > 0) {
+      ctx.products.sort((a, b) => (sortAfter === 'price_asc' ? a.price - b.price : b.price - a.price));
+    }
     replyText = enforceActionClaims(replyText, {
       customerName: ctx.customerName,
       customerPhone: ctx.customerPhone,
-      handoffConfirmed: ctx.escalated,
+      handoffConfirmed: allowHandoff,
       submissionConfirmed: Boolean(ctx.submittedOrder),
+      escalationRef: ctx.escalationRef || null,
     });
     replyText = sanitizeCustomerReply(replyText, {
       question: message,
@@ -706,9 +801,12 @@ export async function POST(req: Request) {
         ...(ctx.verifiedPolicies || []),
         ...training.knowledge.filter(item => !productWarranty || !/ضمان|warranty/i.test(`${item.title} ${item.category}`)),
       ],
-      allowHandoffClaim: ctx.escalated,
+      allowHandoffClaim: allowHandoff,
       allowOrderClaim: Boolean(ctx.submittedOrder),
     });
+    if (allowHandoff && verifyHandoff && ctx.escalationRef && !replyText.includes(ctx.escalationRef)) {
+      replyText = `${replyText}\nرقم مرجع المتابعة: ${ctx.escalationRef}`;
+    }
 
     const payload: CopilotResponsePayload = {
       ok: true,

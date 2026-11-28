@@ -26,9 +26,18 @@ import {
   queryStoreCatalog,
   resolveUnifiedSynonymsForQuery,
 } from '@/lib/store-catalog-server';
-import { filterRelevantCatalogProducts, inferCatalogIntent, scoreCatalogProduct } from '@/lib/copilot/catalog-relevance';
+import {
+  detectPriceSortIntent,
+  filterRelevantCatalogProducts,
+  inferCatalogIntent,
+  isCopilotMultiItemSearchDisabled,
+  isCopilotPriceExtremesDisabled,
+  MAX_COMPOUND_PARTS,
+  scoreCatalogProduct,
+  splitCompoundProductQueries,
+} from '@/lib/copilot/catalog-relevance';
 import type { ApprovedPolicyKnowledge } from '@/lib/copilot/response-policy';
-import { getVerifiedActionContact } from '@/lib/copilot/handoff';
+import { getVerifiedActionContact, isCopilotVerifiedHandoffDisabled } from '@/lib/copilot/handoff';
 import { sanitizeDeliveryLocation } from '@/app/site/delivery-location';
 import {
   sendCopilotEscalationTelegram,
@@ -202,6 +211,12 @@ export interface CatalogOverviewData {
   top_brands: Array<{ brand: string; product_count: number }>;
 }
 
+export interface CopilotCompoundGroup {
+  query: string;
+  totalMatched: number;
+  products: CopilotProductCard[];
+}
+
 export interface CopilotToolExecutionContext {
   verifiedPolicies?: ApprovedPolicyKnowledge[];
   sessionId: string;
@@ -216,6 +231,11 @@ export interface CopilotToolExecutionContext {
   cartAction: CopilotCartAction | null;
   submittedOrder: CopilotSubmittedOrder | null;
   escalated: boolean;
+  escalationRef?: string | null;
+  escalationDbSaved?: boolean;
+  compoundGroups?: CopilotCompoundGroup[];
+  compoundTruncatedCount?: number;
+  priceSortApplied?: 'price_asc' | 'price_desc' | null;
   /** Derived by the server from an explicit customer request, never from model tool arguments. */
   handoffRequested?: boolean;
   submissionRequested?: boolean;
@@ -707,8 +727,16 @@ const SEARCH_FILLER_TOKENS = new Set(
     'ابعتلي',
     'هاتلي',
     'وريني',
+    'ارخص',
+    'الارخص',
+    'اقل',
+    'اغلي',
+    'الاغلي',
+    'اعلي',
   ].map((t) => normalizeArabicSearch(t))
 );
+
+export { detectPriceSortIntent, isCopilotPriceExtremesDisabled };
 
 /**
  * ينظف استعلام البحث من حشو المحادثة وكلمات المكان (مثل: للشقة، للبيت، ضروري، دلوقتي)
@@ -847,17 +875,15 @@ async function queryCatalogPrecisionRows(
     maxPrice?: number | null;
     excludeRegex?: RegExp;
     limit?: number;
+    sort?: 'relevance' | 'price_asc' | 'price_desc';
   }
 ): Promise<{ cards: CopilotProductCard[]; failed: boolean }> {
   try {
+    const isPriceSort = options.sort === 'price_asc' || options.sort === 'price_desc';
     let qb = sb
       .from('store_catalog_products')
       .select(SELECT_PRODUCT_COLS)
-      .or(orExpr)
-      .order('in_stock', { ascending: false })
-      .order('featured', { ascending: false })
-      .order('price', { ascending: true })
-      .limit(Math.max(12, options.limit || 8));
+      .or(orExpr);
 
     if (options.inStockOnly) qb = qb.eq('in_stock', true);
     if (options.brand) qb = qb.ilike('brand', `%${options.brand}%`);
@@ -866,45 +892,69 @@ async function queryCatalogPrecisionRows(
       qb = qb.gt('price', 0).lte('price', options.maxPrice);
     }
 
+    qb = qb.order('in_stock', { ascending: false });
+    if (isPriceSort) {
+      qb = qb.gt('price', 0).order('price', { ascending: options.sort === 'price_asc' });
+    } else {
+      qb = qb.order('featured', { ascending: false }).order('price', { ascending: true });
+    }
+    qb = qb.limit(Math.max(16, options.limit || 8));
+
     const { data, error } = await qb;
     if (error || !Array.isArray(data)) return { cards: [], failed: true };
     const mapped = data
       .map(mapTableRowToCard)
-      .filter((c) => !options.excludeRegex || !options.excludeRegex.test(`${c.name} ${c.brand} ${c.code}`));
+      .filter((c) => !options.excludeRegex || !options.excludeRegex.test(`${c.name} ${c.brand} ${c.code}`))
+      .filter((c) => !isPriceSort || (c.price > 0 && !isSuspiciousPrice(c)));
+    if (isPriceSort) {
+      mapped.sort((a, b) => (options.sort === 'price_asc' ? a.price - b.price : b.price - a.price));
+    }
     return { cards: mapped.slice(0, options.limit || 6), failed: false };
   } catch {
     return { cards: [], failed: true };
   }
 }
 
-/**
- * 1) البحث الدقيق في الـ 11,361 منتجاً عبر جميع الأقسام مع حماية الحدود اللفظية ومنع أخطاء التصنيف.
- */
-export async function execSearchProducts(
-  sb: SupabaseClient | null,
-  args: Record<string, unknown>,
-  ctx: CopilotToolExecutionContext
-) {
-  ctx.toolsUsed.push('search_products');
-  const query = String(args.query ?? '').trim();
-  const effectiveQuery = cleanCopilotSearchQuery(query);
-  const categoryRaw = typeof args.category === 'string' ? args.category.trim() : '';
-  const category = categoryRaw && VALID_CAT_SET.has(categoryRaw) ? categoryRaw : null;
-  const brand = typeof args.brand === 'string' && args.brand.trim() ? args.brand.trim() : null;
-  const minPrice = Number.isFinite(Number(args.min_price)) ? Number(args.min_price) : null;
-  const maxPrice = Number.isFinite(Number(args.max_price)) ? Number(args.max_price) : null;
-  const inStockOnly = args.in_stock_only !== false;
-  const sortRaw = String(args.sort || 'relevance');
-  const sort = sortRaw === 'price_asc' || sortRaw === 'price_desc' ? sortRaw : 'relevance';
-  const limit = Math.min(8, Math.max(1, Number(args.limit) || 6));
+function buildRelaxedSubQueryCandidates(subQuery: string): string[] {
+  const candidates = [subQuery.trim()].filter(Boolean);
+  const norm = normalizeForWordCheck(subQuery);
+  if (/كاميرا|كاميرات/.test(norm) && !candidates.includes('كاميرا')) {
+    candidates.push('كاميرا');
+  }
+  if (/حساس/.test(norm)) {
+    if (/امان/.test(norm) && !candidates.includes('حساسات أمان')) candidates.push('حساسات أمان');
+    if (!candidates.includes('حساس')) candidates.push('حساس');
+  }
+  if (/انذار/.test(norm) && !candidates.includes('إنذار')) {
+    candidates.push('إنذار');
+  }
+  return candidates;
+}
 
+async function execSingleSearchQuery(
+  sb: SupabaseClient | null,
+  params: {
+    query: string;
+    category: string | null;
+    brand: string | null;
+    minPrice: number | null;
+    maxPrice: number | null;
+    inStockOnly: boolean;
+    sort: 'relevance' | 'price_asc' | 'price_desc';
+    limit: number;
+    skipMissLog?: boolean;
+  },
+  ctx: CopilotToolExecutionContext
+): Promise<{ cards: CopilotProductCard[]; catalogError: boolean }> {
+  const { query, category, brand, minPrice, maxPrice, inStockOnly, sort, limit } = params;
+  const effectiveQuery = cleanCopilotSearchQuery(query);
   const normQ = normalizeForWordCheck(effectiveQuery);
   const intent = inferCatalogIntent(query);
   const hasWord = (tok: string) => matchesWholeWordToken(normQ, tok);
+  const isPriceSort = sort === 'price_asc' || sort === 'price_desc';
+  const effectiveMinPrice = isPriceSort ? Math.max(0.01, minPrice ?? 0.01) : minPrice;
+  const fetchLimit = isPriceSort ? Math.max(limit, 16) : limit;
 
-  if (!isTelemetryDisabled() && typeof ensureStoreSynonymsLoaded === 'function') {
-    await ensureStoreSynonymsLoaded().catch(() => undefined);
-  }
   const unifiedSyn =
     !isTelemetryDisabled() && typeof resolveUnifiedSynonymsForQuery === 'function'
       ? resolveUnifiedSynonymsForQuery(effectiveQuery)
@@ -921,7 +971,7 @@ export async function execSearchProducts(
   let fallbackFailed = false;
 
   if (sb) {
-    const commonOpts = { inStockOnly, brand, minPrice, maxPrice, limit };
+    const commonOpts = { inStockOnly, brand, minPrice: effectiveMinPrice, maxPrice, limit: fetchLimit, sort };
     try {
       if (intent.family === 'gas_heater') {
         const res = await queryCatalogPrecisionRows(sb,
@@ -932,6 +982,24 @@ export async function execSearchProducts(
       } else if (intent.family === 'smart_lock') {
         const res = await queryCatalogPrecisionRows(sb,
           'name.ilike.%كالون%سمارت%,name.ilike.%كالون%تاتش%,name.ilike.%قفل%ذكي%,name.ilike.%smart%lock%,code.ilike.KDL-%',
+          commonOpts);
+        cards = res.cards;
+        rpcFailed = res.failed;
+      } else if (intent.family === 'camera') {
+        const res = await queryCatalogPrecisionRows(sb,
+          'name.ilike.%كاميرا%,name.ilike.%فيديو%,name.ilike.%camera%,name.ilike.%cctv%',
+          { ...commonOpts, excludeRegex: /قواطع|Compact NSX|LV434205/i });
+        cards = res.cards;
+        rpcFailed = res.failed;
+      } else if (intent.family === 'sensor') {
+        const res = await queryCatalogPrecisionRows(sb,
+          'name.ilike.%حساس%,name.ilike.%كاشف دخان%,name.ilike.%sensor%',
+          commonOpts);
+        cards = res.cards;
+        rpcFailed = res.failed;
+      } else if (intent.family === 'alarm') {
+        const res = await queryCatalogPrecisionRows(sb,
+          'name.ilike.%إنذار%,name.ilike.%انذار%,name.ilike.%كاسر%,name.ilike.%سرينة%,name.ilike.%alarm%',
           commonOpts);
         cards = res.cards;
         rpcFailed = res.failed;
@@ -970,11 +1038,11 @@ export async function execSearchProducts(
             p_query: effectiveQuery,
             p_category: null,
             p_brand: brand,
-            p_min_price: minPrice,
+            p_min_price: effectiveMinPrice,
             p_max_price: maxPrice,
             p_in_stock_only: inStockOnly,
             p_sort: sort,
-            p_limit: limit,
+            p_limit: fetchLimit,
           }),
         ]);
         const seen = new Set<string>();
@@ -994,14 +1062,14 @@ export async function execSearchProducts(
             }
           }
         }
-        cards = merged.slice(0, limit);
+        cards = merged.slice(0, fetchLimit);
         rpcFailed = elecRes.failed && Boolean(rpcRes.error);
       } else if ((hasWord('فيش') || hasWord('فيشه')) && !hasWord('فيشر')) {
         const { data, error } = await sb.rpc('copilot_search_products', {
           p_query: normQ === 'فيش' ? 'فيشة' : effectiveQuery,
           p_category: null,
           p_brand: brand,
-          p_min_price: minPrice,
+          p_min_price: effectiveMinPrice,
           p_max_price: maxPrice,
           p_in_stock_only: inStockOnly,
           p_sort: sort,
@@ -1018,7 +1086,7 @@ export async function execSearchProducts(
                   matchesWholeWordToken(c.name, 'بريزه') ||
                   matchesWholeWordToken(c.name, 'مقبس'))
             )
-            .slice(0, limit);
+            .slice(0, fetchLimit);
         } else {
           rpcFailed = true;
         }
@@ -1027,11 +1095,11 @@ export async function execSearchProducts(
           p_query: effectiveQuery,
           p_category: category,
           p_brand: brand,
-          p_min_price: minPrice,
+          p_min_price: effectiveMinPrice,
           p_max_price: maxPrice,
           p_in_stock_only: inStockOnly,
           p_sort: sort,
-          p_limit: limit,
+          p_limit: fetchLimit,
         });
 
         // إذا لم يُعثر على نتائج ضمن القسم المختار، أعِد المحاولة عبر كل الأقسام قبل تسجيل البحث كـ 0 نتائج
@@ -1040,11 +1108,11 @@ export async function execSearchProducts(
             p_query: effectiveQuery,
             p_category: null,
             p_brand: brand,
-            p_min_price: minPrice,
+            p_min_price: effectiveMinPrice,
             p_max_price: maxPrice,
             p_in_stock_only: inStockOnly,
             p_sort: sort,
-            p_limit: limit,
+            p_limit: fetchLimit,
           });
         }
 
@@ -1059,10 +1127,9 @@ export async function execSearchProducts(
             );
             if (wholeOnly.length > 0) mapped = wholeOnly;
           }
-          cards = mapped.slice(0, limit);
+          cards = mapped.slice(0, fetchLimit);
 
-          // تسجيل الاستعلام الفارغ في الخلفية لتدريب المرادفات فقط عندما ينجح الاتصال وتكون النتيجة 0
-          if (cards.length === 0 && effectiveQuery.length >= 2) {
+          if (cards.length === 0 && !params.skipMissLog && effectiveQuery.length >= 2) {
             void sb
               .rpc('copilot_log_search_miss', {
                 p_query: effectiveQuery,
@@ -1090,13 +1157,13 @@ export async function execSearchProducts(
         category: category || undefined,
         brands: brand ? [brand] : undefined,
         onlyInStock: inStockOnly,
-        minPrice,
+        minPrice: effectiveMinPrice,
         maxPrice,
         sort: sort === 'price_asc' || sort === 'price_desc' ? sort : 'featured',
         page: 1,
-        pageSize: limit,
+        pageSize: fetchLimit,
       });
-      cards = res.items.slice(0, limit).map(mapWebsiteProductToCard);
+      cards = res.items.slice(0, fetchLimit).map(mapWebsiteProductToCard);
     } catch {
       fallbackFailed = true;
       cards = [];
@@ -1104,13 +1171,7 @@ export async function execSearchProducts(
   }
 
   if (rpcFailed && fallbackFailed) {
-    return {
-      ok: false,
-      status: 'catalog_read_error',
-      totalReturned: 0,
-      products: [],
-      error: 'تعذر قراءة الكتالوج حالياً — أخبر العميل أن الاتصال بقاعدة المنتجات متعثر مؤقتاً ولا تقل إن المتجر بدون منتجات.',
-    };
+    return { cards: [], catalogError: true };
   }
 
   const filteredCards = filterRelevantCatalogProducts(cards, effectiveQuery, {
@@ -1127,15 +1188,145 @@ export async function execSearchProducts(
   } else {
     cards = inStockOnly ? cards.filter((c) => c.inStock) : cards;
   }
-  if (sort === 'relevance') {
+
+  if (isPriceSort) {
+    cards = cards.filter((c) => c.price > 0 && !isSuspiciousPrice(c));
+    cards.sort((a, b) => (sort === 'price_asc' ? a.price - b.price : b.price - a.price));
+  } else if (sort === 'relevance') {
     cards.sort(
       (a, b) =>
         scoreCatalogProduct(b, effectiveQuery, { synonymTokens: unifiedSyn.expandedTokens }) -
         scoreCatalogProduct(a, effectiveQuery, { synonymTokens: unifiedSyn.expandedTokens })
     );
   }
-  pushUniqueProducts(ctx, cards, 6);
+
   recordCopilotSearchTelemetry(ctx.sessionId, unifiedSyn.matchedKeys, cards.length > 0);
+  return { cards: cards.slice(0, limit), catalogError: false };
+}
+
+/**
+ * 1) البحث الدقيق في الـ 11,361 منتجاً عبر جميع الأقسام مع دعم الطلبات المتعددة وترتيب الأسعار الدقيق.
+ */
+export async function execSearchProducts(
+  sb: SupabaseClient | null,
+  args: Record<string, unknown>,
+  ctx: CopilotToolExecutionContext
+) {
+  ctx.toolsUsed.push('search_products');
+  const query = String(args.query ?? '').trim();
+  const categoryRaw = typeof args.category === 'string' ? args.category.trim() : '';
+  const category = categoryRaw && VALID_CAT_SET.has(categoryRaw) ? categoryRaw : null;
+  const brand = typeof args.brand === 'string' && args.brand.trim() ? args.brand.trim() : null;
+  const minPrice = Number.isFinite(Number(args.min_price)) ? Number(args.min_price) : null;
+  const maxPrice = Number.isFinite(Number(args.max_price)) ? Number(args.max_price) : null;
+  const inStockOnly = args.in_stock_only !== false;
+  const sortRaw = String(args.sort || 'relevance');
+  const detectedSort = detectPriceSortIntent(query);
+  const sort: 'relevance' | 'price_asc' | 'price_desc' =
+    sortRaw === 'price_asc' || sortRaw === 'price_desc' ? sortRaw : (detectedSort || 'relevance');
+  if (sort === 'price_asc' || sort === 'price_desc') {
+    ctx.priceSortApplied = sort;
+  }
+  const limit = Math.min(8, Math.max(1, Number(args.limit) || 6));
+
+  if (!isTelemetryDisabled() && typeof ensureStoreSynonymsLoaded === 'function') {
+    await ensureStoreSynonymsLoaded().catch(() => undefined);
+  }
+
+  const compound = !isCopilotMultiItemSearchDisabled()
+    ? splitCompoundProductQueries(query)
+    : { parts: query ? [query] : [], truncatedCount: 0 };
+
+  if (compound.parts.length >= 2) {
+    const groupRuns = await Promise.all(
+      compound.parts.slice(0, MAX_COMPOUND_PARTS).map(async (subQuery) => {
+        const subSort = detectPriceSortIntent(subQuery) || sort;
+        const candidates = buildRelaxedSubQueryCandidates(subQuery);
+        let bestCards: CopilotProductCard[] = [];
+        let allErrored = true;
+        for (let idx = 0; idx < candidates.length; idx++) {
+          const isLast = idx === candidates.length - 1;
+          const run = await execSingleSearchQuery(
+            sb,
+            {
+              query: candidates[idx],
+              category: null,
+              brand,
+              minPrice,
+              maxPrice,
+              inStockOnly,
+              sort: subSort,
+              limit: 6,
+              skipMissLog: !isLast,
+            },
+            ctx
+          );
+          if (!run.catalogError) allErrored = false;
+          if (run.cards.length > 0) {
+            bestCards = run.cards;
+            break;
+          }
+        }
+        return { query: subQuery, cards: bestCards, allErrored };
+      })
+    );
+
+    if (groupRuns.every((g) => g.allErrored)) {
+      return {
+        ok: false,
+        status: 'catalog_read_error',
+        totalReturned: 0,
+        products: [],
+        error: 'تعذر قراءة الكتالوج حالياً — أخبر العميل أن الاتصال بقاعدة المنتجات متعثر مؤقتاً ولا تقل إن المتجر بدون منتجات.',
+      };
+    }
+
+    ctx.compoundGroups = groupRuns.map((g) => ({
+      query: g.query,
+      totalMatched: g.cards.length,
+      products: g.cards.slice(0, 3),
+    }));
+    ctx.compoundTruncatedCount = compound.truncatedCount;
+
+    const perGroupForDrawer = groupRuns.flatMap((g) => g.cards.slice(0, 2));
+    pushUniqueProducts(ctx, perGroupForDrawer, 8);
+    pushUniqueAction(ctx, { label: '🛒 تصفح المتجر الكامل', href: '/store' });
+
+    const totalCombined = groupRuns.reduce((sum, g) => sum + g.cards.length, 0);
+    return {
+      ok: true,
+      isCompoundSearch: true,
+      status: totalCombined > 0 ? 'found' : 'no_match',
+      totalReturned: ctx.products.length,
+      truncatedPartsCount: compound.truncatedCount,
+      groupedResults: ctx.compoundGroups.map((g) => ({
+        subQuery: g.query,
+        totalMatched: g.totalMatched,
+        products: g.products.map(compactCardForLlm),
+      })),
+      products: ctx.products.map(compactCardForLlm),
+      note: 'اعرض نتائج كل صنف منفصلة مع العدد المتاح وأبرز المنتجات المسعرة لكل جزء دون اختراع، ولا تقل إن جزءاً غير متوفر طالما totalMatched > 0.',
+    };
+  }
+
+  const single = await execSingleSearchQuery(
+    sb,
+    { query, category, brand, minPrice, maxPrice, inStockOnly, sort, limit },
+    ctx
+  );
+
+  if (single.catalogError) {
+    return {
+      ok: false,
+      status: 'catalog_read_error',
+      totalReturned: 0,
+      products: [],
+      error: 'تعذر قراءة الكتالوج حالياً — أخبر العميل أن الاتصال بقاعدة المنتجات متعثر مؤقتاً ولا تقل إن المتجر بدون منتجات.',
+    };
+  }
+
+  const cards = single.cards;
+  pushUniqueProducts(ctx, cards, 6);
 
   if (category) {
     pushUniqueAction(ctx, {
@@ -1150,6 +1341,7 @@ export async function execSearchProducts(
     ok: true,
     status: cards.length > 0 ? 'found' : 'no_match',
     totalReturned: cards.length,
+    ...(sort !== 'relevance' ? { priceSortApplied: sort, topPricedProduct: cards[0] ? compactCardForLlm(cards[0]) : null } : {}),
     products: cards.map(compactCardForLlm),
     ...(cards.length === 0
       ? {
@@ -1662,9 +1854,10 @@ async function execEscalateToEngineerOnce(
   const nowIso = new Date().toISOString();
 
   let dbSaved = false;
+  let savedRowId: string | null = null;
+  const chatSessionId = ctx.sessionId.startsWith('CHAT-') ? ctx.sessionId : `CHAT-${ctx.sessionId}`;
   if (sb) {
     try {
-      const chatSessionId = ctx.sessionId.startsWith('CHAT-') ? ctx.sessionId : `CHAT-${ctx.sessionId}`;
       const sessionPayload = {
         sessionId: chatSessionId,
         visitorName: customerName || 'عميل المتجر',
@@ -1697,10 +1890,27 @@ async function execEscalateToEngineerOnce(
         status: '🚨 يطلب تدخل المهندس',
         admin_note: `[تحويل كوبايلوت] ${reason}`.slice(0, 160),
       }).select('id').single();
-      dbSaved = !insRes.error && Boolean(insRes.data?.id);
+      savedRowId = insRes.data?.id ? String(insRes.data.id) : null;
+      dbSaved = !insRes.error && Boolean(savedRowId);
     } catch {
       dbSaved = false;
+      savedRowId = null;
     }
+  }
+
+  const requireVerifiedDbRef = !isCopilotVerifiedHandoffDisabled();
+  if (requireVerifiedDbRef && !dbSaved) {
+    ctx.escalated = false;
+    ctx.escalationDbSaved = false;
+    ctx.escalationRef = null;
+    return {
+      ok: false,
+      escalated: false,
+      dbSaved: false,
+      telegramSent: false,
+      error:
+        'تعذر حفظ طلب التحويل للمهندس في قاعدة البيانات حالياً — لم يتم التحويل. اعرض على العميل التواصل عبر واتساب أو الهاتف ولا تقل تم التحويل.',
+    };
   }
 
   const telegramSent = await sendCopilotEscalationTelegram({
@@ -1714,6 +1924,8 @@ async function execEscalateToEngineerOnce(
 
   if (!dbSaved && !telegramSent) {
     ctx.escalated = false;
+    ctx.escalationDbSaved = false;
+    ctx.escalationRef = null;
     return {
       ok: false,
       escalated: false,
@@ -1725,15 +1937,19 @@ async function execEscalateToEngineerOnce(
   }
 
   ctx.escalated = true;
+  ctx.escalationDbSaved = dbSaved;
+  ctx.escalationRef = dbSaved ? chatSessionId : null;
   recordCopilotOutcomeTelemetry(ctx.sessionId, 'escalation');
   return {
     ok: true,
     escalated: true,
     dbSaved,
+    ...(dbSaved ? { escalationRef: chatSessionId, requestId: savedRowId } : {}),
     telegramSent,
     hasPhone: customerPhone.replace(/\D/g, '').length >= 8,
-    message:
-      'تم تسجيل طلب التواصل للمتابعة مع القسم المختص (لا تعد بزمن رد محدد بالدقائق).',
+    message: dbSaved
+      ? `تم تسجيل طلب التحويل رسمياً برقم المرجع ${chatSessionId}. اذكر رقم المرجع هذا للعميل بوضوح ولا تعد بوقت رد محدد بالدقائق.`
+      : 'تم تسجيل طلب التواصل للمتابعة مع القسم المختص (لا تعد بزمن رد محدد بالدقائق).',
   };
 }
 
