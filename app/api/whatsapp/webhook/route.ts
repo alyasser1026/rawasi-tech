@@ -34,19 +34,18 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
+    const policy = signaturePolicy(process.env);
+    if (!policy.secret) {
+      return NextResponse.json({ error: 'webhook verification is not configured' }, { status: 503 });
+    }
     // الجسم الخام لازم يتقرأ كنص عشان توقيع Meta بيتحسب عليه بالظبط
     const rawBody = await req.text();
     if (rawBody.length > 262_144) {
       return NextResponse.json({ error: 'payload too large' }, { status: 413 });
     }
 
-    const policy = signaturePolicy(process.env);
-    if (policy.enforce) {
-      const ok = verifyWhatsAppSignature(rawBody, req.headers.get('x-hub-signature-256'), policy.secret);
-      if (!ok) return NextResponse.json({ error: 'invalid signature' }, { status: 401 });
-    } else {
-      console.warn('WHATSAPP_APP_SECRET is not set; incoming webhook signature is NOT verified.');
-    }
+    const ok = verifyWhatsAppSignature(rawBody, req.headers.get('x-hub-signature-256'), policy.secret);
+    if (!ok) return NextResponse.json({ error: 'invalid signature' }, { status: 401 });
 
     let body: any;
     try {
@@ -75,8 +74,10 @@ export async function POST(req: NextRequest) {
     const messageType = message.type;
 
     if (messageType === 'text') {
-      const incomingText = message.text?.body?.trim();
-      console.log(`📩 New WhatsApp message from ${fromNumber}: "${incomingText}"`);
+      const incomingText = typeof message.text?.body === 'string' ? message.text.body.trim() : '';
+      if (!incomingText || typeof fromNumber !== 'string' || !/^\d{8,15}$/.test(fromNumber)) {
+        return NextResponse.json({ error: 'invalid message' }, { status: 400 });
+      }
 
       // Default acknowledgement / automated assistant response
       // (This can be routed into Gemini + Copilot tools)

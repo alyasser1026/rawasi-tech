@@ -14,17 +14,29 @@ function isSafeTickerHref(href?: string): boolean {
  * Seamless infinite scrolling news & offers ticker strip for the public home screen.
  * Uses LTR viewport geometry + requestAnimationFrame transform so Arabic RTL text
  * starts inside the visible viewport immediately and keeps looping smoothly
- * even under Windows Reduced Motion or low-graphics mode.
+ * Reduced-motion and low-graphics preferences keep a single, static headline group.
  */
 export default function NewsTicker({ config }: { config: NewsTickerConfig }) {
   const [paused, setPaused] = useState(false);
   const [hoverPaused, setHoverPaused] = useState(false);
   const [liveItems, setLiveItems] = useState<NewsTickerItem[]>([]);
+  const [motionReduced, setMotionReduced] = useState(false);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const firstGroupRef = useRef<HTMLDivElement | null>(null);
   const offsetRef = useRef<number | null>(null);
   const pausedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const syncMotion = () => setMotionReduced(Boolean(query?.matches ||
+      document.documentElement.classList.contains('low-graphics-mode')));
+    syncMotion();
+    query?.addEventListener('change', syncMotion);
+    const observer = typeof MutationObserver !== 'undefined' ? new MutationObserver(syncMotion) : null;
+    observer?.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => { query?.removeEventListener('change', syncMotion); observer?.disconnect(); };
+  }, []);
 
   useEffect(() => {
     pausedRef.current = paused || hoverPaused;
@@ -91,6 +103,7 @@ export default function NewsTicker({ config }: { config: NewsTickerConfig }) {
   // Repeat short lists so a single half always exceeds wide desktop viewports cleanly.
   const baseGroup = useMemo(() => {
     if (activeItems.length === 0) return [];
+    if (motionReduced) return activeItems.map(item => ({ ...item, loopKey: `static-${item.id}` }));
     const repeatCount = Math.max(1, Math.ceil(6 / activeItems.length));
     const list: Array<NewsTickerItem & { loopKey: string }> = [];
     for (let r = 0; r < repeatCount; r += 1) {
@@ -99,7 +112,7 @@ export default function NewsTicker({ config }: { config: NewsTickerConfig }) {
       }
     }
     return list;
-  }, [activeItems]);
+  }, [activeItems, motionReduced]);
 
   const speedPxPerSec = useMemo(() => {
     const secs = Number(config?.speedSeconds) || 38;
@@ -107,7 +120,9 @@ export default function NewsTicker({ config }: { config: NewsTickerConfig }) {
   }, [config?.speedSeconds]);
 
   useEffect(() => {
-    if (!config?.enabled || baseGroup.length === 0) return;
+    if (!config?.enabled || baseGroup.length === 0 || motionReduced ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement.classList.contains('low-graphics-mode')) return;
 
     const track = trackRef.current;
     const firstGroup = firstGroupRef.current;
@@ -162,7 +177,7 @@ export default function NewsTicker({ config }: { config: NewsTickerConfig }) {
       resizeObserver?.disconnect();
       window.removeEventListener('resize', updateWidth);
     };
-  }, [config?.enabled, baseGroup, speedPxPerSec]);
+  }, [config?.enabled, baseGroup, speedPxPerSec, motionReduced]);
 
   if (!config?.enabled || baseGroup.length === 0) return null;
 
@@ -230,10 +245,10 @@ export default function NewsTicker({ config }: { config: NewsTickerConfig }) {
         <span>{config.label || 'آخر الأخبار'}</span>
       </div>
 
-      <div className="phi-ticker-viewport" dir="ltr">
-        <div ref={trackRef} className="phi-ticker-track">
+      <div className="phi-ticker-viewport" dir="ltr" style={motionReduced ? { overflowX: 'auto' } : undefined}>
+        <div ref={trackRef} className="phi-ticker-track" style={motionReduced ? { transform: 'none' } : undefined}>
           {renderGroup('g1', false)}
-          {renderGroup('g2', true)}
+          {!motionReduced && renderGroup('g2', true)}
         </div>
       </div>
 
@@ -241,8 +256,9 @@ export default function NewsTicker({ config }: { config: NewsTickerConfig }) {
         type="button"
         className="phi-ticker-toggle"
         onClick={() => setPaused((prev) => !prev)}
+        disabled={motionReduced}
         aria-pressed={paused}
-        aria-label={paused ? 'تشغيل شريط الأخبار' : 'إيقاف شريط الأخبار مؤقتاً'}
+        aria-label={motionReduced ? 'حركة الشريط متوقفة حسب تفضيلات الجهاز' : paused ? 'تشغيل شريط الأخبار' : 'إيقاف شريط الأخبار مؤقتاً'}
         title={paused ? 'تشغيل الشريط' : 'إيقاف مؤقت'}
       >
         {paused ? '▶' : '❚❚'}

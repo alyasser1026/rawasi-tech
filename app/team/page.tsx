@@ -9,6 +9,7 @@ import ProfileEditorModal, { type CompanyOption, type UserCompanyAssignment } fr
 import { useRouter } from 'next/navigation'; // 👈 استدعاء الراوتر للطرد
 import { Hourglass, Sparkles, Building2 } from 'lucide-react';
 import { notify } from '@/lib/notify';
+import { isActivePlatformAdmin } from '@/lib/profile-permissions';
 
 interface UserCompanyBadge extends UserCompanyAssignment {
     name: string;
@@ -44,12 +45,12 @@ export default function TeamPage() {
             // 2. التأكد من الصلاحيات الإدارية
             const { data: profile } = await supabase
                 .from('profiles')
-                .select('role, is_admin')
+                .select('role, is_admin, is_active')
                 .eq('id', user.id)
                 .single();
 
             // لو مش أدمن، اطرده للصفحة الرئيسية
-            if (profile?.role !== 'admin' && profile?.is_admin !== true) {
+            if (!isActivePlatformAdmin(profile)) {
                 notify("غير مصرح لك بالدخول! هذه الصفحة مخصصة لمديري النظام فقط.");
                 router.push('/'); 
             }

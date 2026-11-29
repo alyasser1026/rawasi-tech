@@ -1,38 +1,34 @@
 "use client";
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import {
-  collectClientDeviceDetails,
-  rememberVisitorContact,
-} from '@/lib/client-device-info';
+  ANALYTICS_CONSENT_EVENT,
+  getAnalyticsConsent,
+  getOrCreateBrowserSessionId,
+} from '@/app/site/browser-session';
 
-const PHONE_REGEX = /^(?:(?:\+?20|0)?1[0125]\d{8}|(?:\+?966|0)?5\d{8}|\+\d{10,14})$/;
-const SESSION_STORAGE_KEY = 'phi_visitor_session_id_v1';
 const HEARTBEAT_INTERVAL_MS = 45_000;
 
-function getOrCreateVisitorSessionId(): string {
-  try {
-    const existing = sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) return existing;
-    const created = `vis_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    sessionStorage.setItem(SESSION_STORAGE_KEY, created);
-    return created;
-  } catch {
-    return `vis_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-  }
+// Optional analytics uses basic display information, never saved contact or hardware fingerprints.
+function getAnalyticsDisplayDetails() {
+  return {
+    screen: window.screen ? window.screen.width + '×' + window.screen.height : undefined,
+    language: navigator.language,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
 }
 
 function getCurrentFullPath(pathname: string | null): string {
   if (typeof window === 'undefined') return pathname || '/';
   const p = pathname || window.location.pathname || '/';
-  const search = window.location.search || '';
-  return `${p}${search}`.slice(0, 240);
+  return p.split(/[?#]/)[0].slice(0, 240);
 }
 
 function sendVisitorBeacon(payload: Record<string, unknown>, preferBeacon = false): void {
   try {
-    const json = JSON.stringify(payload);
+    if (getAnalyticsConsent() !== 'granted') return;
+    const json = JSON.stringify({ ...payload, analyticsConsent: true });
     if (preferBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
       const blob = new Blob([json], { type: 'application/json' });
       const sent = navigator.sendBeacon('/api/website-visitors', blob);
@@ -51,6 +47,18 @@ function sendVisitorBeacon(payload: Record<string, unknown>, preferBeacon = fals
 
 export default function VisitorTracker() {
   const pathname = usePathname();
+  const [analyticsAllowed, setAnalyticsAllowed] = useState(false);
+
+  useEffect(() => {
+    const syncConsent = () => setAnalyticsAllowed(getAnalyticsConsent() === 'granted');
+    syncConsent();
+    window.addEventListener(ANALYTICS_CONSENT_EVENT, syncConsent);
+    window.addEventListener('storage', syncConsent);
+    return () => {
+      window.removeEventListener(ANALYTICS_CONSENT_EVENT, syncConsent);
+      window.removeEventListener('storage', syncConsent);
+    };
+  }, []);
   const currentPathRef = useRef<string>('/');
   const leaveSentRef = useRef<boolean>(false);
 
@@ -67,15 +75,15 @@ export default function VisitorTracker() {
     pathname?.startsWith('/real-estate/') ||
     pathname?.startsWith('/verify');
 
-  // Effect 1: Per-pageview live visitor log + Telegram first-visit alert + click/phone capture
+  // Effect 1: Opt-in pageview log, first-visit alert and contact-link clicks
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (navigator.webdriver) return;
-    if (!isPublic) return;
+    if (!isPublic || !analyticsAllowed) return;
 
     let cancelled = false;
     leaveSentRef.current = false;
-    const sessionId = getOrCreateVisitorSessionId();
+    const sessionId = getOrCreateBrowserSessionId();
     const fullPath = getCurrentFullPath(pathname);
     currentPathRef.current = fullPath;
 
@@ -88,17 +96,15 @@ export default function VisitorTracker() {
         const utmCampaign =
           urlParams.get('utm_campaign') || urlParams.get('campaign') || undefined;
 
-        const deviceDetails = await collectClientDeviceDetails(false).catch(
-          () => ({} as Record<string, any>)
-        );
-        if (cancelled) return;
+        const deviceDetails = getAnalyticsDisplayDetails();
+        if (cancelled || getAnalyticsConsent() !== 'granted') return;
 
         sendVisitorBeacon({
           event: 'pageview',
           sessionId,
           path: getCurrentFullPath(pathname),
           title: document.title || undefined,
-          referrer: document.referrer || '',
+          referrer: document.referrer ? new URL(document.referrer).origin : '',
           screen: deviceDetails.screen || `${window.innerWidth}×${window.innerHeight}`,
           utmSource,
           utmCampaign,
@@ -127,7 +133,7 @@ export default function VisitorTracker() {
         isNewSession = true;
       }
 
-      if (!isNewSession || cancelled) return;
+      if (!isNewSession || cancelled || getAnalyticsConsent() !== 'granted') return;
 
       try {
         const urlParams = new URLSearchParams(window.location.search);
@@ -137,19 +143,19 @@ export default function VisitorTracker() {
         const utmCampaign =
           urlParams.get('utm_campaign') || urlParams.get('campaign') || undefined;
 
-        const deviceDetails = await collectClientDeviceDetails(true);
-        if (cancelled) return;
+        const deviceDetails = getAnalyticsDisplayDetails();
+        if (cancelled || getAnalyticsConsent() !== 'granted') return;
 
         const payload = {
+          analyticsConsent: true,
           path: pathname || window.location.pathname,
-          referrer: document.referrer || '',
+          referrer: document.referrer ? new URL(document.referrer).origin : '',
           screen: deviceDetails.screen || `${window.innerWidth}×${window.innerHeight}`,
           language: deviceDetails.language,
           timezone: deviceDetails.timezone,
           utmSource,
           utmMedium,
           utmCampaign,
-          connection: deviceDetails.connection,
           deviceDetails,
         };
 
@@ -173,7 +179,7 @@ export default function VisitorTracker() {
 
     if (typeof ric === 'function') {
       idleHandle = ric(() => {
-        if (!cancelled) void trackVisit();
+        if (!cancelled && getAnalyticsConsent() === 'granted') void trackVisit();
       }, { timeout: 3500 });
     } else {
       delayTimer = window.setTimeout(() => {
@@ -184,6 +190,7 @@ export default function VisitorTracker() {
     // 2. Click tracking for conversion actions (WhatsApp & Phone calls)
     const handleGlobalClick = async (e: MouseEvent) => {
       try {
+        if (cancelled || getAnalyticsConsent() !== 'granted') return;
         const target = (e.target as HTMLElement)?.closest('a');
         if (!target) return;
 
@@ -209,13 +216,14 @@ export default function VisitorTracker() {
             sessionStorage.setItem(sessionLeadKey, String(Date.now()));
           } catch {}
 
-          const deviceDetails = await collectClientDeviceDetails(false).catch(() => ({}));
+          const deviceDetails = getAnalyticsDisplayDetails();
 
           fetch('/api/notify/visit', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               type: 'lead_action',
+              analyticsConsent: true,
               action: actionType,
               label: actionLabel,
               deviceDetails,
@@ -226,64 +234,7 @@ export default function VisitorTracker() {
       } catch {}
     };
 
-    // 3. Proactive phone capture when visitor types a valid phone number in public inputs
-    const handlePhoneInput = async (e: Event) => {
-      try {
-        const target = e.target as HTMLInputElement | null;
-        if (!target || target.tagName !== 'INPUT') return;
-        if (target.type === 'password' || target.type === 'hidden') return;
-
-        const raw = (target.value || '').trim();
-        if (!raw) return;
-
-        const compact = raw.replace(/[\s\-().]/g, '');
-        const isTelField =
-          target.type === 'tel' ||
-          target.autocomplete === 'tel' ||
-          /phone|mobile|tel|جوال|هاتف/i.test(target.name || target.id || '');
-
-        const matchesPhone = PHONE_REGEX.test(compact);
-        if (!matchesPhone && !(isTelField && compact.replace(/\D/g, '').length >= 9)) {
-          return;
-        }
-
-        const dedupeKey = `phi_captured_phone_${compact}`;
-        try {
-          if (sessionStorage.getItem(dedupeKey)) return;
-          sessionStorage.setItem(dedupeKey, String(Date.now()));
-        } catch {}
-
-        rememberVisitorContact({ phone: raw });
-        const deviceDetails = await collectClientDeviceDetails(false).catch(() => ({}));
-
-        sendVisitorBeacon({
-          event: 'action',
-          sessionId,
-          action: 'phone_captured',
-          label: 'كتب رقم جواله في الموقع',
-          phone: raw,
-          path: currentPathRef.current,
-          deviceDetails,
-        });
-
-        fetch('/api/notify/visit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: 'lead_action',
-            action: 'phone_captured',
-            label: 'قام بكتابة رقم جواله في الموقع',
-            phone: raw,
-            deviceDetails,
-          }),
-          keepalive: true,
-        }).catch(() => {});
-      } catch {}
-    };
-
     document.addEventListener('click', handleGlobalClick, { passive: true });
-    document.addEventListener('change', handlePhoneInput, { passive: true });
-    document.addEventListener('blur', handlePhoneInput, true);
 
     return () => {
       cancelled = true;
@@ -291,18 +242,16 @@ export default function VisitorTracker() {
       if (idleHandle !== undefined && typeof cic === 'function') cic(idleHandle);
       if (delayTimer !== undefined) window.clearTimeout(delayTimer);
       document.removeEventListener('click', handleGlobalClick);
-      document.removeEventListener('change', handlePhoneInput);
-      document.removeEventListener('blur', handlePhoneInput, true);
     };
-  }, [pathname, isPublic]);
+  }, [pathname, isPublic, analyticsAllowed]);
 
   // Effect 2: Presence heartbeat (while visible) & reliable leave beacon on tab close
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (navigator.webdriver) return;
-    if (!isPublic) return;
+    if (!isPublic || !analyticsAllowed) return;
 
-    const sessionId = getOrCreateVisitorSessionId();
+    const sessionId = getOrCreateBrowserSessionId();
 
     const heartbeatTimer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
@@ -358,7 +307,7 @@ export default function VisitorTracker() {
       window.removeEventListener('pagehide', handleLeave);
       window.removeEventListener('beforeunload', handleLeave);
     };
-  }, [isPublic]);
+  }, [isPublic, analyticsAllowed]);
 
   return null;
 }

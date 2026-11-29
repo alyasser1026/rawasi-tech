@@ -16,11 +16,9 @@ export function verifyWhatsAppSignature(rawBody: string, header: string | null, 
 
 /**
  * سياسة الفحص:
- *  - لو WHATSAPP_APP_SECRET مضبوط → الفحص إجباري (إلا لو WHATSAPP_VERIFY_SIGNATURE=off صراحة، للطوارئ).
- *  - لو السر غير مضبوط → بيعدّي بتحذير، عشان النشر ما يقطعش الاستقبال قبل ضبط المتغير.
+ * التوقيع إلزامي دائماً. غياب السر يعطّل الاستقبال، ولا يوجد متغير لتجاوز الفحص.
  */
 export function signaturePolicy(env: Record<string, string | undefined>): { enforce: boolean; secret: string } {
   const secret = (env.WHATSAPP_APP_SECRET || '').trim();
-  const off = (env.WHATSAPP_VERIFY_SIGNATURE || '').trim().toLowerCase() === 'off';
-  return { enforce: Boolean(secret) && !off, secret };
+  return { enforce: true, secret };
 }

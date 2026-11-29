@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { OctagonX } from 'lucide-react';
 import { notify } from '@/lib/notify';
 import { sharedQueryClient } from '@/components/QueryProvider';
+import { hasModulePermission, isActivePlatformAdmin } from '@/lib/profile-permissions';
 
 const AuthContext = createContext<{
   user: any;
@@ -258,16 +259,9 @@ export default function AuthGuard({ children, requiredRoles }: { children: React
 
   const can = (moduleName: string, action: string) => {
     if (!profile) return false;
-    if (profile.role === 'admin' || profile.is_admin) return true; 
-    
-    const perms = profile.permissions || {};
-    // Check for array format (old) or object format (new)
-    if (Array.isArray(perms[moduleName])) {
-      return perms[moduleName].includes(action);
-    } else if (perms[moduleName] && typeof perms[moduleName] === 'object') {
-      return !!perms[moduleName][action];
-    }
-    return false;
+    if (profile.is_active === false) return false;
+    if (isActivePlatformAdmin(profile)) return true;
+    return hasModulePermission(profile.permissions, moduleName, action);
   };
 
   const isAuthorized = useMemo(() => {
@@ -275,7 +269,7 @@ export default function AuthGuard({ children, requiredRoles }: { children: React
     if (loading) return true; // Loading screen prevents premature flash below
     if (normalizedPath === '/' || isPublicRoute(normalizedPath) || normalizedPath.startsWith('/api')) return true;
     if (!user || !profile) return false; // Fail-Closed if profile is missing after load
-    if (requiredRoles?.length && !profile.is_admin && !requiredRoles.includes(profile.role)) return false;
+    if (requiredRoles?.length && !isActivePlatformAdmin(profile) && !requiredRoles.includes(profile.role)) return false;
 
     // 🛡️ الملف الشخصي متاح للمسجلين (مع عزل واجهة العملاء عن بيانات الموظفين)
     if (normalizedPath === '/profile') return true;

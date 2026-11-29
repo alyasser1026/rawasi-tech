@@ -2,10 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  collectClientDeviceDetails,
-  rememberVisitorContact,
-} from '@/lib/client-device-info';
+import { rememberVisitorContact } from '@/lib/client-device-info';
 
 export interface ContactModalSiteConfig {
   name: string;
@@ -78,26 +75,21 @@ export default function ContactModal({ isOpen, onClose, site }: ContactModalProp
     const cleanPhone = phone.trim();
     rememberVisitorContact({ name: cleanName, phone: cleanPhone });
 
-    void collectClientDeviceDetails(false)
-      .then((deviceDetails) =>
-        fetch('/api/notify/visit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: 'lead_action',
-            action: 'inquiry_form',
-            label: 'إرسال طلب معاينة ومقايسة',
-            name: cleanName,
-            phone: cleanPhone,
-            projectKind: kind,
-            projectLocation: place.trim(),
-            notes: notes.trim(),
-            deviceDetails,
-          }),
-          keepalive: true,
-        })
-      )
-      .catch(() => {});
+    void fetch('/api/notify/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'lead_action',
+        action: 'inquiry_form',
+        label: 'إرسال طلب معاينة ومقايسة',
+        name: cleanName,
+        phone: cleanPhone,
+        projectKind: kind,
+        projectLocation: place.trim(),
+        notes: notes.trim(),
+      }),
+      keepalive: true,
+    }).catch(() => {});
 
     const text = buildInquiryMessage();
     if (waDigits) {

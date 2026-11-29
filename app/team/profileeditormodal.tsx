@@ -8,6 +8,7 @@ import { adminUsersRequest } from '@/lib/admin-api';
 import { Lock, Building2, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { notify } from '@/lib/notify';
 import { AVAILABLE_LANDING_PAGES } from '@/lib/roleRouter';
+import { normalizeProfilePermissions } from '@/lib/profile-permissions';
 
 export interface CompanyOption {
     id: string;
@@ -129,24 +130,7 @@ export default function ProfileEditorModal({
     useEffect(() => {
         setMounted(true); 
         if (record && isOpen) {
-            const mergedPermissions = JSON.parse(JSON.stringify(defaultPermissions)); 
-            
-            if (record.permissions) {
-                Object.keys(defaultPermissions).forEach((moduleKey) => {
-                    if (moduleKey === 'default_page') {
-                        if (typeof record.permissions.default_page === 'string') {
-                            mergedPermissions.default_page = record.permissions.default_page;
-                        }
-                        return;
-                    }
-                    if (record.permissions[moduleKey] && typeof record.permissions[moduleKey] === 'object') {
-                        mergedPermissions[moduleKey] = {
-                            ...mergedPermissions[moduleKey],
-                            ...record.permissions[moduleKey]
-                        };
-                    }
-                });
-            }
+            const mergedPermissions = normalizeProfilePermissions(record.permissions, defaultPermissions);
 
             setForm({
                 full_name: record.full_name || '',

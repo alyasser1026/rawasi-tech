@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
+import { containsSensitiveTrainerText, sanitizeTrainerData } from '../lib/copilot/trainer-privacy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -151,7 +152,7 @@ async function toolGetTrainingContext() {
     externalAgentUrlConfigured: Boolean((process.env.EXTERNAL_TRAINER_AGENT_URL || '').trim()),
     activeSynonymsCount: synRes.count ?? 0,
     pendingProposalsCount: propRes.count ?? 0,
-    unresolvedSearchMisses: missesRes.error ? [] : missesRes.data || [],
+    unresolvedSearchMisses: sanitizeTrainerData(missesRes.error ? [] : missesRes.data || []),
   };
 }
 
@@ -438,43 +439,8 @@ async function toolRejectAgentProposals(args = {}) {
   };
 }
 
-const SECRET_ENV_NAMES = [
-  'SUPABASE_SERVICE_ROLE_KEY',
-  'SUPABASE_SECRET_KEY',
-  'NEXT_PUBLIC_SUPABASE_ANON_KEY',
-  'GEMINI_API_KEY',
-  'GROQ_API_KEY',
-  'TELEGRAM_BOT_TOKEN',
-  'WHATSAPP_API_TOKEN',
-  'WHATSAPP_WEBHOOK_VERIFY_TOKEN',
-  'STORE_COPILOT_TRAINER_KEY',
-  'EXTERNAL_TRAINER_AGENT_API_KEY',
-  'JWT_SECRET',
-  'DATABASE_URL',
-  'POSTGRES_URL',
-];
-
-const OUTBOUND_SECRET_PATTERNS = [
-  /AIza[0-9A-Za-z_-]{20,}/,
-  /gsk_[0-9A-Za-z_-]{20,}/,
-  /\bsk-[0-9A-Za-z_-]{20,}/,
-  /eyJhbGci[0-9A-Za-z_.-]{20,}/,
-  /\b\d{8,11}:[A-Za-z0-9_-]{30,}/,
-  /postgres(?:ql)?:\/\/[^\s"'<>]+/i,
-  /Bearer\s+[A-Za-z0-9._-]{12,}/i,
-  /(?:SUPABASE_SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY|GEMINI_API_KEY|GROQ_API_KEY|TELEGRAM_BOT_TOKEN|WHATSAPP_API_TOKEN|WHATSAPP_WEBHOOK_VERIFY_TOKEN|STORE_COPILOT_TRAINER_KEY|EXTERNAL_TRAINER_AGENT_API_KEY|GITHUB_TOKEN|DATABASE_URL|POSTGRES_URL)\s*[:=]\s*\S+/i,
-  /(?:password|passwd|api[_-]?key|secret[_-]?key|private[_-]?key|access[_-]?token)\s*[:=]\s*\S+/i,
-  /(?:كلمة\s*السر|كلمة\s*المرور|الباسورد|باسورد|مفتاح\s*(?:الـ?\s*)?(?:API|سري|الدخول))\s*[:：=]\s*\S+/i,
-];
-
-function containsSecretOrPasswordPattern(text) {
-  const s = String(text || '');
-  if (!s) return false;
-  for (const name of SECRET_ENV_NAMES) {
-    const val = String(process.env[name] || '').trim();
-    if (val.length >= 8 && s.includes(val)) return true;
-  }
-  return OUTBOUND_SECRET_PATTERNS.some((rx) => rx.test(s));
+function containsSensitiveOutboundData(text) {
+  return containsSensitiveTrainerText(text);
 }
 
 async function toolSendCommandToExternalAgent(args = {}) {
@@ -483,12 +449,12 @@ async function toolSendCommandToExternalAgent(args = {}) {
     return { ok: false, error: 'حقل command مطلوب لإرسال الأمر للإيجنت الخارجي.' };
   }
   if (
-    containsSecretOrPasswordPattern(command) ||
-    containsSecretOrPasswordPattern(JSON.stringify(args.extra_payload || {}))
+    containsSensitiveOutboundData(command) ||
+    containsSensitiveOutboundData(JSON.stringify(args.extra_payload || {}))
   ) {
     return {
       ok: false,
-      error: '⛔ تم حظر الإرسال: النص يحتوي على مفتاح أو كلمة سر أو متغير بيئة سري.',
+      error: '⛔ تم حظر الإرسال: النص يحتوي على بيانات تواصل أو مفتاح أو كلمة سر.',
     };
   }
 
@@ -527,7 +493,7 @@ async function toolSendCommandToExternalAgent(args = {}) {
     }
   }
 
-  const payload = {
+  const payload = sanitizeTrainerData({
     command,
     prompt: command,
     message: command,
@@ -535,7 +501,7 @@ async function toolSendCommandToExternalAgent(args = {}) {
     trainer_endpoint: 'https://www.phi-tech.org/api/store-copilot/trainer',
     ...(context?.ok ? { training_context: context } : {}),
     ...(args.extra_payload && typeof args.extra_payload === 'object' ? args.extra_payload : {}),
-  };
+  });
 
   try {
     const res = await fetch(targetUrl, {
@@ -643,10 +609,10 @@ async function toolReplyToAgentOnWebsite(args = {}) {
   if (!cleanMessage) {
     return { ok: false, error: 'حقل message مطلوب للرد على الإيجنت عبر الموقع.' };
   }
-  if (containsSecretOrPasswordPattern(cleanMessage)) {
+  if (containsSensitiveOutboundData(cleanMessage)) {
     return {
       ok: false,
-      error: '⛔ تم حظر الإرسال: النص يحتوي على مفتاح أو كلمة سر أو متغير بيئة سري.',
+      error: '⛔ تم حظر الإرسال: النص يحتوي على بيانات تواصل أو مفتاح أو كلمة سر.',
     };
   }
 
@@ -850,7 +816,7 @@ const TOOL_DEFINITIONS = [
   },
 ];
 
-async function executeTool(name, args) {
+async function executeRawTool(name, args) {
   switch (name) {
     case 'read_agent_website_messages':
       return await toolReadAgentWebsiteMessages(args);
@@ -871,8 +837,15 @@ async function executeTool(name, args) {
   }
 }
 
+async function executeTool(name, args) {
+  return sanitizeTrainerData(await executeRawTool(name, args));
+}
+
 function writeMcpMessage(msgObj, useContentLength) {
-  const json = JSON.stringify(msgObj);
+  const safeMessage = sanitizeTrainerData(msgObj);
+  // Request IDs are protocol identifiers and must round-trip unchanged.
+  if (Object.hasOwn(msgObj, 'id')) safeMessage.id = msgObj.id;
+  const json = JSON.stringify(safeMessage);
   if (useContentLength) {
     const byteLen = Buffer.byteLength(json, 'utf8');
     process.stdout.write(`Content-Length: ${byteLen}\r\n\r\n${json}`);
@@ -1089,7 +1062,7 @@ async function runWatchNextMode() {
             {
               event: 'new_external_agent_messages',
               count: unread.length,
-              unreadMessages: unread,
+              unreadMessages: sanitizeTrainerData(unread),
             },
             null,
             2

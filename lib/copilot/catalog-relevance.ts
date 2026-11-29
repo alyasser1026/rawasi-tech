@@ -117,6 +117,7 @@ const ALARM = /(?:انذار|سرينه|سارينه|كاسر|\balarm\b|\bsiren\
 const CABLE = /(?:كابل|كابلات|اسلاك|(?:^|\s)سلك(?:\s|$)|\bcable\b|\bcables\b|\bwire\b|\bwires\b)/;
 const PAINT = /(?:دهان|دهانات|بويه|طلاء|سيلر|\bpaint\b|\bsealer\b)/;
 const HVAC = /(?:تكييف|تكييفات|مكيف|تكيف|air condition|\bac\b)/;
+const WEATHER_CONTEXT_ONLY = /^(?:الجو|الدنيا|الطقس|الغرفه|المكان)\s+(?:سخن|حر|حار|برد|بارد)(?:\s+(?:جدا|قوي|اوي))?$/;
 const LAMP = /(?:لمبه|لمبات|اناره|اضاءه|كشاف|نجف|\blamp\b|\bbulb\b|\blighting\b)/;
 const SOCKET = /(?:(?:^|\s)فيش(?:\s|$)|فيشه|بريزه|مقبس|مفاتيح|(?:^|\s)مفتاح(?:\s|$)|\bsocket\b|\bswitch\b)/;
 const POLICY = /(?:توصيل|بتوصل|بتشحن|(?:^|\s)(?:شحن|الشحن|دفع|الدفع|كاش|فرع|فروع)(?:\s|$)|محافظات|استلام|ضمان|مرتجع|ارجاع|استبدال|خصم|تفاوض|سعر جمله|\bdelivery\b|\bshipping\b|\bpayment\b|\bcash\b|\bpickup\b|\bbranch\b|\bwarranty\b|\brefund\b|\breturn\b|\bdiscount\b|\bwholesale\b)/;
@@ -128,6 +129,7 @@ function meaningfulTokens(query: string): string[] {
 }
 
 export function inferCatalogIntent(query: string): CatalogIntent {
+  if (WEATHER_CONTEXT_ONLY.test(normalize(query))) return { kind: 'none', family: null, category: null };
   // Common missing-alef typo from the audited conversations, only in a heater-like position.
   const text = normalize(query).replace(/(^|\s)سخن(?=$|\s+(?:غاز|كهربي|كهربائي|كهربا|شمسي|\d))/g, '$1سخان');
   const result = (kind: CatalogIntent['kind'], family: string | null = null, category: string | null = null): CatalogIntent => ({ kind, family, category });
@@ -287,7 +289,7 @@ export function splitCompoundProductQueries(
   const collected: Array<{ key: string; query: string }> = [];
   const pushPart = (q: string) => {
     const cleaned = cleanCompoundPart(q);
-    if (!cleaned || meaningfulTokens(cleaned).length === 0) return;
+    if (!cleaned || WEATHER_CONTEXT_ONLY.test(normalize(cleaned)) || meaningfulTokens(cleaned).length === 0) return;
     const fams = extractFamiliesInOrder(normalize(cleaned));
     const key = fams.length === 1 ? `fam:${fams[0].id}` : `txt:${normalize(cleaned)}`;
     if (!collected.some((item) => item.key === key)) {

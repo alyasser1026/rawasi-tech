@@ -69,6 +69,8 @@ test('audited typo, Arabizi and English product questions retain their correct p
   assert.deepEqual(filterRelevantCatalogProducts(fixtures, '3ayez cable sewedy 3*2.5').map(p=>p.id), ['cable']);
   assert.deepEqual(filterRelevantCatalogProducts(fixtures, 'I need a gas water heater 10 litre').map(p=>p.id), ['heater']);
   assert.deepEqual(filterRelevantCatalogProducts(fixtures, 'الجو سخن وعايز تكييف').map(p=>p.id), ['air']);
+  assert.equal(inferCatalogIntent('الجو سخن').family, null);
+  assert.deepEqual(filterRelevantCatalogProducts(fixtures, 'الطقس سخن أوي، عايز تكييف').map(p=>p.id), ['air']);
 });
 
 test('Arabic tokens use Unicode-compatible word boundaries for wire, sockets and policies', () => {
@@ -120,6 +122,9 @@ const panel = load('../app/site/StoreCopilotPanel.tsx', {
   react: { ...React, useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}], useEffect() {} },
   'react/jsx-runtime': jsxRuntime,
   'next/link': { __esModule:true, default: () => null },
+  'next/dynamic': { __esModule:true, default: () => () => null },
+  '@/components/QueryProvider': { invalidateProfileRequestsCache() {} },
+  './browser-session': { getOrCreateBrowserSessionId:()=> 'COP-FIXTURE', syncBrowserSessionId() {} },
   '@/lib/client-device-info': { rememberVisitorContact() {} },
   '@/lib/copilot/catalog-relevance': relevance,
   './copilot-events': { dispatchAddToCartEvent() {}, dispatchOpenCartEvent() {} },
@@ -183,6 +188,9 @@ function setupConversation(t, saved = {}) {
   };
   const module=load('../app/site/StoreCopilotPanel.tsx',{
     react:hooks,'react/jsx-runtime':jsxRuntime,'next/link':{__esModule:true,default:()=>null},
+    'next/dynamic':{__esModule:true,default:()=>()=>null},
+    '@/components/QueryProvider':{invalidateProfileRequestsCache(){}},
+    './browser-session':{getOrCreateBrowserSessionId:()=> 'COP-FIXTURE',syncBrowserSessionId(){}},
     '@/lib/client-device-info':{rememberVisitorContact(){}},'@/lib/copilot/catalog-relevance':relevance,
     './copilot-events':{dispatchAddToCartEvent(){},dispatchOpenCartEvent(){}},
   });

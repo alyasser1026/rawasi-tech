@@ -1126,13 +1126,13 @@ html[data-site-size="xl"] .pw .pw-btn-lg{min-height:56px;padding:16px 32px;font-
 .phi-ticker-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--r-pill);background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);color:#ffd2ad;font-size:.73rem;font-weight:900}
 .phi-ticker-text{line-height:1.45}
 .phi-ticker-sep{color:#ffb074;font-size:.76rem;opacity:.85;flex-shrink:0}
-.phi-ticker-toggle{flex-shrink:0;width:32px;height:32px;border-radius:var(--r-btn-sm);border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;display:grid;place-items:center;font-size:.75rem;font-weight:900;cursor:pointer;transition:border-color .16s,color .16s}
+.phi-ticker-toggle{flex-shrink:0;width:44px;height:44px;border-radius:var(--r-btn-sm);border:none;background:var(--surface-subcard);color:var(--fg,var(--text-primary));box-shadow:var(--shadow-sunken);display:grid;place-items:center;font-size:var(--fs-xs);font-weight:900;cursor:pointer;transition:color .16s,background .16s}
 .phi-ticker-toggle:hover{border-color:var(--o);color:var(--o);background:var(--o-soft)}
 @media (max-width:760px){
   .phi-ticker-bar{gap:8px;margin-bottom:16px;padding:6px 8px;border-radius:var(--r-card-sm)}
   .phi-ticker-badge{padding:4px 8px;font-size:.72rem;border-radius:var(--r-btn-sm)}
   .phi-ticker-item{font-size:.8rem}
-  .phi-ticker-toggle{width:32px;height:32px}
+  .phi-ticker-toggle{width:44px;height:44px}
 }
 
 @media (max-width:1100px){

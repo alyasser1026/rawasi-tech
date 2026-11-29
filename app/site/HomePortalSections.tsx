@@ -14,6 +14,7 @@ import {
 import { PORTAL_SECTIONS, type CanonicalSectionSlug } from './section-defs';
 import OrderJourneyShowcase from './OrderJourneyShowcase';
 import ProductDetailModal from './ProductDetailModal';
+import NewsTicker from './NewsTicker';
 import type { NewsTickerConfig } from './site-content';
 
 interface HomePortalSectionsProps {
@@ -125,6 +126,7 @@ export default function HomePortalSections({
   products = DEFAULT_PRODUCTS,
   totalCatalogCount,
   maintenanceServices = DEFAULT_MAINTENANCE_SERVICES,
+  newsTicker,
   whatsappNumber = '',
   onAddToCart,
   onOpenCart,
@@ -619,6 +621,8 @@ export default function HomePortalSections({
       {/* =========================================================
           STAGE 2: الحاويتان الرئيسيتان — المبيعات + التركيبات والصيانة والتنفيذ
           ========================================================= */}
+      {newsTicker && <NewsTicker config={newsTicker} />}
+
       <div className="pw-split-stage">
         <section id="portals" className="pw-portal-studio" aria-labelledby="portals-studio-heading">
           <div className="pw-wrap">

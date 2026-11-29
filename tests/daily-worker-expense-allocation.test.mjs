@@ -1,10 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { readFileSync } from 'node:fs';
+import { runInThisContext } from 'node:vm';
+import ts from 'typescript';
+
+// Resolve the same extensionless TypeScript import as Next.js without changing production code.
+function loadTypeScript(relative, imports = {}) {
+  const source = readFileSync(new URL(relative, import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  runInThisContext(`(function(exports,require){${outputText}\n})`)(exports, name => {
+    assert.ok(Object.hasOwn(imports, name), `Unmocked dependency: ${name}`);
+    return imports[name];
+  });
+  return exports;
+}
+const pagination = loadTypeScript('../lib/supabase-pagination.ts');
+const {
   computeDailyWorkerExpenseAllocations,
   isExpenseEligibleForDailyWorkerAllocation,
   getExpenseNetAmount,
-} from '../lib/dailyWorkerExpenseAllocation.ts';
+} = loadTypeScript('../lib/dailyWorkerExpenseAllocation.ts', { './supabase-pagination': pagination });
 
 test('Daily Worker Expense Allocation: allocates general expense by exact day worker counts across villas and job orders', () => {
   const projects = [

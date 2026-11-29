@@ -67,6 +67,9 @@ export async function POST(req: Request) {
     const customerPhone = String(body.customerPhone || '').trim();
     const customerEmail = String(body.customerEmail || '').trim();
     const sb = getServiceSupabase();
+    if (!sb) {
+      return NextResponse.json({ error: 'تعذر حفظ الطلب حالياً. يرجى المحاولة لاحقاً.' }, { status: 503 });
+    }
     const userId = await resolveOptionalRequestUserId(sb, req, body.userId);
 
     if (!customerName || customerPhone.replace(/\D/g, '').length < 8) {
@@ -109,30 +112,27 @@ export async function POST(req: Request) {
       createdAt: new Date().toISOString(),
     };
 
-    let savedId = refCode;
-    if (sb) {
-      const { data, error } = await sb
-        .from('user_requests')
-        .insert({
-          user_id: userId,
-          type: orderType,
-          category: refCode,
-          subject: `${customerName} — ${customerPhone}`,
-          details: JSON.stringify(payloadDetails),
-          status: 'جديد',
-        })
-        .select('id')
-        .maybeSingle();
-      if (!error && data?.id) {
-        savedId = data.id;
-      }
+    const { data, error } = await sb
+      .from('user_requests')
+      .insert({
+        user_id: userId,
+        type: orderType,
+        category: refCode,
+        subject: `${customerName} — ${customerPhone}`,
+        details: JSON.stringify(payloadDetails),
+        status: 'جديد',
+      })
+      .select('id')
+      .maybeSingle();
+    if (error || !data?.id) {
+      return NextResponse.json({ error: 'تعذر حفظ الطلب حالياً. يرجى المحاولة لاحقاً.' }, { status: 503 });
     }
 
     await sendStoreTelegramNotification(payloadDetails);
 
     return NextResponse.json({
       ok: true,
-      id: savedId,
+      id: data.id,
       refCode,
     });
   } catch (err: any) {

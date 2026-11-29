@@ -7,23 +7,22 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 
 /** Resolves an optional verified user UUID from a Bearer token (safe null fallback for anonymous visitors). */
 export async function resolveOptionalRequestUserId(
-  client: { auth?: { getUser?: (token: string) => Promise<{ data?: { user?: { id?: string } | null } }> } } | null,
+  client: { auth?: { getUser?: (token: string) => Promise<{ data?: { user?: { id?: string } | null }; error?: unknown }> } } | null,
   request: Request,
-  fallbackUserId?: unknown
+  _untrustedUserId?: unknown
 ): Promise<string | null> {
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
   if (token && client?.auth?.getUser) {
     try {
-      const { data } = await client.auth.getUser(token);
-      if (data?.user?.id && UUID_REGEX.test(data.user.id)) {
+      const { data, error } = await client.auth.getUser(token);
+      if (!error && data?.user?.id && UUID_REGEX.test(data.user.id)) {
         return data.user.id;
       }
     } catch {
-      // Allow anonymous fallback on expired or absent session token
+      // An expired token is anonymous; caller-supplied IDs never establish identity.
     }
   }
-  const raw = typeof fallbackUserId === 'string' ? fallbackUserId.trim() : '';
-  return UUID_REGEX.test(raw) ? raw : null;
+  return null;
 }
 
 export async function authorizeAdminRequest(request: Request, getClient: () => SupabaseClient): Promise<AdminAccess> {

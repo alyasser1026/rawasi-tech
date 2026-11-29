@@ -19,6 +19,8 @@ function loadModule(relativePath, imports = {}, globals = {}) {
 }
 
 const handoff = loadModule('../lib/copilot/handoff.ts');
+const delivery = loadModule('../app/site/delivery-location.ts');
+const trainerPrivacy = loadModule('../lib/copilot/trainer-privacy.ts');
 const contact = { customerName:'أحمد محمود', customerPhone:'01012345678' };
 const userMessages = ['👨‍💼 تواصل مع مهندس', 'اسمي أحمد محمود', 'رقمي ٠١٠١٢٣٤٥٦٧٨'];
 
@@ -73,7 +75,7 @@ test('success claims require the corresponding actual action confirmation', () =
 });
 
 function makeContext(overrides={}) {
-  return {sessionId:'COP-TEST-123',pageUrl:'/store',...contact,products:[],estimate:null,cartAction:null,submittedOrder:null,escalated:false,actions:[],toolsUsed:[],handoffRequested:true,submissionRequested:true,...overrides};
+  return {sessionId:'COP-TEST-123',pageUrl:'/store',...contact,customerMessages:userMessages,products:[],estimate:null,cartAction:null,submittedOrder:null,escalated:false,actions:[],toolsUsed:[],handoffRequested:true,submissionRequested:true,...overrides};
 }
 
 function toolsFixture(options={}) {
@@ -95,6 +97,8 @@ function toolsFixture(options={}) {
     '@/lib/store-catalog-server':{normalizeArabicSearch:value=>value,queryStoreCatalog(){throw Error('Unexpected fallback read');}},
     '@/lib/copilot/handoff':handoff,
     '@/lib/copilot/catalog-relevance':{},
+    '@/app/site/delivery-location':delivery,
+    '@/lib/copilot/trainer-privacy':trainerPrivacy,
     '@/lib/store-order-telegram':{async sendCopilotEscalationTelegram(){calls.telegram++;return options.telegramSent??false;},async sendStoreTelegramNotification(){calls.orderTelegram++;}},
   });
   return {calls,sb,tools};
@@ -111,11 +115,11 @@ test('engineer tool stops before writes or notifications without contact or expl
   }
 });
 
-test('engineer tool confirms only a real saved id or an acknowledged team notification', async()=>{
+test('engineer tool confirms only a real saved id; a notification cannot substitute for persistence', async()=>{
   for(const options of [{noSavedId:true},{saveError:{message:'db error'}},{noSavedId:true,telegramSent:true},{}]) {
     const fixture=toolsFixture(options),ctx=makeContext();
     const result=await fixture.tools.execEscalateToEngineer(fixture.sb,{},ctx);
-    const expected=Boolean(options.telegramSent||(!options.noSavedId&&!options.saveError));
+    const expected=Boolean(!options.noSavedId&&!options.saveError);
     assert.equal(result.ok,expected,JSON.stringify(options));
     assert.equal(ctx.escalated,expected);
   }
@@ -180,6 +184,7 @@ function legacyFixture(options={}) {
     '@/lib/copilot/chat-auto-responder':{generateEgyptianColloquialAiReply:async()=>autoReply},
     '@/lib/copilot/chat-knowledge':{buildSiteKnowledgeDigest:()=>'',searchSiteKnowledge:()=>[]},
     '@/lib/copilot/handoff':handoff,
+    '@/lib/api-rate-limit':{checkIpRateLimit:()=>({allowed:true})},
   },{
     process:{env:{NEXT_PUBLIC_SUPABASE_URL:'https://fixture.invalid',SUPABASE_SECRET_KEY:'fixture-secret',TELEGRAM_BOT_TOKEN:'fixture-token',TELEGRAM_CHAT_ID:'fixture-chat'}},
     fetch:async()=>{calls.notifications++;return Response.json({ok:true});},

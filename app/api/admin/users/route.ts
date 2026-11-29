@@ -2,17 +2,20 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { authorizeAdminRequest } from '@/lib/admin-authorization';
 
+class AdminConfigurationError extends Error {}
+
 // تهيئة عميل Supabase بصلاحيات الإدارة (Service Role)
-const getSupabaseAdmin = () => createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
-    process.env.SUPABASE_SERVICE_ROLE_KEY || 'placeholder',
-    {
+const getSupabaseAdmin = () => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+    if (!url || !key) throw new AdminConfigurationError('خدمة إدارة المستخدمين غير متاحة حالياً.');
+    return createClient(url, key, {
         auth: {
             autoRefreshToken: false,
             persistSession: false
         }
-    }
-);
+    });
+};
 
 // دالة مساعدة لتحويل رقم الجوال لصيغة E.164 العالمية المقبولة في Supabase Auth
 function toE164(phone: string | null | undefined): string | null {
@@ -68,26 +71,12 @@ async function syncUserCompanyAssignments(
         });
     }
 
-    const { error: deleteErr } = await supabaseAdmin
-        .from('user_companies')
-        .delete()
-        .eq('user_id', userId);
-    if (deleteErr) {
-        throw new Error(`تعذر تحديث ربط الشركات: ${deleteErr.message}`);
-    }
-
-    if (valid.length > 0) {
-        const rows = valid.map((item) => ({
-            user_id: userId,
-            company_id: item.company_id,
-            role: item.role,
-            is_active: true,
-            is_default: item.is_default,
-        }));
-        const { error: insertErr } = await supabaseAdmin.from('user_companies').insert(rows);
-        if (insertErr) {
-            throw new Error(`تعذر حفظ الشركات المرتبطة: ${insertErr.message}`);
-        }
+    const { error } = await supabaseAdmin.rpc('admin_replace_user_company_assignments', {
+        p_user_id: userId,
+        p_assignments: valid,
+    });
+    if (error) {
+        throw new Error('تعذر حفظ الشركات المرتبطة؛ لم يتم تغيير عضويات المستخدم.');
     }
 }
 
@@ -123,7 +112,7 @@ export async function GET(req: Request) {
             memberships: membershipsRes.data || [],
         });
     } catch (err: any) {
-        return NextResponse.json({ error: err.message || 'حدث خطأ غير متوقع' }, { status: 500 });
+        return NextResponse.json({ error: err.message || 'حدث خطأ غير متوقع' }, { status: err instanceof AdminConfigurationError ? 503 : 500 });
     }
 }
 
@@ -194,7 +183,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: true, message: 'تم إنشاء المستخدم بنجاح', userId });
 
     } catch (err: any) {
-        return NextResponse.json({ error: err.message || 'حدث خطأ غير متوقع' }, { status: 500 });
+        return NextResponse.json({ error: err.message || 'حدث خطأ غير متوقع' }, { status: err instanceof AdminConfigurationError ? 503 : 500 });
     }
 }
 
@@ -266,7 +255,7 @@ export async function PUT(req: Request) {
         return NextResponse.json({ success: true, message: 'تم تحديث بيانات المستخدم بنجاح' });
 
     } catch (err: any) {
-        return NextResponse.json({ error: err.message || 'حدث خطأ غير متوقع' }, { status: 500 });
+        return NextResponse.json({ error: err.message || 'حدث خطأ غير متوقع' }, { status: err instanceof AdminConfigurationError ? 503 : 500 });
     }
 }
 
@@ -305,6 +294,6 @@ export async function PATCH(req: Request) {
         return NextResponse.json({ success: true, message: `تم ${isActivating ? 'تشغيل' : 'إيقاف'} جميع الموظفين بنجاح` });
 
     } catch (err: any) {
-        return NextResponse.json({ error: err.message || 'حدث خطأ غير متوقع' }, { status: 500 });
+        return NextResponse.json({ error: err.message || 'حدث خطأ غير متوقع' }, { status: err instanceof AdminConfigurationError ? 503 : 500 });
     }
 }

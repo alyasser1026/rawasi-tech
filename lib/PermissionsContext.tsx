@@ -1,6 +1,7 @@
 "use client";
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { supabase } from './supabase';
+import { hasModulePermission, isActivePlatformAdmin } from './profile-permissions';
 
 const PermissionsContext = createContext<any>(null);
 
@@ -110,10 +111,9 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     }, []);
 
     const can = (moduleName: string, actionName: string) => {
-        if (role === 'super_admin' || role === 'admin') return true;
-        const modPerms = permissions?.[moduleName];
-        if (Array.isArray(modPerms)) return modPerms.includes(actionName);
-        return modPerms?.[actionName] === true;
+        if (profile?.is_active === false) return false;
+        if (isActivePlatformAdmin(profile)) return true;
+        return hasModulePermission(permissions, moduleName, actionName);
     };
 
     const value = useMemo(() => ({

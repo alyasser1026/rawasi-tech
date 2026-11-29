@@ -4,6 +4,8 @@ const SESSION_COOKIE_NAME = 'phi_store_sid';
 const SESSION_STORAGE_KEY = 'phi_store_browser_sid_v1';
 const COPILOT_SESSION_KEY = 'phi_store_copilot_session_v1';
 const PRIVACY_ACK_KEY = 'phi_privacy_notice_ack_v1';
+export const ANALYTICS_CONSENT_KEY = 'phi_analytics_consent_v1';
+export const ANALYTICS_CONSENT_EVENT = 'phi:analytics-consent-changed';
 const SIX_MONTHS_SEC = 15_552_000;
 
 function readCookie(name: string): string | null {
@@ -114,4 +116,20 @@ export function acknowledgePrivacyNotice(): void {
   if (typeof window === 'undefined') return;
   safeStorageSet(PRIVACY_ACK_KEY, '1');
   writeCookie(PRIVACY_ACK_KEY, '1', SIX_MONTHS_SEC);
+}
+
+/** Acknowledging the essential-session notice is never analytics consent. */
+export function getAnalyticsConsent(): 'granted' | 'denied' | null {
+  if (typeof window === 'undefined') return null;
+  const value = safeStorageGet(ANALYTICS_CONSENT_KEY) || readCookie(ANALYTICS_CONSENT_KEY);
+  return value === 'granted' || value === 'denied' ? value : null;
+}
+
+export function setAnalyticsConsent(allowed: boolean): void {
+  if (typeof window === 'undefined') return;
+  const value = allowed ? 'granted' : 'denied';
+  safeStorageSet(ANALYTICS_CONSENT_KEY, value);
+  writeCookie(ANALYTICS_CONSENT_KEY, value, SIX_MONTHS_SEC);
+  acknowledgePrivacyNotice();
+  window.dispatchEvent(new Event(ANALYTICS_CONSENT_EVENT));
 }

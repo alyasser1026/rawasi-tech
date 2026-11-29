@@ -45,6 +45,7 @@ import {
   isHandoffContactConfirmedInChat,
 } from '@/lib/copilot/handoff';
 import { sanitizeDeliveryLocation } from '@/app/site/delivery-location';
+import { redactTrainerText, sanitizeSearchMissQuery } from '@/lib/copilot/trainer-privacy';
 import {
   sendCopilotEscalationTelegram,
   sendStoreTelegramNotification,
@@ -1149,13 +1150,14 @@ async function execSingleSearchQuery(
           }
           cards = mapped.slice(0, fetchLimit);
 
-          if (cards.length === 0 && !params.skipMissLog && effectiveQuery.length >= 2) {
+          const missQuery = sanitizeSearchMissQuery(effectiveQuery);
+          if (cards.length === 0 && !params.skipMissLog && missQuery) {
             void sb
               .rpc('copilot_log_search_miss', {
-                p_query: effectiveQuery,
-                p_category: category,
-                p_brand: brand,
-                p_page_url: ctx.pageUrl || ctx.sessionId,
+                p_query: missQuery,
+                p_category: category ? redactTrainerText(category) : null,
+                p_brand: brand ? redactTrainerText(brand) : null,
+                p_page_url: redactTrainerText(ctx.pageUrl || ctx.sessionId),
               })
               .then(undefined, () => undefined);
           }

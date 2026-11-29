@@ -54,6 +54,7 @@ function makeToolsMocks(env = {}, sbOverrides = {}) {
     '../lib/store-copilot-tools.ts',
     {
       '@supabase/supabase-js': { createClient: () => null },
+      '@/lib/copilot/trainer-privacy': loadTsModule('../lib/copilot/trainer-privacy.ts'),
       '@/lib/copilot/chat-knowledge': { searchSiteKnowledge: () => null },
       '@/lib/copilot/training-store': {
         getCachedCopilotTraining: async () => ({ ready: true, config: {}, knowledge: [] }),

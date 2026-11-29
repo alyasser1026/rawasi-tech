@@ -33,14 +33,14 @@ test('HeroVideoBackdrop provides seamless muted autoplay, reduced-motion support
   assert.match(src, /@media print/);
 });
 
-test('Public site (/) and portal (/website) both mount HeroVideoBackdrop cleanly', () => {
+test('public homepage stays lightweight while the construction portal retains its video backdrop', () => {
   const phiSite = read('app/site/PhiSite.tsx');
   const websitePage = read('app/website/page.tsx');
   const siteStyles = read('app/site/site-styles.ts');
 
-  assert.match(phiSite, /HeroVideoBackdrop/);
-  assert.match(phiSite, /HeroVideoControls/);
-  assert.match(phiSite, /variant="showcase-left"/);
+  // The homepage now delegates to its searchable sections; video is opt-in on /website.
+  assert.match(phiSite, /<HomePortalSections\b/);
+  assert.doesNotMatch(phiSite, /<HeroVideoBackdrop\b/);
 
   assert.match(websitePage, /HeroVideoBackdrop/);
   assert.match(websitePage, /tone=\{themeMode\}/);
@@ -52,26 +52,22 @@ test('Public site (/) and portal (/website) both mount HeroVideoBackdrop cleanly
   assert.match(siteStyles, /backdrop-filter:blur\(16px\)/);
 });
 
-test('Mobile hero starts with video first and scales typography smoothly without orphan words', () => {
+test('mobile welcome keeps its accessible heading and search with responsive typography and no forced video', () => {
   const phiSite = read('app/site/PhiSite.tsx');
+  const welcome = read('app/site/HomePortalSections.tsx');
   const siteStyles = read('app/site/site-styles.ts');
 
-  // Verify headline phrase grouping
-  assert.match(phiSite, /pw-hero-part/);
-  assert.match(phiSite, /id="hero-content"/);
-  assert.match(phiSite, /pw-mobile-scroll-cue/);
+  assert.match(phiSite, /<HomePortalSections\b/);
+  assert.match(welcome, /aria-labelledby="welcome-hero-heading"/);
+  assert.match(welcome, /<h1 id="welcome-hero-heading"/);
+  assert.match(welcome, /type="search"/);
 
-  // Verify desktop typography styling
-  assert.match(siteStyles, /\.pw-hero h1,\.pw-hero h2\{font-size:clamp\(1\.9rem/);
-  assert.match(siteStyles, /\.pw-hero-part\{display:inline-block/);
+  assert.match(siteStyles, /\.pw-welcome-head h1\{font-size:clamp\(/);
   assert.match(siteStyles, /\.pw-header\.pw-header-glass/);
 
-  // Verify mobile video-first order and dimensions
-  assert.match(siteStyles, /\.pw-hero\{display:flex;flex-direction:column/);
-  assert.match(siteStyles, /\.pw-hero \.phi-hb\{[^\}]*order:0/);
-  assert.match(siteStyles, /\.pw-hero \.phi-hb\{[^\}]*height:clamp\(300px/);
-  assert.match(siteStyles, /\.pw-hero-grid,[^\}]*\{[^}]*order:2/s);
-  assert.match(siteStyles, /\.pw-mobile-scroll-cue/);
+  assert.match(siteStyles, /@media\(max-width:960px\)\{[^}]*\.pw-welcome-shell\{grid-template-columns:1fr/s);
+  assert.match(siteStyles, /@media\(max-width:639px\)\{[^}]*\.pw-welcome-band\{/s);
+  assert.doesNotMatch(welcome, /<video\b|<HeroVideoBackdrop\b/);
 
   // Verify mobile dock is hidden on desktop and iOS auto-zoom prevention (16px inputs) is enforced on mobile
   assert.match(siteStyles, /\.pw-dock-pad,\.pw-mobile-dock\{display:none\}/);

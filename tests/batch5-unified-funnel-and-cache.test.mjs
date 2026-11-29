@@ -229,6 +229,7 @@ test('5.1 copilot conversion funnel tracks synonym -> cart -> order/handoff with
   };
 
   const tools = loadTsModule('../lib/store-copilot-tools.ts', {
+    '@/lib/copilot/trainer-privacy': loadTsModule('../lib/copilot/trainer-privacy.ts'),
     '@supabase/supabase-js': { createClient() { throw new Error('Unexpected client'); } },
     '@/lib/copilot/chat-knowledge': { searchSiteKnowledge: () => [] },
     '@/lib/copilot/training-store': { getCachedCopilotTraining: async () => ({}), matchCopilotKnowledge: () => [] },

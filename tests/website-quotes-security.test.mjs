@@ -28,7 +28,7 @@ const server = { NextResponse: { json: Response.json } };
 const adminAuth = loadModule('../lib/admin-authorization.ts', { 'next/server': server });
 
 function setup({ user = { id: 'actor-id' }, profile, authError, profileError, unavailable = false } = {}) {
-  const savedQuotes = [{ id: 'fixture-quote', name: 'Test Customer' }];
+  const savedQuotes = [{ id: 'fixture-quote', name: 'Test Customer', status: 'جديد', createdAt: '2026-11-01T00:00:00Z' }];
   const io = { reads: 0, writes: 0 };
   const accounts = { verified: [], queried: [] };
   const routes = loadModule('../app/api/website-quotes/route.ts', {
@@ -44,6 +44,27 @@ function setup({ user = { id: 'actor-id' }, profile, authError, profileError, un
             },
           },
           from(table) {
+            if (table === 'user_requests') {
+              return {
+                select() {
+                  return { eq(field, value) {
+                    assert.equal(field, 'type');
+                    assert.equal(value, 'website_quote');
+                    return { order() { return { async limit() {
+                      io.reads++;
+                      return { data: savedQuotes.map(quote => ({ id: quote.id, category: quote.id,
+                        details: JSON.stringify(quote), status: quote.status, created_at: quote.createdAt })), error: null };
+                    } }; } };
+                  } };
+                },
+                async insert(payload) {
+                  io.writes++;
+                  assert.equal(payload.type, 'website_quote');
+                  assert.equal(payload.user_id, null, 'anonymous quotes must not trust body user IDs');
+                  return { error: null };
+                },
+              };
+            }
             assert.equal(table, 'profiles');
             return {
               select(columns) {
@@ -72,6 +93,7 @@ function setup({ user = { id: 'actor-id' }, profile, authError, profileError, un
     },
     path: { join: (...parts) => parts.join('/') },
     '@/lib/admin-authorization': adminAuth,
+    '@/lib/api-rate-limit': { checkIpRateLimit: () => ({ allowed: true }) },
     '@/lib/supabase': {
       supabase: {
         from: () => ({ select: () => ({ or: () => ({ limit: async () => ({ data: [] }) }) }) }),
@@ -103,7 +125,7 @@ test('quote reads fail closed before touching customer data', async () => {
 });
 
 test('active administrators can read quotes using their verified profile', async () => {
-  const { routes, accounts, savedQuotes } = setup({
+  const { routes, accounts, savedQuotes, io } = setup({
     profile: { role: 'admin', is_admin: true, is_active: true },
   });
   const response = await routes.GET(new Request(quotesURL, bearer));
@@ -112,13 +134,14 @@ test('active administrators can read quotes using their verified profile', async
   assert.deepEqual(accounts.verified, ['test-token']);
   assert.deepEqual(accounts.queried, ['actor-id']);
   assert.deepEqual(await response.json(), { quotes: savedQuotes });
+  assert.equal(io.reads, 1);
 });
 
 test('customers can still submit quotes anonymously', async () => {
   const { routes, accounts, io } = setup();
   const response = await routes.POST(new Request(quotesURL, {
     method: 'POST',
-    body: JSON.stringify({ name: 'Test Customer', phone: '01012345678' }),
+    body: JSON.stringify({ name: 'Test Customer', phone: '01012345678', userId: '11111111-1111-4111-8111-111111111111' }),
   }));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).success, true);

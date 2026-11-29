@@ -2,22 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import fs from 'fs';
+import vm from 'node:vm';
+import ts from 'typescript';
 
-// Verify that authGuard.tsx and LayoutClient.tsx have the public routes registered
-test('Document Verification: authGuard and LayoutClient contain /verify and /website/verify', () => {
-  const authGuardContent = fs.readFileSync('components/authGuard.tsx', 'utf8');
-  assert.ok(authGuardContent.includes("path === '/verify' || path.startsWith('/verify')"));
-  assert.ok(authGuardContent.includes("path.startsWith('/website/')"));
-
-  const layoutClientContent = fs.readFileSync('components/layout/LayoutClient.tsx', 'utf8');
-  assert.ok(layoutClientContent.includes("pathname === '/verify' || pathname.startsWith('/verify')"));
-  assert.ok(layoutClientContent.includes("pathname.startsWith('/website/')"));
-});
-
-function isPublicRoute(path) {
-  if (!path) return false;
-  return path === '/' || path === '/login' || path === '/signup' || path === '/website' || path.startsWith('/website/') || path === '/verify' || path.startsWith('/verify') || path.startsWith('/construct');
+function loadTypeScript(path, imports = {}) {
+  const source = fs.readFileSync(path, 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  vm.runInNewContext(`(function(exports,require){${outputText}\n})`)(exports, name => {
+    assert.ok(Object.hasOwn(imports, name), `Unmocked dependency: ${name}`);
+    return imports[name];
+  });
+  return exports;
 }
+const authGuard = loadTypeScript('components/authGuard.tsx', {
+  react: { createContext: () => ({}) }, 'react/jsx-runtime': {}, 'next/navigation': {},
+  '@/components/LoadingScreen': {}, '@/lib/supabase': {}, 'lucide-react': {}, '@/lib/notify': {},
+  '@/components/QueryProvider': {}, '@/lib/profile-permissions': {},
+});
+const { isPublicRoute } = authGuard;
+
+test('Document Verification: LayoutClient uses the real public-route classifier without requiring a session', () => {
+  for (const pathname of ['/verify', '/verify?doc=PV-2026-0002', '/website/verify', '/website/verify?doc=RV-2026-0001']) {
+    const Fragment = Symbol('Fragment');
+    const jsx = (type, props) => ({ type, props });
+    const failPrivateRead = () => assert.fail(`Public verification route queried private data: ${pathname}`);
+    const layout = loadTypeScript('components/layout/LayoutClient.tsx', {
+      react: { useState: initial => [initial, () => {}], useEffect: fn => fn() },
+      'react/jsx-runtime': { jsx, jsxs: jsx, Fragment },
+      'next/navigation': { usePathname: () => pathname, useRouter: () => ({ replace: failPrivateRead }) },
+      '@/lib/supabase': { supabase: { auth: { getSession: failPrivateRead }, from: failPrivateRead } },
+      '@/lib/offline/offlineExecutor': {},
+      '@/lib/PermissionsContext': { usePermissions: () => ({ loading: true, profile: null }) },
+      '@/components/authGuard': authGuard,
+      '@/components/LoadingScreen': { default: failPrivateRead },
+      '@/components/EnterpriseShell': { default: failPrivateRead },
+    });
+    const rendered = layout.default({ children: 'verification-document' });
+    assert.equal(rendered.type, Fragment, pathname);
+    assert.equal(rendered.props.children, 'verification-document');
+  }
+});
 
 function normalizeDocQuery(raw) {
   const clean = (raw || '').trim().toUpperCase();
@@ -67,6 +94,8 @@ test('Document Verification: authGuard marks /verify and /website/verify as publ
   assert.equal(isPublicRoute('/expenses'), false);
   assert.equal(isPublicRoute('/PaymentVouchers'), false);
   assert.equal(isPublicRoute('/journal'), false);
+  assert.equal(isPublicRoute('/verify-admin'), false);
+  assert.equal(isPublicRoute('/website-admin'), false);
 });
 
 test('Document Verification: generates verification URL for QR codes', () => {

@@ -65,6 +65,7 @@ test('CapitalTower3D and BimModel share capital-tower-three geometry builders an
   const ct3d = read('app/site/CapitalTower3D.tsx');
   const bim = read('app/site/BimModel.tsx');
   const phiSite = read('app/site/PhiSite.tsx');
+  const sectionDetail = read('app/site/SectionDetailClient.tsx');
   const website = read('app/website/page.tsx');
 
   assert.match(ct3d, /buildTowerExteriorScene/);
@@ -76,7 +77,10 @@ test('CapitalTower3D and BimModel share capital-tower-three geometry builders an
   assert.match(bim, /buildCapitalTowerBimAssembly/);
   assert.doesNotMatch(phiSite, /غرفة سوبر هيرو/);
   assert.doesNotMatch(website, /غرفة سوبر هيرو/);
-  assert.match(phiSite, /#capital-tower/);
-  assert.match(phiSite, /المجسم المعماري 3D/);
+  // The public homepage routes to section details; heavy models load only on demand there.
+  assert.match(sectionDetail, /dynamic\(\(\) => import\('\.\/CapitalTower3D'\),\s*\{\s*ssr: false/s);
+  assert.match(sectionDetail, /contractView === 'tower3d' && <CapitalTower3D/);
+  assert.match(sectionDetail, /contractView === 'bim' && <BimModel/);
+  assert.match(phiSite, /<HomePortalSections\b/);
   assert.match(website, /#capital-tower/);
 });

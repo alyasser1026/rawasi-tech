@@ -8,6 +8,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { sanitizeTrainerData } from '@/lib/copilot/trainer-privacy';
 import { PRODUCT_CATEGORIES } from '@/app/site/store-catalog';
 import {
   auditTrainerProposal,
@@ -31,6 +32,10 @@ import {
 } from '@/lib/copilot/agent-dialogue-store';
 
 export const runtime = 'nodejs';
+
+function trainerJson(data: unknown, init?: ResponseInit) {
+  return NextResponse.json(sanitizeTrainerData(data), init);
+}
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQUESTS = 20;
@@ -191,11 +196,11 @@ function sanitizeDraftPayload(
 export async function GET(req: Request) {
   const auth = verifyTrainerKey(req);
   if (!auth.ok) {
-    return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+    return trainerJson({ ok: false, error: auth.error }, { status: auth.status });
   }
 
   if (!checkRateLimit(`trainer_get:${extractClientIp(req)}`)) {
-    return NextResponse.json(
+    return trainerJson(
       { ok: false, error: 'تم تجاوز الحد الأقصى لطلبات القراءة في الدقيقة.' },
       { status: 429 }
     );
@@ -203,7 +208,7 @@ export async function GET(req: Request) {
 
   const sb = getServiceSupabase();
   if (!sb) {
-    return NextResponse.json({ ok: false, error: 'قاعدة البيانات غير متاحة' }, { status: 500 });
+    return trainerJson({ ok: false, error: 'قاعدة البيانات غير متاحة' }, { status: 500 });
   }
 
   try {
@@ -232,7 +237,7 @@ export async function GET(req: Request) {
 
     const proposalsReady = !isMissingTrainingTableError(proposalsRes.error);
 
-    return NextResponse.json({
+    return trainerJson({
       ok: true,
       permissions: TRAINER_AGENT_PERMISSION_MANIFEST,
       overview,
@@ -257,7 +262,7 @@ export async function GET(req: Request) {
       },
     });
   } catch (err: any) {
-    return NextResponse.json(
+    return trainerJson(
       { ok: false, error: err?.message || 'تعذر قراءة بيانات التدريب' },
       { status: 500 }
     );
@@ -267,11 +272,11 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = verifyTrainerKey(req);
   if (!auth.ok) {
-    return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+    return trainerJson({ ok: false, error: auth.error }, { status: auth.status });
   }
 
   if (!checkRateLimit(`trainer_post:${extractClientIp(req)}`)) {
-    return NextResponse.json(
+    return trainerJson(
       { ok: false, error: 'تم تجاوز الحد الأقصى لمحاولات الإرسال في الدقيقة.' },
       { status: 429 }
     );
@@ -281,11 +286,11 @@ export async function POST(req: Request) {
   try {
     rawText = await req.text();
   } catch {
-    return NextResponse.json({ ok: false, error: 'تعذر قراءة جسم الطلب' }, { status: 400 });
+    return trainerJson({ ok: false, error: 'تعذر قراءة جسم الطلب' }, { status: 400 });
   }
 
   if (Buffer.byteLength(rawText, 'utf8') > MAX_BODY_BYTES) {
-    return NextResponse.json(
+    return trainerJson(
       { ok: false, error: 'حجم المقترح يتجاوز الحد الأقصى المسموح (25 KB).' },
       { status: 413 }
     );
@@ -295,12 +300,12 @@ export async function POST(req: Request) {
   try {
     body = JSON.parse(rawText);
   } catch {
-    return NextResponse.json({ ok: false, error: 'جسم الطلب ليس JSON صالحاً.' }, { status: 400 });
+    return trainerJson({ ok: false, error: 'جسم الطلب ليس JSON صالحاً.' }, { status: 400 });
   }
 
   const sb = getServiceSupabase();
   if (!sb) {
-    return NextResponse.json({ ok: false, error: 'قاعدة البيانات غير متاحة' }, { status: 500 });
+    return trainerJson({ ok: false, error: 'قاعدة البيانات غير متاحة' }, { status: 500 });
   }
 
   const bodyObj = (body && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<
@@ -399,7 +404,7 @@ export async function POST(req: Request) {
       // non-blocking alert failure
     }
 
-    return NextResponse.json(
+    return trainerJson(
       {
         ok: false,
         blocked: true,
@@ -414,7 +419,7 @@ export async function POST(req: Request) {
   if (isDialogueMessage) {
     const msgText = String(bodyObj.message || reason || '').trim().slice(0, 3000);
     if (!msgText) {
-      return NextResponse.json(
+      return trainerJson(
         { ok: false, error: 'حقل message مطلوب لإرسال رسالة إلى Antigravity.' },
         { status: 400 }
       );
@@ -455,7 +460,7 @@ export async function POST(req: Request) {
       } catch {
         // non-blocking
       }
-      return NextResponse.json(
+      return trainerJson(
         {
           ok: false,
           blocked: true,
@@ -474,7 +479,7 @@ export async function POST(req: Request) {
     });
 
     if (!saved.ok) {
-      return NextResponse.json(
+      return trainerJson(
         { ok: false, error: saved.error || 'تعذر حفظ الرسالة في غرفة الحوار.' },
         { status: 500 }
       );
@@ -501,7 +506,7 @@ export async function POST(req: Request) {
       }
     }
 
-    return NextResponse.json(
+    return trainerJson(
       {
         ok: true,
         status: antigravityReplyEntry ? 'replied' : 'pending_antigravity',
@@ -518,7 +523,7 @@ export async function POST(req: Request) {
   }
 
   if (!title) {
-    return NextResponse.json(
+    return trainerJson(
       { ok: false, error: 'حقل title مطلوب لوصف المقترح.' },
       { status: 400 }
     );
@@ -530,7 +535,7 @@ export async function POST(req: Request) {
     title
   );
   if (!sanitized.ok) {
-    return NextResponse.json({ ok: false, error: sanitized.error }, { status: 400 });
+    return trainerJson({ ok: false, error: sanitized.error }, { status: 400 });
   }
 
   const { count, error: countErr } = await sb
@@ -540,7 +545,7 @@ export async function POST(req: Request) {
 
   if (countErr) {
     const missing = isMissingTrainingTableError(countErr);
-    return NextResponse.json(
+    return trainerJson(
       {
         ok: false,
         error: missing
@@ -552,7 +557,7 @@ export async function POST(req: Request) {
   }
 
   if ((count ?? 0) >= MAX_PENDING_PROPOSALS) {
-    return NextResponse.json(
+    return trainerJson(
       {
         ok: false,
         error: `تجاوزت قائمة المسودات قيد الانتظار الحد الأقصى (${MAX_PENDING_PROPOSALS}). انتظر مراجعة المدير أولاً.`,
@@ -587,7 +592,7 @@ export async function POST(req: Request) {
 
   if (error) {
     const missing = isMissingTrainingTableError(error);
-    return NextResponse.json(
+    return trainerJson(
       {
         ok: false,
         error: missing
@@ -613,7 +618,7 @@ export async function POST(req: Request) {
     }
   }
 
-  return NextResponse.json(
+  return trainerJson(
     {
       ok: true,
       proposalId: data.id,

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
 
 const ROOT = process.cwd();
 
@@ -43,16 +45,56 @@ test('no stylesheet hides body or body * via visibility: hidden during print', (
     assert.deepEqual(offenders, [], `Found global body visibility:hidden rules in: ${offenders.join(', ')}`);
 });
 
-test('lib/printReportElement keeps hidden iframe visible to Chromium print engine and removes aria-hidden', () => {
+test('lib/printReportElement keeps the iframe in the viewport with a visible printable clone and waits for layout', async () => {
     const src = readRel('lib/printReportElement.ts');
-    assert.doesNotMatch(src, /opacity:\s*0\s*;/i);
-    assert.doesNotMatch(src, /width:\s*0\s*;\s*height:\s*0/i);
-    assert.match(src, /left:-10000px/);
-    assert.match(src, /removeAttribute\(['"]aria-hidden['"]\)/);
-    assert.match(src, /clone\.style\.display\s*=\s*['"]block['"]/);
-    assert.match(src, /clone\.style\.visibility\s*=\s*['"]visible['"]/);
-    assert.match(src, /media=["']print["']\s+onload=/);
-    assert.match(src, /requestAnimationFrame/);
+    const events = [], timers = [], attributes = new Map([['aria-hidden', 'true']]);
+    const clone = { style: {}, classList: { add: value => events.push(['class', value]) },
+        removeAttribute: key => attributes.delete(key), outerHTML: '<div class="phi-print-root">Synthetic report</div>' };
+    const source = { querySelector: () => null, cloneNode: () => clone };
+    let writtenHtml = '';
+    const iframeDocument = { images: [], open() {}, write(html) { writtenHtml = html; }, close() {} };
+    const iframeWindow = { focus() { events.push('focus'); }, print() { events.push('print'); },
+        addEventListener() {}, requestAnimationFrame(fn) { events.push('frame'); fn(); } };
+    const iframe = { style: {}, setAttribute() {}, contentDocument: iframeDocument, contentWindow: iframeWindow };
+    const document = { title: 'Before printing', getElementById: id => id === 'synthetic-report' ? source : null,
+        createElement: tag => { assert.equal(tag, 'iframe'); return iframe; },
+        body: { appendChild(node) { events.push('append'); node.parentNode = this; }, removeChild() {} } };
+    const window = { location: { origin: 'https://example.invalid' }, print() { assert.fail('unexpected full-page print fallback'); } };
+    const { outputText } = ts.transpileModule(src, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    });
+    const exports = {};
+    vm.runInNewContext(`(function(exports,require){${outputText}\n})`, {
+        window, document, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
+    })(exports, name => {
+        assert.equal(name, './documentFileName');
+        return { sanitizeFileNameSegment: value => value, buildDocumentFileName() { assert.fail('unexpected generated title'); } };
+    });
+    exports.printReportElement('synthetic-report', 'INV-2026-0002');
+    await new Promise(resolve => setImmediate(resolve));
+
+    const style = Object.fromEntries(iframe.style.cssText.split(';').filter(Boolean).map(rule => {
+        const [name, value] = rule.split(':'); return [name.trim(), value.trim()];
+    }));
+    assert.equal(style.position, 'fixed');
+    assert.equal(style.left, '0', 'off-screen print frames can be culled by Chromium');
+    assert.equal(style.top, '0');
+    assert.ok(parseFloat(style.width) > 0 && parseFloat(style.height) > 0);
+    assert.ok(Number(style.opacity) > 0, 'zero-opacity frames can produce blank print pages');
+    assert.equal(style['pointer-events'], 'none');
+    assert.equal(clone.style.display, 'block');
+    assert.equal(clone.style.visibility, 'visible');
+    assert.equal(clone.style.opacity, '1');
+    assert.equal(clone.style.overflow, 'visible');
+    assert.equal(attributes.has('aria-hidden'), false);
+    assert.match(writtenHtml, /Synthetic report/);
+    assert.match(writtenHtml, /media=["']print["']\s+onload=/);
+    assert.equal(events.filter(event => event === 'frame').length, 2);
+    assert.equal(events.includes('print'), false, 'printing must wait for both layout frames and the scheduled delay');
+    const printTimer = timers.find(timer => timer.ms === 60);
+    assert.ok(printTimer);
+    printTimer.fn();
+    assert.deepEqual(events.slice(-2), ['focus', 'print']);
 });
 
 test('components/rawasismarttable.tsx scopes table isolation safely and unclips scrolling ancestors', () => {

@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { extractClientIp } from '@/lib/telegram-notifier';
+import { checkIpRateLimit } from '@/lib/api-rate-limit';
+import { assertVisitorOrigin, assertVisitorSession, readVisitorJson, VisitorRequestError } from '@/lib/visitor-request-guards';
 
 export const runtime = 'nodejs';
 
 const ONLINE_WINDOW_MS = 75_000;
 const MAX_PAGES_PER_SESSION = 40;
 const MAX_ACTIONS_PER_SESSION = 20;
-const SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 const BOT_UA_RE =
   /bot|crawler|spider|headless|lighthouse|vercel-screenshot|uptime|monitoring|pingdom|curl|wget|python-requests|slurp|bingpreview|facebookexternalhit|whatsapp/i;
 
@@ -129,7 +130,7 @@ function sanitizePath(raw: unknown): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) return '/';
   const cleaned = s.startsWith('/') ? s : `/${s}`;
-  return cleaned.slice(0, 240);
+  return cleaned.split(/[?#]/)[0].slice(0, 240);
 }
 
 function getPageLabel(path: string): string {
@@ -163,22 +164,20 @@ function getCairoDateKey(date: Date): string {
 
 export async function POST(req: NextRequest) {
   try {
+    assertVisitorOrigin(req);
+    if (!checkIpRateLimit(req, 'website-visitors', 60).allowed) {
+      return NextResponse.json({ ok: false, error: 'طلبات كثيرة؛ حاول لاحقًا.' }, { status: 429 });
+    }
     const userAgent = req.headers.get('user-agent') || '';
     if (BOT_UA_RE.test(userAgent)) {
       return NextResponse.json({ ok: true, ignored: 'bot' });
     }
 
-    const rawText = await req.text().catch(() => '');
-    let body: Record<string, any> = {};
-    try {
-      body = rawText ? JSON.parse(rawText) : {};
-    } catch {
-      return NextResponse.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
-    }
-
-    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
-    if (!SESSION_ID_RE.test(sessionId)) {
-      return NextResponse.json({ ok: false, error: 'Invalid sessionId' }, { status: 400 });
+    const body = await readVisitorJson(req);
+    const sessionId = assertVisitorSession(req, body);
+    if (!['pageview', 'heartbeat', 'blur', 'leave', 'action'].includes(body.event) ||
+        (body.event === 'action' && !['whatsapp_click', 'phone_call'].includes(body.action))) {
+      return NextResponse.json({ ok: false, error: 'حدث غير مدعوم.' }, { status: 400 });
     }
 
     const event: 'pageview' | 'heartbeat' | 'blur' | 'leave' | 'action' =
@@ -208,12 +207,18 @@ export async function POST(req: NextRequest) {
     const path = sanitizePath(body.path);
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : undefined;
 
-    const { data: existing } = await sb
+    const { data: existing, error: lookupError } = await sb
       .from('user_requests')
       .select('id, details, status')
       .eq('type', 'site_visitor')
       .eq('category', sessionId)
       .maybeSingle();
+
+    if (lookupError) return NextResponse.json({ ok: false, error: 'تعذر تسجيل الزيارة.' }, { status: 503 });
+    // New-session churn has a separate, tighter budget from legitimate heartbeat traffic.
+    if (!existing && !checkIpRateLimit(req, 'website-visitor-new-session', 10, 600_000).allowed) {
+      return NextResponse.json({ ok: false, error: 'طلبات كثيرة؛ حاول لاحقًا.' }, { status: 429 });
+    }
 
     let payload: VisitorSessionPayload;
     if (existing?.details) {
@@ -267,18 +272,6 @@ export async function POST(req: NextRequest) {
           typeof body.utmCampaign === 'string' && body.utmCampaign.trim()
             ? body.utmCampaign.trim().slice(0, 80)
             : undefined,
-        visitorName:
-          typeof body.visitorName === 'string' && body.visitorName.trim()
-            ? body.visitorName.trim().slice(0, 80)
-            : typeof deviceDetails.knownName === 'string' && deviceDetails.knownName.trim()
-              ? deviceDetails.knownName.trim().slice(0, 80)
-              : undefined,
-        visitorPhone:
-          typeof body.visitorPhone === 'string' && body.visitorPhone.trim()
-            ? body.visitorPhone.trim().slice(0, 40)
-            : typeof deviceDetails.knownPhone === 'string' && deviceDetails.knownPhone.trim()
-              ? deviceDetails.knownPhone.trim().slice(0, 40)
-              : undefined,
         currentPath: path,
         pages: [],
         pageViewsCount: 0,
@@ -299,17 +292,7 @@ export async function POST(req: NextRequest) {
     if (!payload.screen && typeof body.screen === 'string' && body.screen.trim()) {
       payload.screen = body.screen.trim().slice(0, 40);
     }
-    const incomingName =
-      (typeof body.visitorName === 'string' && body.visitorName.trim()) ||
-      (typeof deviceDetails.knownName === 'string' && deviceDetails.knownName.trim()) ||
-      '';
-    const incomingPhone =
-      (typeof body.visitorPhone === 'string' && body.visitorPhone.trim()) ||
-      (typeof body.phone === 'string' && body.phone.trim()) ||
-      (typeof deviceDetails.knownPhone === 'string' && deviceDetails.knownPhone.trim()) ||
-      '';
-    if (incomingName) payload.visitorName = incomingName.slice(0, 80);
-    if (incomingPhone) payload.visitorPhone = incomingPhone.slice(0, 40);
+    // Contact belongs to explicit order/inquiry submissions, never analytics events.
 
     if (!Array.isArray(payload.pages)) payload.pages = [];
     if (!Array.isArray(payload.actions)) payload.actions = [];
@@ -367,7 +350,7 @@ export async function POST(req: NextRequest) {
       payload.status = 'left';
     } else if (event === 'action') {
       const action = typeof body.action === 'string' ? body.action.trim().slice(0, 40) : 'action';
-      const label = typeof body.label === 'string' ? body.label.trim().slice(0, 120) : action;
+      const label = action === 'whatsapp_click' ? 'تواصل معنا عبر واتساب' : 'اتصال هاتفي مباشر';
       payload.actions.push({
         action,
         label,
@@ -384,8 +367,9 @@ export async function POST(req: NextRequest) {
     const locationLabel = [payload.city, payload.country].filter(Boolean).join(', ') || payload.ip || 'زائر';
     const subject = `${payload.visitorName || locationLabel} — ${getPageLabel(payload.currentPath)}`.slice(0, 140);
 
+    let writeError;
     if (existing?.id) {
-      await sb
+      const result = await sb
         .from('user_requests')
         .update({
           subject,
@@ -393,8 +377,9 @@ export async function POST(req: NextRequest) {
           status: payload.status,
         })
         .eq('id', existing.id);
+      writeError = result.error;
     } else {
-      await sb.from('user_requests').insert({
+      const result = await sb.from('user_requests').insert({
         user_id: null,
         type: 'site_visitor',
         category: sessionId,
@@ -402,12 +387,18 @@ export async function POST(req: NextRequest) {
         details: JSON.stringify(payload),
         status: payload.status,
       });
+      writeError = result.error;
     }
+
+    if (writeError) return NextResponse.json({ ok: false, error: 'تعذر تسجيل الزيارة.' }, { status: 503 });
 
     return NextResponse.json({ ok: true, status: payload.status });
   } catch (err: any) {
+    if (err instanceof VisitorRequestError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: err.status });
+    }
     console.error('[WebsiteVisitorsRoute POST] Error:', err);
-    return NextResponse.json({ ok: false, error: err?.message || 'Server error' }, { status: 500 });
+    return NextResponse.json({ ok: false, error: 'تعذر تسجيل الزيارة.' }, { status: 500 });
   }
 }
 
