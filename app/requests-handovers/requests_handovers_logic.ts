@@ -13,6 +13,7 @@ import {
   approveAllItems,
   clampPct,
 } from './record_items';
+import { boqStatusAfterRecord, computeProjectProgress } from './progress_sync';
 
 export type { RecordItem };
 
@@ -498,6 +499,70 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
     searchQuery,
   ]);
 
+  /**
+   * مزامنة المستند مع حالة بنود المقايسة ومرحلة المشروع:
+   * - كل بند مربوط: حالته (انتهى / قيد التسليم / تحت التنفيذ) حسب نوع المستند وقراره
+   * - تسليم معتمد: مرحلة المشروع = آخر بند شغال (أو "تم الانتهاء من ...")، وحالته من "قيد الدراسة" لـ "قيد التنفيذ"
+   */
+  const syncBoqAndProject = async (args: {
+    projectId: string;
+    kind: RecordKind;
+    decision: ApprovalDecisionCode;
+    items: RecordItem[];
+    stage?: string;
+    category: string;
+    handoverDate?: string | null;
+  }) => {
+    const isApproved = args.decision === 'معتمد (Code A)' || args.decision === 'معتمد بملاحظات (Code B)';
+    const failedBoq: string[] = [];
+    for (const it of args.items.filter((i) => i.boqId)) {
+      const current = (rawData?.boq_budget || []).find((b: any) => String(b.id) === String(it.boqId))?.execution_status;
+      const upd = boqStatusAfterRecord({
+        kind: args.kind,
+        decision: args.decision,
+        completionPct: it.completionPct,
+        currentStatus: current,
+      });
+      if (!upd) continue;
+      const { error: boqErr } = await supabase
+        .from('boq_budget')
+        .update({
+          execution_status: upd.status,
+          ...(upd.completionPct !== null ? { completed_percentage: upd.completionPct } : {}),
+        })
+        .eq('id', it.boqId as string);
+      if (boqErr) failedBoq.push(it.name);
+    }
+    if (failedBoq.length > 0) {
+      showToast(`تم حفظ المستند، لكن تعذر تحديث حالة: ${failedBoq.join('، ')}`, 'error');
+    }
+
+    if (args.kind === 'handover' && isApproved) {
+      const projectUpdate: any = {};
+      // مرحلة المشروع من بنود المقايسة بعد التحديث (آخر بند شغال)، وإلا المرحلة المكتوبة في النموذج
+      const { data: boqRows, error: boqReadErr } = await supabase
+        .from('boq_budget')
+        .select('id, work_item, item_type, execution_status, start_date, created_at')
+        .eq('project_id', args.projectId)
+        .range(0, 4999);
+      const projObj = (rawData?.projects || []).find((p: any) => String(p.id) === String(args.projectId));
+      if (!boqReadErr && Array.isArray(boqRows)) {
+        const prog = computeProjectProgress(boqRows, projObj?.status);
+        if (prog.stage) projectUpdate.current_stage = prog.stage;
+        if (prog.status) projectUpdate.status = prog.status;
+      }
+      if (!projectUpdate.current_stage && args.stage) projectUpdate.current_stage = args.stage;
+      if (args.category.includes('ابتدائي') || args.category.includes('نهائي')) {
+        projectUpdate.handover_date = args.handoverDate || undefined;
+        if (args.category.includes('نهائي')) projectUpdate.status = 'مكتمل';
+      }
+      if (Object.keys(projectUpdate).length > 0) {
+        const { error: projErr } = await supabase.from('projects').update(projectUpdate).eq('id', args.projectId);
+        if (projErr) showToast('تم حفظ المستند، لكن تعذر تحديث مرحلة المشروع', 'error');
+      }
+    }
+  };
+
   const generateNextCode = (kind: RecordKind, category: string) => {
     const prefix = getPrefixForCategory(kind, category);
     const year = new Date().getFullYear();
@@ -666,40 +731,20 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
         if (error) throw error;
       }
 
-      // تحديث بند المقايسة أو مرحلة المشروع عند اعتماد التسليم
-      if (
-        payload.syncProjectAndBoqProgress &&
-        (payload.approvalCode === 'معتمد (Code A)' || payload.approvalCode === 'معتمد بملاحظات (Code B)')
-      ) {
-        // تحديث نسبة إنجاز كل بند مقايسة مربوط بالمستند (كل بند بنسبته)
-        const boqUpdates = recItems.filter((i) => i.boqId);
-        const failedBoq: string[] = [];
-        for (const it of boqUpdates) {
-          const pct = clampPct(it.completionPct);
-          const { error: boqErr } = await supabase
-            .from('boq_budget')
-            .update({
-              completed_percentage: pct,
-              execution_status: pct >= 100 ? 'مكتمل' : 'قيد التنفيذ',
-            })
-            .eq('id', it.boqId as string);
-          if (boqErr) failedBoq.push(it.name);
-        }
-        if (failedBoq.length > 0) {
-          showToast(`تم حفظ المستند، لكن تعذر تحديث نسبة إنجاز: ${failedBoq.join('، ')}`, 'error');
-        }
-        if (payload.recordKind === 'handover') {
-          const projectUpdate: any = {
-            current_stage: payload.stage || undefined,
-          };
-          if (payload.requestCategory.includes('ابتدائي') || payload.requestCategory.includes('نهائي')) {
-            projectUpdate.handover_date = payload.handoverDate || payload.visit_date;
-            if (payload.requestCategory.includes('نهائي')) {
-              projectUpdate.status = 'مكتمل';
-            }
-          }
-          await supabase.from('projects').update(projectUpdate).eq('id', payload.project_id);
-        }
+      // تحديث حالة بنود المقايسة ومرحلة المشروع
+      const isApprovedDecision =
+        payload.approvalCode === 'معتمد (Code A)' || payload.approvalCode === 'معتمد بملاحظات (Code B)';
+      const isPendingHandover = payload.recordKind === 'handover' && payload.approvalCode === 'تحت الفحص';
+      if (payload.syncProjectAndBoqProgress && (isApprovedDecision || isPendingHandover)) {
+        await syncBoqAndProject({
+          projectId: payload.project_id,
+          kind: payload.recordKind,
+          decision: payload.approvalCode,
+          items: recItems,
+          stage: payload.stage,
+          category: payload.requestCategory,
+          handoverDate: payload.handoverDate || payload.visit_date,
+        });
       }
 
       await queryClient.invalidateQueries({ queryKey: ['project_requests_handovers_hub'] });
@@ -767,6 +812,20 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
         .eq('id', rec.id);
 
       if (error) throw error;
+      // اعتماد تسليم من القائمة: البنود تبقى "انتهى" ومرحلة المشروع تتحدث
+      if (
+        rec.recordKind === 'handover' &&
+        (newDecision === 'معتمد (Code A)' || newDecision === 'معتمد بملاحظات (Code B)')
+      ) {
+        await syncBoqAndProject({
+          projectId: rec.project_id,
+          kind: rec.recordKind,
+          decision: newDecision,
+          items: nextItems,
+          category: rec.requestCategory,
+          handoverDate: rec.handoverDate,
+        });
+      }
       await queryClient.invalidateQueries({ queryKey: ['project_requests_handovers_hub'] });
       await queryClient.invalidateQueries({ queryKey: ['project_site_visits'] });
       showToast(`تم تحديث القرار الهندسي لـ (${rec.requestCode}) إلى: ${newDecision}`, 'success');
