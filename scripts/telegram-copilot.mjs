@@ -18,6 +18,14 @@ import { createTelegramDocumentSender, createTelegramMessageSender, createTelegr
 import { createCopilotEntryForms } from './copilot-entry-forms.mjs';
 import { synthesizeArabicSpeech } from './copilot-voice.mjs';
 import { generateWorkerStatementPdf, generateEngineeringChecklistPdf } from './pdf-generator.mjs';
+import { parseNaturalSiteEntries, extractArabicDate } from './copilot-natural-entries.mjs';
+import {
+  preflightValidateAndResolveWrites,
+  createPendingLaborSelections,
+  buildSelectionPromptView,
+  resolveLaborPickerCallback,
+  SELECTION_STATUS_MESSAGES,
+} from './copilot-write-preflight.mjs';
 import {
   FUNCTION_DECLARATIONS, GEMINI_GENERATE_URL, MODEL_MESSAGES, MODEL_TIMEOUT_MS,
   buildModelRequest, buildSystemInstructions, interpretModelParts,
@@ -375,8 +383,9 @@ async function gateCallback(cb) {
   return actorContext.run({ userId: uid, chatId: chat.id, role }, () => handleCallbackQuery(cb));
 }
 
-// ✅ تأكيد الكتابة بخطوتين (copilot-write-confirm.mjs)
+// ✅ تأكيد الكتابة بخطوتين (copilot-write-confirm.mjs) + اختيار البند وأمر الشغل (copilot-write-preflight.mjs)
 const pendingWrites = createPendingWrites();
+const pendingLaborSelections = createPendingLaborSelections();
 
 const conversation = createCopilotConversation({
   maxTurns: 6,            // TODO: env — COPILOT_MAX_TURNS
@@ -665,6 +674,9 @@ function scheduleInactivityClose(chatId, actor) {
       pendingPdfRequests.delete(actor);
       conversation.clear(actor);
       entryForms.clear(actor);
+      if (Number.isSafeInteger(actor?.userId) && actor.userId > 0) {
+        pendingLaborSelections.clearForActor({ chatId, userId: actor.userId });
+      }
       const latestSettings = getBotSettings();
       if (!latestSettings.inactivityCloseEnabled) return;
       const pet = latestSettings.mozzaNickname || 'يا محاميحو';
@@ -717,8 +729,11 @@ function parseBatchLaborLogs(userPrompt) {
   const text = String(userPrompt || '').trim();
   if (!text) return null;
 
-  // استبعاد طلبات إنشاء أمر شغل صراحة حتى لا تتداخل مع يوميات العمالة
+  // استبعاد طلبات إنشاء أمر شغل أو قيد محاسبي صراحة حتى لا تتداخل مع يوميات العمالة
   if (/^(?:اعمل|انشئ|أنشئ|سجل|سجّل|ضيف|أضف|اضف)\s+(?:أمر\s*شغل|امر\s*شغل|أمر\s*تشغيل|امر\s*تشغيل)/iu.test(text)) return null;
+  if (/^(?:اضاف[ةه]|إضاف[ةه]|اضف|أضف|ضيف|سجل|سجّل|اعمل|انشئ|أنشئ|تسجيل)\s*(?:لي)?\s*قيد/iu.test(text)) return null;
+  if (/^قيد\s+(?:يومي[ةه]|محاسبي)/iu.test(text)) return null;
+  if ([...text.replace(/ڤ/g, 'ف').matchAll(/(?:فيلا|فيله|فيلة|فلة|فله|فلا)\s*[-_/:.]?\s*\d+/gu)].length >= 2) return null;
 
   // إذا كانت الرسالة سطراً واحداً وتصف فريق عمل محدد (فني ومساعد)، نتركها لقاعدة الفريق الفردي
   if (!text.includes('\n') && /(?:للفني|فني)\s+.*(?:و?العامل|و?عامل|و?المساعد|و?مساعد)/iu.test(text)) return null;
@@ -939,16 +954,27 @@ function parseBatchLaborLogs(userPrompt) {
 export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
   const raw = String(userPrompt || '').trim();
   if (!raw) return null;
-  // تنظيف أي عبارات دلع أو ترحيب في أول الجملة حتى تعمل كل أوامر الشغل بشكل طبيعي داخل وضع الموزة
-  const t = raw
+  // تنظيف أي عبارات دلع أو ترحيب في أول الجملة وتوحيد أحرف لوحة المفاتيح (ڤ←ف...) حتى تعمل كل أوامر الشغل بشكل طبيعي
+  const t = (raw
     .replace(/^(?:(?:صباح|مساء)\s*(?:الخير|الفل|الورد|الياسمين|العسل)|وحشتيني|وحشتنى|بحبك|عامله\s*ايه|عاملة\s*إيه|اخبارك\s*ايه|أخبارك\s*إيه|يا\s*(?:قلبي|روحي|حبيبتي|موزه|موزة|سلمى|قمر|عسل|باشمهندسه|باشمهندسة|جميله|جميلة)|حبيبتي|روحي|قلبي|سلمى|بقولك|اقولك|لو\s*سمحتي|معلش)[\s،,.-]*/iu, '')
     .replace(/^(?:يا\s*(?:قلبي|روحي|حبيبتي|موزه|موزة|سلمى|قمر|عسل)|حبيبتي|روحي|قلبي)[\s،,.-]*/iu, '')
-    .trim() || raw;
+    .trim() || raw)
+    .replace(/ڤ/g, 'ف')
+    .replace(/گ/g, 'ك')
+    .replace(/پ/g, 'ب')
+    .replace(/چ/g, 'ج')
+    .replace(/ژ/g, 'ز');
 
   // 0.0) كشف وإضافة قائمة يوميات مجمعة لعدة عمال بدقة وحساسية هندسية فائقة
   const batchLabor = parseBatchLaborLogs(t);
   if (batchLabor && Array.isArray(batchLabor.calls) && batchLabor.calls.length > 0) {
     return batchLabor;
+  }
+
+  // 0.05) كشف الإدخالات العربية الطبيعية (عمال، يوميات بعدة فلل بأجر أو بدونه، مصروفات مجمعة، أو خليط)
+  const naturalEntries = parseNaturalSiteEntries(t);
+  if (naturalEntries) {
+    return naturalEntries;
   }
 
   // 0) تعديل عملية مباشرة برقمها المختصر (مثال: «عدليلي على العملية رقم 101 خلي المبلغ 5000 والفيلا 657»)
@@ -977,6 +1003,13 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
     };
   }
 
+  const isReadQueryPrompt =
+    /[؟?]/.test(t) ||
+    /^(?:كام|كم|ايه|إيه|ما\s*هو|هل|مين|وريني|ورّيني|هات(?:لي|يلي)?|اديني|إديني|اعطيني|أعطيني|ابعت(?:لي|يلي)?|طلع(?:لي|يلي)?|جيب(?:لي|يلي)?|شوف(?:لي|يلي)?|اعرض(?:لي|يلي)?|عرض|كشف|تقرير|ازاي|إزاي|كيف|استعلام|ملخص|قائم[ةه]|قايم[ةه]|احسب(?:لي|يلي)?|مجموع|إجمالي|اجمالي|رصيد|أرصدة|ارصد[ةه]|فين|امتى|إمتى|متى|(?:عاوز|عايز|محتاج)\s*(?:اشوف|أشوف|اعرف|أعرف|كشف|تقرير|قائم[ةه]|ملخص))(?=\s|$)/iu.test(t) ||
+    (!t.includes('\n') &&
+      /(?:^|\s)(?:من\s+يوم|من\s+تاريخ|خلال\s+(?:الشهر|الأسبوع|الاسبوع|الفترة|الفتره)|من\s+\d{1,2}\s*(?:الى|إلى|لـ|لحد|حتى))(?=\s|$)/iu.test(t) &&
+      !/^(?:سجل|سجّل|ضيف|أضف|اضف|اعمل|أنشئ|انشئ|صرفنا|دفعنا|سددنا)/iu.test(t));
+
   // 0.5) إنشاء أو تسجيل سند صرف مالي بحساسية ودقة فائقة (شاشة سندات الصرف: صرفه ودفع تمنه من الخزينة)
   const isCashDisbursement =
     /(?:^|\s)(?:صرفنا|دفعنا|سددنا|ادفع(?:لي)?|إدفع(?:لي)?|اصرف(?:لي)?|إصرف(?:لي)?|حاسبنا|حاسب(?:لي)?)(?:\s|$)/iu.test(t) ||
@@ -987,7 +1020,7 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
   const isInvoiceOrMaterialPurchase =
     /(?:فاتورة|فاتوره|فواتير|اشترينا|شراء|خامات|مواد\s*بناء|طن\s*حديد|شكارة\s*اسمنت|شكاير\s*اسمنت)/iu.test(t);
 
-  const isPaymentVoucherTrigger = isCashDisbursement && !isInvoiceOrMaterialPurchase;
+  const isPaymentVoucherTrigger = !isReadQueryPrompt && isCashDisbursement && !isInvoiceOrMaterialPurchase;
 
   if (isPaymentVoucherTrigger) {
     // 1. استخراج الموقع / الفيلا إن وُجدت
@@ -1055,12 +1088,14 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
     }
 
     if (amount && Number.isFinite(amount) && amount > 0) {
+      const pvDateParsed = extractArabicDate(t);
       return {
         name: 'add_payment_voucher_draft',
         args: {
           payee_name: payeeName || 'مستفيد غير محدد',
           amount,
           payment_method: paymentMethod,
+          date: pvDateParsed?.date || 'today',
           ...(siteRef ? { site_ref: siteRef } : {}),
           ...(description ? { description } : {}),
         },
@@ -1070,6 +1105,7 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
 
   // 1) إضافة يومية عامل أو فني أو فني ومساعد من المحادثة
   if (
+    !isReadQueryPrompt &&
     !/(?:سند\s*(?:صرف|سداد|دفع)|إيصال\s*صرف|ايصال\s*صرف|سند\s*قبض\s*وصرف|اصرف|إصرف|سداد)/iu.test(t) &&
     /(?:ضيفيلي|ضفيلي|ضيفي|ضيفلي|ضيف|اضف|أضف|سجليلي|سجلي|سجل|سجّل|اعمليلي|اعملي|اعمل|انشئ|أنشئ).*(?:يوميه|يومية|فني|عامل)/iu.test(t)
   ) {
@@ -1093,13 +1129,14 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
       workerName = singleMatch?.[1]?.trim();
     }
 
+    const dateParsed = extractArabicDate(t);
     const itemMatch = t.match(new RegExp(`(?:و?البند|و?بند)\\s+([\\p{L}\\s]{2,40}?)${boundary}`, 'u'));
-    const siteMatch = t.match(/(?:و?الفيلا|و?فيلا|و?المشروع|و?مشروع|و?العماره|و?عماره|و?العمارة|و?عمارة|و?الموقع|و?موقع)s*([p{L}p{N}_-]+)/u);
-    const prodMatch = t.match(/(?:و?انتاجيته|و?إنتاجيته|و?انتاجية|و?إنتاجية|و?انتاج|و?إنتاج|و?عمل|و?منفذ|و?انجز|و?أنجز)s*(?:كذاs*)?(d+(?:.d+)?)/u);
-    const tareehaMatch = t.match(/(?:و?طريحه|و?طريحة)s*(?:كذاs*)?(d+(?:.d+)?)/u);
-    const wageMatches = [...t.matchAll(/(?:و?يوميه|و?يومية|و?اجر|و?أجر|بـ)s*(?:كذاs*)?(d+(?:.d+)?)/gu)];
-    const joMatch = t.match(/(?:و?امرs*شغل|و?أمرs*شغل|و?امر|و?أمر)s*(?:رقمs*)?#?([a-zA-Z0-9_-]+)/u);
-    const notesMatch = t.match(/(?:و?ملاحظات|و?ملاحظة|و?ملاحظه|و?بيان)s+([p{L}p{N}s]{2,100})/u);
+    const siteMatch = t.match(/(?:و?الفيلا|و?فيلا|و?المشروع|و?مشروع|و?العماره|و?عماره|و?العمارة|و?عمارة|و?الموقع|و?موقع)\s*([\p{L}\p{N}_-]+)/u);
+    const prodMatch = t.match(/(?:و?انتاجيته|و?إنتاجيته|و?انتاجية|و?إنتاجية|و?انتاج|و?إنتاج|و?عمل|و?منفذ|و?انجز|و?أنجز)\s*(?:كذا\s*)?(\d+(?:\.\d+)?)/u);
+    const tareehaMatch = t.match(/(?:و?طريحه|و?طريحة)\s*(?:كذا\s*)?(\d+(?:\.\d+)?)/u);
+    const wageMatches = [...t.matchAll(/(?:و?يوميه|و?يومية|و?اجر|و?أجر|بـ)\s*(?:كذا\s*)?(\d+(?:\.\d+)?)/gu)];
+    const joMatch = t.match(/(?:و?امر\s*شغل|و?أمر\s*شغل|و?امر|و?أمر)\s*(?:رقم\s*)?#?([a-zA-Z0-9_-]+)/u);
+    const notesMatch = t.match(/(?:و?ملاحظات|و?ملاحظة|و?ملاحظه|و?بيان)\s+([\p{L}\p{N}\s]{2,100})/u);
 
     const dailyWage = wageMatches.length > 0 ? Number(wageMatches[0][1]) : undefined;
     const helperWage = wageMatches.length > 1 ? Number(wageMatches[1][1]) : undefined;
@@ -1119,7 +1156,7 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
           ...(helperWage ? { helper_wage: helperWage } : {}),
           ...(joMatch ? { job_order: joMatch[1].trim() } : {}),
           ...(notesMatch ? { notes: notesMatch[1].trim() } : {}),
-          work_date: 'today',
+          work_date: dateParsed?.date || 'today',
         },
       };
     }
@@ -1128,6 +1165,7 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
   // 2) إضافة أو تسجيل مصروف أو فاتورة من المحادثة بحساسية ودقة فائقة (شاشة المصروفات /expenses)
   const isLaborDirective = /(?:دخله(?:الي)?\s*في\s*العمال[ةه]|في\s*العمال[ةه]|للعمال[ةه])/iu.test(t);
   const isExplicitExpense =
+    !isReadQueryPrompt &&
     !isLaborDirective &&
     !isPaymentVoucherTrigger &&
     !/(?:سند\s*(?:صرف|سداد|دفع)|إيصال\s*صرف|ايصال\s*صرف|سند\s*قبض\s*وصرف|اصرف|إصرف)/iu.test(t) &&
@@ -1217,6 +1255,7 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
         isPaid = true;
       }
 
+      const expDateParsed = extractArabicDate(t);
       return {
         name: 'add_expense_draft',
         args: {
@@ -1228,7 +1267,7 @@ export function detectDirectFieldOpsCall(userPrompt, quotedMessageText = '') {
           is_paid: isPaid,
           ...(siteRef ? { site_ref: siteRef } : {}),
           ...(workItem ? { work_item: workItem } : {}),
-          exp_date: 'today',
+          exp_date: expDateParsed?.date || 'today',
         },
       };
     }
@@ -1678,6 +1717,32 @@ function detectDirectTextReply(userPrompt, quotedMessageText = '') {
   return null;
 }
 
+const accountingContextCache = new Map();
+async function getCachedCompanyAccountingContext(verified) {
+  if (!verified?.companyId) return { accounts: [], historicalExpenses: [], materialItems: [], summary: '' };
+  const key = String(verified.companyId);
+  const hit = accountingContextCache.get(key);
+  if (hit && Date.now() - hit.at < 3 * 60 * 1000) return hit.ctx;
+  try {
+    const tools = createCopilotTools({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: verified.allowServiceRole ? SUPABASE_SERVICE_KEY : SUPABASE_PUBLIC_KEY,
+      accessToken: verified.accessToken,
+      companyId: verified.companyId,
+      detailedReads: true,
+      allowServiceRole: Boolean(verified.allowServiceRole),
+    });
+    const ctx = await tools.get_accounting_context();
+    if (ctx?.success) {
+      accountingContextCache.set(key, { at: Date.now(), ctx });
+      return ctx;
+    }
+  } catch {
+    // ignore context lookup failures; deterministic rules still apply
+  }
+  return { accounts: [], historicalExpenses: [], materialItems: [], summary: '' };
+}
+
 async function processUserPromptWithGemini(userPrompt, actor) {
   const access = await resolveLiveCompanyAccess(actor);
   const declarations = getEnabledCopilotDeclarations(FUNCTION_DECLARATIONS, access);
@@ -1729,7 +1794,8 @@ async function processUserPromptWithGemini(userPrompt, actor) {
     };
   }
 
-  // ✅ أي عملية كتابة بتتعرض كملخص وتستنى «تأكيد» — مفيش كتابة في قاعدة البيانات هنا.
+  // ✅ أي عملية كتابة بتتراجع أولاً ضد الـ IDs المسجلة (partners / projects / boq_budget / job_orders / accounts)،
+  // ولو يوميات عمالة بدون بند بتعرض أزرار البنود وتربط أمر الشغل تلقائياً قبل شاشة «تأكيد» — ومفيش كتابة في قاعدة البيانات هنا.
   async function proposeWrites(writeCalls) {
     const verified = await resolveLiveCompanyAccess(actor);
     if (!verified?.companyId) {
@@ -1743,8 +1809,52 @@ async function processUserPromptWithGemini(userPrompt, actor) {
       audit({ event: 'denied_tool', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: blocked.map(c => c.name) });
       return { text: `🔒 التسجيل ده مش متاح لدورك (${ROLES[verified.telegramRole]?.label || 'غير محدد'}).` };
     }
-    const entry = pendingWrites.create({ chatId: actor.chatId, userId: actor.userId, companyId: verified.companyId, calls: writeCalls });
-    audit({ event: 'write_proposed', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: writeCalls.map(c => c.name) });
+
+    const tools = createCopilotTools({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: verified.allowServiceRole ? SUPABASE_SERVICE_KEY : SUPABASE_PUBLIC_KEY,
+      accessToken: verified.accessToken,
+      companyId: verified.companyId,
+      detailedReads: true,
+      allowServiceRole: Boolean(verified.allowServiceRole),
+    });
+
+    let catalog = { success: false };
+    try {
+      catalog = await tools.get_write_preflight_catalog();
+    } catch {
+      catalog = { success: false };
+    }
+
+    const preflight = preflightValidateAndResolveWrites(writeCalls, catalog);
+    if (!preflight.ok) {
+      audit({ event: 'write_preflight_blocked', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: writeCalls.map(c => c.name) });
+      return {
+        text: preflight.warningText,
+        memory: { ...memory, toolName: 'write_preflight_blocked' },
+      };
+    }
+
+    if (preflight.status === 'needs_boq_pick' || preflight.status === 'needs_jo_pick') {
+      const session = pendingLaborSelections.create({
+        chatId: actor.chatId,
+        userId: actor.userId,
+        companyId: verified.companyId,
+        calls: preflight.calls,
+        boqPrompts: preflight.boqPrompts,
+        joPrompts: preflight.joPrompts,
+      });
+      const view = buildSelectionPromptView(session, { companyLabel: verified.companyName || '' });
+      audit({ event: 'write_boq_prompt', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: preflight.calls.map(c => c.name) });
+      return {
+        text: view.text,
+        replyMarkup: view.replyMarkup,
+        memory: { ...memory, toolName: 'labor_boq_selection', entities: extractEntities(preflight.calls) },
+      };
+    }
+
+    const entry = pendingWrites.create({ chatId: actor.chatId, userId: actor.userId, companyId: verified.companyId, calls: preflight.calls });
+    audit({ event: 'write_proposed', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: preflight.calls.map(c => c.name) });
     return {
       text: formatConfirmationText(entry.calls, { companyLabel: verified.companyName || '' }),
       replyMarkup: buildConfirmMarkup(entry.id),
@@ -1804,8 +1914,12 @@ async function processUserPromptWithGemini(userPrompt, actor) {
 
   const botSettings = getBotSettings();
   const activeComp = getActiveCompany(botSettings);
+  const accCtxForPrompt = access?.companyId
+    ? await getCachedCompanyAccountingContext(access)
+    : { summary: '' };
   const systemInstructions = buildSystemInstructions({
     knowledge: loadKnowledgeBase(),
+    accountingContext: accCtxForPrompt.summary || '',
     declarations,
     referenceMissing: context.referenceMissing,
     quotedMessageText,
@@ -2259,6 +2373,7 @@ async function processTelegramMessage(msg) {
       pendingPdfRequests.delete(actor);
       conversation.clear(actor);
       entryForms.clear(actor);
+      pendingLaborSelections.clearForActor({ chatId, userId: actor.userId });
       const s = getBotSettings();
       const addr = s.mozzaModeEnabled ? (s.mozzaNickname || 'يا محاميحو') : 'يا باشمهندس';
       await sendTelegramMessage(chatId, `فتحنا محادثة جديدة ${addr}! معاك ${s.botName}، قولّي أقدر أساعدك في إيه النهارده؟`, messageId, { replyMarkup: { remove_keyboard: true } });
@@ -2282,11 +2397,13 @@ async function processTelegramMessage(msg) {
       setActiveCompany(2);
       _cachedServiceAccess = null;
       _cachedServiceCompanyId = null;
+      pendingLaborSelections.clearAll();
       cleanText = inlineComp2[1].trim();
     } else if (inlineComp1) {
       setActiveCompany(1);
       _cachedServiceAccess = null;
       _cachedServiceCompanyId = null;
+      pendingLaborSelections.clearAll();
       cleanText = inlineComp1[1].trim();
     }
 
@@ -2300,6 +2417,7 @@ async function processTelegramMessage(msg) {
         _cachedServiceAccess = null;
         _cachedServiceCompanyId = null;
         conversation.clear(actor);
+        pendingLaborSelections.clearAll();
         activeSessionOpened.delete(String(chatId));
 
         const replyText = buildCompanySwitchedText(target, getBotSettings());
@@ -2630,6 +2748,86 @@ async function handleCallbackQuery(cb) {
       await sendTelegramMessage(chatId, text, messageId, { html: false, ...(markup ? { replyMarkup: markup } : {}) });
       await new Promise(r => setTimeout(r, 200));
     }
+    accountingContextCache.delete(String(verified.companyId));
+    return;
+  }
+
+  if (data.startsWith('lboq:') || data.startsWith('ljo:')) {
+    const parsed = resolveLaborPickerCallback(data);
+    const userId = cb.from?.id || 0;
+    if (!parsed || !chatId) { await answerCb('خيار غير معروف'); return; }
+    const removeButtons = async () => {
+      try {
+        await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/editMessageReplyMarkup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }),
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch {}
+    };
+
+    if (parsed.action === 'cancel') {
+      const r = pendingLaborSelections.cancel({ id: parsed.id, chatId, userId });
+      audit({ event: 'labor_picker_cancel', uid: userId, chat: chatId, status: r.status });
+      if (r.status !== 'ok') {
+        await answerCb(SELECTION_STATUS_MESSAGES[r.status] || 'تعذّر الإلغاء');
+        if (r.status !== 'wrong_user') await removeButtons();
+        return;
+      }
+      await answerCb('✖️ اتلغى');
+      await removeButtons();
+      await sendTelegramMessage(chatId, '✖️ اتلغى إدخال اليوميات ومفيش حاجة اتسجلت.', messageId, { html: false });
+      return;
+    }
+
+    const verified = await resolveLiveCompanyAccess({ chatId, userId });
+    if (!verified?.companyId) {
+      await answerCb('تعذّر التحقق من الشركة');
+      return;
+    }
+
+    const res = parsed.kind === 'boq'
+      ? pendingLaborSelections.applyBoqPick({ id: parsed.id, chatId, userId, companyId: verified.companyId, optionIndex: parsed.index })
+      : pendingLaborSelections.applyJoPick({ id: parsed.id, chatId, userId, companyId: verified.companyId, optionIndex: parsed.index });
+
+    if (!['no_job_order', 'next_prompt', 'ready'].includes(res.status)) {
+      await answerCb(SELECTION_STATUS_MESSAGES[res.status] || 'تعذّر الاختيار');
+      if (res.status !== 'wrong_user') await removeButtons();
+      if (res.status === 'company_changed') {
+        await sendTelegramMessage(chatId, '⚠️ ' + SELECTION_STATUS_MESSAGES.company_changed, messageId, { html: false });
+      }
+      return;
+    }
+
+    if (res.status === 'no_job_order') {
+      audit({ event: 'labor_picker_no_jo', uid: userId, chat: chatId });
+      await answerCb('⛔ لا يوجد أمر شغل نشط لهذا البند');
+      await removeButtons();
+      await sendTelegramMessage(chatId, res.warningText, messageId, { html: false });
+      return;
+    }
+
+    if (res.status === 'next_prompt') {
+      await answerCb(res.linkedJo ? `✅ ربطنا البند وأمر الشغل ${res.linkedJo.order_number}` : '✅ تم اختيار البند — اختار التالي');
+      await removeButtons();
+      const view = buildSelectionPromptView(res.session, { companyLabel: verified.companyName || '' });
+      if (view) {
+        await sendTelegramMessage(chatId, view.text, messageId, { html: false, replyMarkup: view.replyMarkup });
+      }
+      return;
+    }
+
+    await answerCb(res.linkedJo ? `✅ تم ربط ${res.linkedJo.order_number}` : '✅ جاهز للتأكيد');
+    await removeButtons();
+    const entry = pendingWrites.create({ chatId, userId, companyId: verified.companyId, calls: res.calls });
+    audit({ event: 'write_proposed', uid: userId, role: verified.telegramRole, chat: chatId, tools: entry.calls.map(c => c.name) });
+    await sendTelegramMessage(
+      chatId,
+      formatConfirmationText(entry.calls, { companyLabel: verified.companyName || '' }),
+      messageId,
+      { html: false, replyMarkup: buildConfirmMarkup(entry.id) }
+    );
     return;
   }
 
@@ -2711,6 +2909,7 @@ async function handleCallbackQuery(cb) {
     _cachedServiceCompanyId = null;
     const actor = { chatId, userId: cb.from?.id || 0 };
     conversation.clear(actor);
+    pendingLaborSelections.clearAll();
     activeSessionOpened.delete(String(chatId));
 
     await answerCb(`🏢 تم فتح ${target.shortName}`);

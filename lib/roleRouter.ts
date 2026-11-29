@@ -32,6 +32,7 @@ export const AVAILABLE_LANDING_PAGES = [
   { value: '/custodies', label: 'عُهد المواقع والموظفين' },
   { value: '/reports', label: 'التقارير الشاملة' },
   { value: '/welcome', label: 'شاشة الترحيب والمفضلات اليومية' },
+  { value: '/departments', label: 'إدارة الإدارات والربط (Departments OS)' },
   { value: '/website', label: 'البوابة التعريفية للموقع (PHI CONSTRUCT)' },
 ];
 

@@ -14,11 +14,13 @@
  */
 
 const MAX_ROWS = 1000;      // أقصى صفوف بتتجاب للحساب في القسم الواحد
-const SHOW_ROWS = 12;       // أقصى صفوف بتتعرض في الرد
+const SHOW_ROWS = 50;       // أقصى صفوف بتتعرض في الرد
 const ALL_ROWS = 3;         // صفوف لكل قسم في البحث الشامل
 const ID_CHUNK = 100;       // أقصى IDs في فلتر in.(...)
 const MAX_RANGE_DAYS = 366;
 const DAY_MS = 86_400_000;
+
+import { resolvePartner, resolveProject } from './copilot-entity-match.mjs';
 
 export const QUERY_TOOL_NAME = 'query_company_data';
 
@@ -119,6 +121,7 @@ export const SECTIONS = Object.freeze({
       title: `فاتورة ${r.invoice_number || r.supplier_invoice_ref || '—'}`, date: r.invoice_date,
       sub: [n.partner(r.supplier_id), n.project(r.project_id), r.status, r.due_date && `استحقاق ${r.due_date}`],
       amount: num(r.total_amount), money: { 'المدفوع': r.paid_amount, 'المتبقي': num(r.total_amount) - num(r.paid_amount) },
+      _group: n.partner(r.supplier_id) || 'مورد',
     }),
   },
   boq_catalog: {
@@ -149,6 +152,8 @@ export const SECTIONS = Object.freeze({
       title: r.description || r.main_category || 'مصروف', date: r.exp_date,
       sub: [r.main_category, r.site_ref, r.payee_name || r.sub_contractor, r.is_posted ? 'معتمد' : 'معلق'],
       amount: num(r.total_price) || num(r.quantity || 1) * num(r.unit_price),
+      _group: r.main_category || r.payee_name || r.sub_contractor || 'مصروفات عامة',
+      _method: null,
     }),
   },
   payment_vouchers: {
@@ -157,7 +162,12 @@ export const SECTIONS = Object.freeze({
     select: 'voucher_number,date,partner_id,amount,payment_method,description,site_ref,status,is_posted',
     search: ['description', 'notes', 'voucher_number', 'site_ref'], dateCol: 'date', partnerCol: 'partner_id', siteCol: 'site_ref', amountCol: 'amount', order: 'date.desc.nullslast',
     hint: 'اللي اتصرف لعامل أو مقاول أو مورد',
-    row: (r, n) => ({ title: `سند ${r.voucher_number || '—'} — ${n.partner(r.partner_id) || 'بدون مستفيد'}`, date: r.date, sub: [r.description, r.site_ref, r.payment_method, r.is_posted ? 'مرحّل' : (r.status || 'مسودة')], amount: num(r.amount) }),
+    row: (r, n) => ({
+      title: `سند ${r.voucher_number || '—'} — ${n.partner(r.partner_id) || 'بدون مستفيد'}`, date: r.date,
+      sub: [r.description, r.site_ref, r.payment_method, r.is_posted ? 'مرحّل' : (r.status || 'مسودة')], amount: num(r.amount),
+      _group: n.partner(r.partner_id) || (/^سداد\s*مصروف/.test(String(r.description || '').trim()) ? 'سداد مصروفات' : 'بدون مستفيد'),
+      _method: r.payment_method || null,
+    }),
   },
   receipts: {
     label: 'سندات القبض', icon: '📥', kind: 'header', table: 'receipt_vouchers', screen: '/ReceiptVouchers', moneyOnly: true,
@@ -165,7 +175,12 @@ export const SECTIONS = Object.freeze({
     select: 'receipt_number,date,partner_id,amount,payment_method,notes,status,project_ids,reference_number',
     search: ['notes', 'receipt_number', 'reference_number'], dateCol: 'date', partnerCol: 'partner_id', projectArrayCol: 'project_ids', amountCol: 'amount', order: 'date.desc.nullslast',
     hint: 'التحصيلات من العملاء',
-    row: (r, n) => ({ title: `سند ${r.receipt_number || '—'} — ${n.partner(r.partner_id) || 'بدون عميل'}`, date: r.date, sub: [n.projects(r.project_ids), r.payment_method, r.status], amount: num(r.amount) }),
+    row: (r, n) => ({
+      title: `سند ${r.receipt_number || '—'} — ${n.partner(r.partner_id) || 'بدون عميل'}`, date: r.date,
+      sub: [n.projects(r.project_ids), r.payment_method, r.status], amount: num(r.amount),
+      _group: n.partner(r.partner_id) || 'بدون عميل',
+      _method: r.payment_method || null,
+    }),
   },
   invoices: {
     label: 'فواتير العملاء', icon: '🧮', kind: 'header', table: 'invoices', screen: '/invoices', moneyOnly: true,
@@ -173,7 +188,12 @@ export const SECTIONS = Object.freeze({
     select: 'invoice_number,date,due_date,client_name,partner_id,total_amount,paid_amount,status,project_ids',
     search: ['invoice_number', 'client_name', 'description'], dateCol: 'date', partnerCol: 'partner_id', projectArrayCol: 'project_ids', amountCol: 'total_amount', order: 'date.desc.nullslast',
     hint: 'الفواتير والمحصّل والمتبقي',
-    row: (r, n) => ({ title: `فاتورة ${r.invoice_number || '—'} — ${r.client_name || n.partner(r.partner_id) || ''}`.trim(), date: r.date, sub: [n.projects(r.project_ids), r.status, r.due_date && `استحقاق ${r.due_date}`], amount: num(r.total_amount), money: { 'المحصّل': r.paid_amount, 'المتبقي': num(r.total_amount) - num(r.paid_amount) } }),
+    row: (r, n) => ({
+      title: `فاتورة ${r.invoice_number || '—'} — ${r.client_name || n.partner(r.partner_id) || ''}`.trim(), date: r.date,
+      sub: [n.projects(r.project_ids), r.status, r.due_date && `استحقاق ${r.due_date}`], amount: num(r.total_amount),
+      money: { 'المحصّل': r.paid_amount, 'المتبقي': num(r.total_amount) - num(r.paid_amount) },
+      _group: r.client_name || n.partner(r.partner_id) || 'عميل',
+    }),
   },
   sub_claims: {
     label: 'مستخلصات المقاولين', icon: '🧱', kind: 'header', table: 'sub_claims', screen: '/subclaims', moneyOnly: true,
@@ -181,7 +201,12 @@ export const SECTIONS = Object.freeze({
     select: 'claim_number,date,contractor_id,project_id,project_names_text,total_amount,net_amount,paid_amount,status,is_posted',
     search: ['claim_number', 'project_names_text'], dateCol: 'date', partnerCol: 'contractor_id', projectCol: 'project_id', amountCol: 'net_amount', order: 'date.desc.nullslast',
     hint: 'مستخلصات مقاولي الباطن والصافي والمدفوع',
-    row: (r, n) => ({ title: `مستخلص ${r.claim_number || '—'} — ${n.partner(r.contractor_id) || 'مقاول'}`, date: r.date, sub: [r.project_names_text || n.project(r.project_id), r.status, r.is_posted ? 'مرحّل' : null], amount: num(r.net_amount), money: { 'إجمالي الأعمال': r.total_amount, 'المدفوع': r.paid_amount, 'المتبقي': num(r.net_amount) - num(r.paid_amount) } }),
+    row: (r, n) => ({
+      title: `مستخلص ${r.claim_number || '—'} — ${n.partner(r.contractor_id) || 'مقاول'}`, date: r.date,
+      sub: [r.project_names_text || n.project(r.project_id), r.status, r.is_posted ? 'مرحّل' : null], amount: num(r.net_amount),
+      money: { 'إجمالي الأعمال': r.total_amount, 'المدفوع': r.paid_amount, 'المتبقي': num(r.net_amount) - num(r.paid_amount) },
+      _group: n.partner(r.contractor_id) || 'مقاول',
+    }),
   },
   job_orders: {
     label: 'أوامر الشغل', icon: '🛠️', kind: 'header', table: 'job_orders', screen: '/joborders',
@@ -328,6 +353,19 @@ export function createSectionQuery({ fetchRows, sitePricing = null }) {
   }
 
   async function matchIds(table, cols, term, selectCols = 'id', limit = 50) {
+    // الشركاء والمشاريع: مطابقة ذكية (همزات/مسافات/حروف متشابهة/ألقاب) على السجل كله.
+    // لو الاسم يطابق أكتر من حد بنفس الدرجة بنرجّعهم كلهم (فلتر الاستعلام بيشملهم).
+    if (table === 'partners' || table === 'projects') {
+      const all = await fetchRows(table, {
+        select: table === 'partners' ? 'id,name,code,partner_type,job_role,is_active' : 'id,Property,project_name,project_code,status',
+        limit: '1000',
+      });
+      if (all.ok && all.data.length) {
+        const pick = table === 'partners' ? resolvePartner(all.data, term) : resolveProject(all.data, term);
+        if (pick.match) return [pick.match];
+        if (pick.ambiguous.length) return pick.ambiguous;
+      }
+    }
     const pat = ilikePattern(term);
     if (!pat) return [];
     const params = { select: selectCols, limit: String(limit) };
@@ -607,6 +645,55 @@ function statsBlock(stats, showMoney, cur) {
   return `📊 حسب الصنف:\n${lines.join('\n')}`;
 }
 
+function financialSummaryBlock(rows, cur) {
+  if (!Array.isArray(rows) || rows.length <= 1) return '';
+  const aggregate = (keyFn) => {
+    const map = new Map();
+    for (const r of rows) {
+      const k = keyFn(r);
+      if (!k) continue;
+      const g = map.get(k) || { key: k, count: 0, sum: 0 };
+      g.count += 1;
+      g.sum += num(r.amount);
+      map.set(k, g);
+    }
+    return [...map.values()];
+  };
+
+  const parts = ['📊 ملخص التقرير:'];
+
+  const byDate = aggregate(r => r.date ? String(r.date).slice(0, 10) : '')
+    .sort((a, b) => b.key.localeCompare(a.key));
+  if (byDate.length > 0) {
+    parts.push('📅 حسب التاريخ:');
+    for (const d of byDate.slice(0, 15)) {
+      parts.push(`• ${d.key}: ${d.count} — ${fmtMoney(d.sum, cur)}`);
+    }
+    if (byDate.length > 15) parts.push(`• … و${byDate.length - 15} يوم أخرى`);
+  }
+
+  const byGroup = aggregate(r => r._group)
+    .sort((a, b) => b.sum - a.sum || b.count - a.count);
+  if (byGroup.length > 0) {
+    parts.push('👥 حسب المستفيد / التصنيف:');
+    for (const g of byGroup.slice(0, 12)) {
+      parts.push(`• ${g.key}: ${g.count} — ${fmtMoney(g.sum, cur)}`);
+    }
+    if (byGroup.length > 12) parts.push(`• … و${byGroup.length - 12} أخرى`);
+  }
+
+  const byMethod = aggregate(r => r._method)
+    .sort((a, b) => b.sum - a.sum || b.count - a.count);
+  if (byMethod.length > 0) {
+    parts.push('💳 حسب طريقة الدفع:');
+    for (const m of byMethod) {
+      parts.push(`• ${m.key}: ${m.count} — ${fmtMoney(m.sum, cur)}`);
+    }
+  }
+
+  return parts.length > 1 ? parts.join('\n') : '';
+}
+
 function sectionBlock(res, { showMoney, cur, maxRows }) {
   const spec = SECTIONS[res.key];
   if (!res.rows.length) {
@@ -619,7 +706,10 @@ function sectionBlock(res, { showMoney, cur, maxRows }) {
   const shown = res.rows.slice(0, maxRows).map((r, i) => rowLine(r, i, showMoney, cur));
   const more = res.rows.length > maxRows ? `\n… وفيه ${(res.total ?? res.rows.length) - maxRows} كمان. ضيّق البحث أو افتح ${spec.screen}` : '';
   const stats = res.stats ? `\n\n${statsBlock(res.stats, showMoney, cur)}` : '';
-  return `${head.join(' • ')}\n\n${shown.join('\n')}${more}${stats}`;
+  const summary = (showMoney && spec.amountCol !== undefined && res.rows.length > 1)
+    ? financialSummaryBlock(res.rows, cur)
+    : '';
+  return `${head.join(' • ')}\n\n${shown.join('\n')}${more}${stats}${summary ? `\n\n${summary}` : ''}`;
 }
 
 function pricesReply(out, f, cur, companyLabel) {

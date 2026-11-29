@@ -1,5 +1,5 @@
 import { menuGroups } from '@/lib/menuData';
-import { LayoutDashboard, House, Banknote, Building2, Users, Settings, FileText, BookOpen, MessageSquare, ListTree, NotebookPen, BookOpenText, ShieldAlert, ArrowLeftRight, Wallet, TrendingUp, ReceiptText, ShieldCheck, CalendarDays, Scale, ChartNoAxesCombined, ChartPie, Landmark, Package, Boxes, ClipboardList, HardHat, Layers, ContactRound, Upload, Bell, UserRound, Radar, Calculator, type LucideIcon } from 'lucide-react';
+import { LayoutDashboard, House, Banknote, Building2, Users, Settings, FileText, BookOpen, MessageSquare, ListTree, NotebookPen, BookOpenText, ShieldAlert, ArrowLeftRight, Wallet, TrendingUp, ReceiptText, ShieldCheck, CalendarDays, Scale, ChartNoAxesCombined, ChartPie, Landmark, Package, Boxes, ClipboardList, HardHat, Layers, ContactRound, Upload, Bell, UserRound, Radar, Calculator, Network, type LucideIcon } from 'lucide-react';
 
 export const navigationIcons: Record<string, LucideIcon> = {
   home: House, dashboard: LayoutDashboard, payments: Banknote, projects: Building2, team: Users, settings: Settings, journal: BookOpen, messages: MessageSquare,
@@ -9,6 +9,7 @@ export const navigationIcons: Record<string, LucideIcon> = {
   subcontractor_costs: ReceiptText, job_orders: ClipboardList, requests_handovers: ClipboardList, laborcost: HardHat, boqcatalog: Layers, partners: ContactRound, partner_balances: Wallet,
   project_ledger: BookOpen, labor_logs: HardHat, attendance: CalendarDays, payroll: Banknote, violations: ShieldAlert, reports: ChartNoAxesCombined, import: Upload, profile: UserRound,
   notifications: Bell, statement: FileText, fieldops: Radar, project_overhead: Building2, boq_budget: Layers, bulk_budget: Layers, cost_allocation: Calculator,
+  departments: Network,
 };
 
 /** Icon for a menu item id, matching the sidebar. */

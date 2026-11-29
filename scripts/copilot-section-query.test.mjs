@@ -157,4 +157,26 @@ ok(decl.includes('query_company_data') && decl.includes('get_public_website_info
 ok(getEnabledCopilotDeclarations(DECLARED_TOOLS, { companyId: null }).some(d => d.name === 'get_public_website_info'), 'الموقع العام متاح من غير شركة');
 ok(!getEnabledCopilotDeclarations(DECLARED_TOOLS, { companyId: null }).some(d => d.name === 'query_company_data'), 'بيانات الشركة محتاجة شركة ومستخدم');
 
+// 12) التقرير الكامل (حتى 50 صف) + ملخص التقرير التلقائي لسندات الصرف
+const origPv = DB.payment_vouchers;
+try {
+  DB.payment_vouchers = Array.from({ length: 18 }, (_, i) => ({
+    voucher_number: `PV-${i + 1}`,
+    date: i < 5 ? '2026-11-28' : '2026-11-26',
+    partner_id: i < 4 ? S1 : null,
+    amount: i < 4 ? 200 : 50,
+    payment_method: i % 2 === 0 ? 'نقدي' : 'تحويل بنكي',
+    description: i < 4 ? 'دفعة مورد' : 'سداد مصروف: غدا',
+    site_ref: 'فيلا 12',
+    status: 'معتمد',
+    is_posted: true,
+  }));
+  text = await run({ section: 'payment_vouchers' });
+  ok(text.includes('18)') && !text.includes('كمان'), 'يعرض الـ 18 سند كاملة بدون اختصار عند 12');
+  ok(text.includes('📊 ملخص التقرير:') && text.includes('📅 حسب التاريخ:') && text.includes('👥 حسب المستفيد / التصنيف:') && text.includes('💳 حسب طريقة الدفع:'), 'يضم ملخص التقرير بالتاريخ والمستفيد وطريقة الدفع');
+  ok(text.includes('سداد مصروفات: 14') && text.includes('مؤسسة الأمل للتوريدات: 4'), 'تجميع المستفيد وسداد المصروفات بدقة');
+} finally {
+  DB.payment_vouchers = origPv;
+}
+
 console.log(`copilot-section-query: ${n} tests OK`);

@@ -81,7 +81,7 @@ export function applyRoleToAccess(access, role) {
 const CALLBACK_LEVELS = [
   [/^(?:menu|report):/, 'any'],
   [/^cfm:/, 'any'], // التنفيذ نفسه بيتفحص بالأداة والدور، والتأكيد مربوط بصاحب الطلب
-  [/^(?:op_approve|op_attach|op_delete|partner_type):/, 'write'],
+  [/^(?:op_approve|op_attach|op_delete|partner_type|lboq|ljo):/, 'write'],
   [/^(?:jo_pick:|alert:d:)/, 'finance'],
 ];
 export function callbackLevel(data) {

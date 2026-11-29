@@ -5,12 +5,30 @@ import {
   sendLeadActionNotification,
   VisitorAlertInput,
 } from '@/lib/telegram-notifier';
+import { checkIpRateLimit } from '@/lib/api-rate-limit';
 
 export const runtime = 'nodejs';
 
+const MAX_BODY_BYTES = 16_384;
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
+    const rate = checkIpRateLimit(req, 'notify-visit', 20, 60_000);
+    if (!rate.allowed) {
+      return NextResponse.json({ ok: false, error: 'too many requests' }, { status: 429 });
+    }
+
+    const rawText = await req.text().catch(() => '');
+    if (rawText.length > MAX_BODY_BYTES) {
+      return NextResponse.json({ ok: false, error: 'payload too large' }, { status: 413 });
+    }
+    let parsed: unknown = {};
+    try {
+      parsed = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      parsed = {};
+    }
+    const body = (parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}) as Record<string, any>;
     const userAgent = req.headers.get('user-agent') || body.userAgent || '';
     const ip = extractClientIp(req);
     const country =
@@ -73,7 +91,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     console.error('[NotifyVisitRoute] Error:', err);
     return NextResponse.json(
-      { ok: false, error: err?.message || 'Server error' },
+      { ok: false, error: 'Server error' },
       { status: 500 }
     );
   }

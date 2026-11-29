@@ -2,6 +2,7 @@ import { TOOL_STATUS, isToolFlagEnabled, registryEntry } from './copilot-tool-re
 import { getBotSettings, resolveCompanyCurrencyLabel } from './copilot-bot-settings.mjs';
 import { SECTIONS, allowedSectionsFor, formatSectionReply, validateQueryArgs } from './copilot-section-query.mjs';
 import { validateWebsiteArgs } from './copilot-website-knowledge.mjs';
+import { normalizeFlexibleDateToken } from './copilot-natural-entries.mjs';
 
 function resolveCurrency(result, access) {
   return resolveCompanyCurrencyLabel({
@@ -88,6 +89,19 @@ export function getEnabledCopilotDeclarations(declarations, access) {
   return declarations.filter(({ name }) => isEnabled(name, access));
 }
 
+/**
+ * رسائل الأدوات المكتوبة للمستخدم (عامل مش مسجل، «تقصد مين؟»، بند مش في المقايسة…) بتوصله زي ما هي.
+ * أي خطأ تقني (رسائل قاعدة البيانات أو الشبكة) بيفضل مخفي ورا الرسالة العامة.
+ */
+function userFacingToolError(error) {
+  if (typeof error !== 'string') return null;
+  const text = error.trim();
+  if (!text || text.length > 700 || !/[\u0600-\u06FF]/.test(text)) return null;
+  if (/[{}]|https?:|violates|duplicate key|relation |column |syntax error|permission denied|jwt|PGRST|stack/i.test(text)) return null;
+  if (/^تعذّر جلب البيانات|^بيانات فاي تك غير متاحة/.test(text)) return null;
+  return text;
+}
+
 function safeText(value, maxLength) {
   if (typeof value !== 'string') return null;
   const text = value.trim();
@@ -102,14 +116,7 @@ function validDate(value) {
 
 function resolveDateToken(value, now = new Date()) {
   if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (['today', 'اليوم', 'النهاردة', 'النهارده'].includes(trimmed) || ['today'].includes(trimmed.toLowerCase())) {
-    return getCopilotDate(now);
-  }
-  if (['yesterday', 'امبارح', 'إمبارح', 'أمس', 'امس'].includes(trimmed) || ['yesterday'].includes(trimmed.toLowerCase())) {
-    return getCopilotYesterdayDate(now);
-  }
-  return validDate(trimmed) ? trimmed : null;
+  return normalizeFlexibleDateToken(value, now);
 }
 
 function getToolArgs(name, supplied, now) {
@@ -151,7 +158,8 @@ function getToolArgs(name, supplied, now) {
     const allowedKeys = [
       'worker_name', 'helper_name', 'helper_wage', 'skill_level',
       'work_item', 'site_ref', 'job_order', 'tareeha', 'productivity',
-      'daily_wage', 'attendance_value', 'unit', 'work_date', 'notes', 'sub_contractor'
+      'daily_wage', 'attendance_value', 'unit', 'work_date', 'notes', 'sub_contractor',
+      'debit_account', 'credit_account', 'payment_method'
     ];
     if (Object.keys(supplied).some(key => !allowedKeys.includes(key))) return null;
     const workerName = safeText(supplied.worker_name, 80);
@@ -163,12 +171,15 @@ function getToolArgs(name, supplied, now) {
       work_date: workDate,
       ...(safeText(supplied.helper_name, 80) ? { helper_name: safeText(supplied.helper_name, 80) } : {}),
       ...(safeText(supplied.skill_level, 40) ? { skill_level: safeText(supplied.skill_level, 40) } : {}),
-      ...(safeText(supplied.work_item, 120) ? { work_item: safeText(supplied.work_item, 120) } : {}),
+      ...(safeText(supplied.work_item, 200) ? { work_item: safeText(supplied.work_item, 200) } : {}),
       ...(safeText(supplied.site_ref, 80) ? { site_ref: safeText(supplied.site_ref, 80) } : {}),
       ...(safeText(supplied.job_order, 80) ? { job_order: safeText(supplied.job_order, 80) } : {}),
       ...(safeText(supplied.unit, 20) ? { unit: safeText(supplied.unit, 20) } : {}),
       ...(safeText(supplied.sub_contractor, 80) ? { sub_contractor: safeText(supplied.sub_contractor, 80) } : {}),
       ...(safeText(supplied.notes, 200) ? { notes: safeText(supplied.notes, 200) } : {}),
+      ...(safeText(supplied.debit_account, 100) ? { debit_account: safeText(supplied.debit_account, 100) } : {}),
+      ...(safeText(supplied.credit_account, 100) ? { credit_account: safeText(supplied.credit_account, 100) } : {}),
+      ...(safeText(supplied.payment_method, 40) ? { payment_method: safeText(supplied.payment_method, 40) } : {}),
       ...(Number.isFinite(Number(supplied.tareeha)) ? { tareeha: Number(supplied.tareeha) } : {}),
       ...(Number.isFinite(Number(supplied.productivity)) ? { productivity: Number(supplied.productivity) } : {}),
       ...(Number.isFinite(Number(supplied.daily_wage)) ? { daily_wage: Number(supplied.daily_wage) } : {}),
@@ -181,8 +192,8 @@ function getToolArgs(name, supplied, now) {
     const allowedKeys = [
       'description', 'total_price', 'quantity', 'unit_price',
       'site_ref', 'work_item', 'job_order_id', 'main_category',
-      'creditor_account', 'payment_account', 'payee_name',
-      'payment_method', 'exp_date', 'vat_amount', 'discount_amount',
+      'creditor_account', 'payment_account', 'debit_account', 'credit_account',
+      'payee_name', 'payment_method', 'is_paid', 'exp_date', 'vat_amount', 'discount_amount',
       'paid_amount', 'notes'
     ];
     if (Object.keys(supplied).some(key => !allowedKeys.includes(key))) return null;
@@ -191,6 +202,10 @@ function getToolArgs(name, supplied, now) {
     if (!description || !Number.isFinite(totalPrice) || totalPrice <= 0) return null;
     const expDate = supplied.exp_date !== undefined ? resolveDateToken(supplied.exp_date, now) : getCopilotDate(now);
     if (!expDate) return null;
+    const resolvedCreditorAccount =
+      safeText(supplied.creditor_account, 100) || safeText(supplied.debit_account, 100);
+    const resolvedPaymentAccount =
+      safeText(supplied.payment_account, 100) || safeText(supplied.credit_account, 100);
     return {
       description,
       total_price: totalPrice,
@@ -198,12 +213,15 @@ function getToolArgs(name, supplied, now) {
       ...(Number.isFinite(Number(supplied.quantity)) && Number(supplied.quantity) > 0 ? { quantity: Number(supplied.quantity) } : { quantity: 1 }),
       ...(Number.isFinite(Number(supplied.unit_price)) && Number(supplied.unit_price) > 0 ? { unit_price: Number(supplied.unit_price) } : {}),
       ...(Number.isFinite(Number(supplied.vat_amount)) && Number(supplied.vat_amount) >= 0 ? { vat_amount: Number(supplied.vat_amount) } : { vat_amount: 0 }),
+      ...(Number.isFinite(Number(supplied.discount_amount)) && Number(supplied.discount_amount) >= 0 ? { discount_amount: Number(supplied.discount_amount) } : {}),
+      ...(Number.isFinite(Number(supplied.paid_amount)) && Number(supplied.paid_amount) >= 0 ? { paid_amount: Number(supplied.paid_amount) } : {}),
+      ...(typeof supplied.is_paid === 'boolean' ? { is_paid: supplied.is_paid } : {}),
       ...(safeText(supplied.site_ref, 80) ? { site_ref: safeText(supplied.site_ref, 80) } : {}),
-      ...(safeText(supplied.work_item, 100) ? { work_item: safeText(supplied.work_item, 100) } : {}),
-      ...(safeText(supplied.job_order_id, 40) ? { job_order_id: safeText(supplied.job_order_id, 40) } : {}),
+      ...(safeText(supplied.work_item, 200) ? { work_item: safeText(supplied.work_item, 200) } : {}),
+      ...(safeText(supplied.job_order_id, 80) ? { job_order_id: safeText(supplied.job_order_id, 80) } : {}),
       ...(safeText(supplied.main_category, 80) ? { main_category: safeText(supplied.main_category, 80) } : {}),
-      ...(safeText(supplied.creditor_account, 100) ? { creditor_account: safeText(supplied.creditor_account, 100) } : {}),
-      ...(safeText(supplied.payment_account, 100) ? { payment_account: safeText(supplied.payment_account, 100) } : {}),
+      ...(resolvedCreditorAccount ? { creditor_account: resolvedCreditorAccount } : {}),
+      ...(resolvedPaymentAccount ? { payment_account: resolvedPaymentAccount } : {}),
       ...(safeText(supplied.payee_name, 80) ? { payee_name: safeText(supplied.payee_name, 80) } : {}),
       ...(safeText(supplied.payment_method, 40) ? { payment_method: safeText(supplied.payment_method, 40) } : {}),
       ...(safeText(supplied.notes, 200) ? { notes: safeText(supplied.notes, 200) } : {}),
@@ -856,6 +874,8 @@ function formatAddLaborReply(result, companyLabel, cur = 'ر.س') {
     `• البند / العمل: ${r.work_item}`,
     r.job_order_number ? `• أمر الشغل المربوط تلقائياً: [${r.job_order_number}]` : null,
     `• اليومية (الأجر): ${r.daily_wage} ${cur} (حضور: ${r.attendance_value} يوم)`,
+    r.debit_account ? `• حساب المدين: ${r.debit_account}` : null,
+    r.credit_account ? `• حساب الدائن: ${r.credit_account}` : null,
     r.tareeha != null ? `• الطريحة: ${r.tareeha} ${r.unit} | الإنتاجية المنفذة: ${r.productivity ?? 0} ${r.unit} (${r.completion_percentage || '—'})` : (r.productivity != null ? `• الإنتاجية المنفذة: ${r.productivity} ${r.unit}` : null),
     r.tareeha != null ? `• موقف الطريحة: ${r.tareeha_deficit}` : null,
     r.notes ? `• ملاحظات: ${r.notes}` : null,
@@ -894,8 +914,8 @@ function formatAddExpenseReply(result, companyLabel, cur = 'ر.س') {
     `• الفيلا / الموقع: ${r.site_ref || 'عام'}`,
     r.job_order_number ? `• أمر الشغل المرتبط: #${r.job_order_number} (${r.job_order_item || '—'})` : (r.work_item ? `• البند المستهدف: ${r.work_item}` : null),
     `• حساب المدين: ${r.creditor_account || '511 - تكلفة مواد وخامات مباشرة'}`,
-    `• حساب الدائن: ${r.payment_account || '211 - الموردين (مواد بناء)'}`,
-    `• التصنيف: ${r.main_category}`,
+    `• حساب الدائن: ${r.payment_account || '219 - التزامات اخرى'}`,
+    `• التصنيف: ${r.main_category}${r.matched_sample ? ` (مطابق لـ: ${r.matched_sample})` : ''}`,
     r.payee_name && r.payee_name !== '—' ? `• المستفيد / المورد: ${r.payee_name}` : null,
     `• الحالة: مسودة جاهزة للمراجعة والاعتماد من شاشة المصروفات أو الأزرار أدناه.`,
     `━━━━━━━━━━━━━━━━━━━━━━━━`,
@@ -1134,7 +1154,8 @@ export async function runEnabledCopilotTool(call, tools, access, now = new Date(
     return 'مصدر الاستعلام غير متاح حاليًا. جرّب من شاشة فاي تك وتحقق من الصلاحية والاتصال.';
   }
   if (result?.success !== true) {
-    return 'ما قدرتش أكمّل الاستعلام. راجع صلاحية المصدر وتوافره في فاي تك.';
+    const friendly = userFacingToolError(result?.error);
+    return friendly ? '⚠️ ' + friendly : 'ما قدرتش أكمّل الاستعلام. راجع صلاحية المصدر وتوافره في فاي تك.';
   }
   if (name === CHECKLIST) {
     const guidance = result.engineering_guidance;

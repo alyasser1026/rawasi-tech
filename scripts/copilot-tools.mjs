@@ -10,6 +10,18 @@ import { buildMilestoneSchedule } from '../lib/milestoneSchedule.ts';
 import { isHelperWorker, recordMatchesProject } from '../lib/projectDailyReport.ts';
 import { createSectionQuery } from './copilot-section-query.mjs';
 import { getPublicWebsiteInfo, websitePricing } from './copilot-website-knowledge.mjs';
+import { classifyExpenseWithHistory, resolveLaborAccounts, resolvePaymentVoucherAccounts, buildAccountingContextSummary } from './copilot-accounting-classifier.mjs';
+import { normalizeFlexibleDateToken } from './copilot-natural-entries.mjs';
+import {
+  resolvePartner,
+  resolveWorker,
+  resolveProject,
+  resolveBoqItem,
+  resolveAccount,
+  matchHint,
+  looseIlikePattern,
+} from './copilot-entity-match.mjs';
+import { stripInvisibleAndTatweel, toWesternDigits } from './copilot-arabic-match.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,21 +83,21 @@ function parseIsoDate(value) {
 
 function resolveDateOrToday(val) {
   if (!val || typeof val !== 'string') return getCopilotDate();
-  const trimmed = val.trim();
-  if (['today', 'اليوم', 'النهارده', 'النهاردة'].includes(trimmed.toLowerCase()) || ['اليوم', 'النهارده', 'النهاردة'].includes(trimmed)) {
-    return getCopilotDate();
-  }
-  if (['yesterday', 'امبارح', 'إمبارح', 'أمس', 'امس'].includes(trimmed.toLowerCase()) || ['امبارح', 'إمبارح', 'أمس', 'امس'].includes(trimmed)) {
-    return getCopilotDate(new Date(Date.now() - DAY_MS));
-  }
-  return Number.isFinite(parseIsoDate(trimmed)) ? trimmed : getCopilotDate();
+  return normalizeFlexibleDateToken(val) || getCopilotDate();
 }
 
 /**
  * دالة توحيد وتطبيع النصوص العربية لمطابقة ذكية عالية الدقة للكيانات
  */
-export const normalizeArabic = (s) => (s || '').toString().toLowerCase().trim()
-  .replace(/[أإآءئؤ]/g, 'ا')
+export const normalizeArabic = (s) => toWesternDigits(stripInvisibleAndTatweel((s || '').toString())).toLowerCase().trim()
+  .replace(/ڤ/g, 'ف')
+  .replace(/گ/g, 'ك')
+  .replace(/پ/g, 'ب')
+  .replace(/چ/g, 'ج')
+  .replace(/ژ/g, 'ز')
+  .replace(/[أإآٱء]/g, 'ا')
+  .replace(/ئ/g, 'ي')
+  .replace(/ؤ/g, 'و')
   .replace(/ة/g, 'ه')
   .replace(/ى/g, 'ي')
   .replace(/[\u064B-\u065F\u0670]/g, '')
@@ -103,6 +115,28 @@ export function matchItemText(a, b) {
   const wordsB = normB.split(/\s+/).filter(w => w.length > 2);
   const common = wordsA.filter(w => wordsB.some(bw => bw.includes(w) || w.includes(bw)));
   return common.length >= 1 && (common.length >= Math.min(wordsA.length, wordsB.length));
+}
+
+const projLabel = p => p?.Property || p?.project_name || p?.project_code || '';
+const boqLabel = b => String(b?.work_item || '').split(/\s+[/\-–]\s+/)[0] || b?.work_item || '';
+
+/** المطابقة القديمة بالاحتواء — بتتاخد بس لو طلعت عنصر واحد (عشان «محمد» ما تروحش لأول «محمد …»). */
+function legacyUniqueMatch(rows, text, field) {
+  const q = normalizeArabic(text);
+  if (!q) return null;
+  const hits = (rows || []).filter(r => {
+    const v = r?.[field];
+    if (!v) return false;
+    const n = normalizeArabic(v);
+    return n === q || n.includes(q) || q.includes(n) || matchItemText(v, text);
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** رسالة «اختار مين» لما الاسم يطابق أكتر من عنصر بنفس الدرجة. */
+function ambiguityError(pick, kind, typed, labelOf) {
+  if (!pick?.ambiguous?.length) return null;
+  return { success: false, error: `مش متأكد تقصد مين بـ«${typed}».${matchHint(pick, kind, labelOf)}` };
 }
 
 export const PAYMENT_VOUCHER_CATEGORY_LABELS = Object.freeze({
@@ -411,10 +445,35 @@ export function createCopilotTools({
       }
 
       if (typeof worker_name === 'string' && worker_name.trim()) {
-        query.append('worker_name', isFieldOpsMode ? `ilike.*${worker_name.trim()}*` : 'eq.' + worker_name.trim());
+        const typed = worker_name.trim();
+        if (!isFieldOpsMode) {
+          query.append('worker_name', 'eq.' + typed);
+        } else {
+          // نحدد العامل من سجل الشركاء بالمطابقة الذكية (همزات/مسافات/حروف متشابهة)، وبعدين نفلتر بالـ ID أو الاسم المسجل
+          const partnersRes = await fetchScopedRows('partners', { select: 'id,name,code,partner_type,job_role,is_active', limit: '1000' });
+          const pick = partnersRes.ok ? resolveWorker(partnersRes.data, typed) : null;
+          if (pick?.match) {
+            const safeName = String(pick.match.name).replace(/"/g, '');
+            query.append('or', `(worker_partner_id.eq.${pick.match.id},worker_name.eq."${safeName}")`);
+          } else if (pick?.ambiguous?.length) {
+            return ambiguityError(pick, 'عامل', typed);
+          } else {
+            const loose = looseIlikePattern(typed);
+            query.append('worker_name', `ilike.${loose || `*${typed}*`}`);
+          }
+        }
       }
       if (isFieldOpsMode && typeof site_ref === 'string' && site_ref.trim()) {
-        query.append('site_ref', `ilike.*${site_ref.trim()}*`);
+        const typedSite = site_ref.trim();
+        const projRes = await fetchScopedRows('projects', { select: 'id,Property,project_name,project_code,status', limit: '200' });
+        const sitePick = projRes.ok ? resolveProject(projRes.data, typedSite) : null;
+        if (sitePick?.match) {
+          query.append('project_id', 'eq.' + sitePick.match.id);
+        } else if (sitePick?.ambiguous?.length) {
+          return ambiguityError(sitePick, 'مشروع', typedSite, projLabel);
+        } else {
+          query.append('site_ref', `ilike.${looseIlikePattern(typedSite) || `*${typedSite}*`}`);
+        }
       }
 
       const { data, error, total } = await fetchRest('labor_daily_logs?' + query, { exactCount: true });
@@ -1745,7 +1804,7 @@ export function createCopilotTools({
         return { success: false, error: 'يرجى تحديد اسم العامل أو الفني لتسجيل اليومية.' };
       }
 
-      const helperName = typeof rawArgs?.helper_name === 'string' && rawArgs.helper_name.trim() ? rawArgs.helper_name.trim() : null;
+      let helperName = typeof rawArgs?.helper_name === 'string' && rawArgs.helper_name.trim() ? rawArgs.helper_name.trim() : null;
       const helperWage = Number(rawArgs?.helper_wage) > 0 ? Number(rawArgs.helper_wage) : null;
       const explicitSkillLevel = typeof rawArgs?.skill_level === 'string' && rawArgs.skill_level.trim() ? rawArgs.skill_level.trim() : null;
       const explicitJobOrder = typeof rawArgs?.job_order === 'string' && rawArgs.job_order.trim() ? rawArgs.job_order.trim() : null;
@@ -1753,7 +1812,7 @@ export function createCopilotTools({
       const workDate = resolveDateOrToday(rawArgs?.work_date || 'today');
       let workItem = typeof rawArgs?.work_item === 'string' && rawArgs.work_item.trim() ? rawArgs.work_item.trim() : null;
       let unit = typeof rawArgs?.unit === 'string' && rawArgs.unit.trim() ? rawArgs.unit.trim() : 'م2';
-      const dailyWage = Number(rawArgs?.daily_wage) > 0 ? Number(rawArgs.daily_wage) : 0;
+      let dailyWage = Number(rawArgs?.daily_wage) > 0 ? Number(rawArgs.daily_wage) : 0;
       const attendanceValue = Number(rawArgs?.attendance_value) > 0 ? Number(rawArgs.attendance_value) : 1;
       let tareeha = rawArgs?.tareeha !== undefined && rawArgs?.tareeha !== null && Number(rawArgs.tareeha) > 0 ? Number(rawArgs.tareeha) : null;
       const productivity = rawArgs?.productivity !== undefined && rawArgs?.productivity !== null && Number(rawArgs.productivity) >= 0 ? Number(rawArgs.productivity) : null;
@@ -1779,17 +1838,13 @@ export function createCopilotTools({
       ]);
 
       // أ) مطابقة الفيلا / المشروع من جدول projects
+      let projectPick = null;
+      let workerPick = null;
+      let helperPick = null;
       if (projRes.ok && Array.isArray(projRes.data) && projRes.data.length > 0) {
         if (siteRef) {
-          const cleanSite = siteRef.replace(/^(?:الفيلا|فيلا|المشروع|مشروع|العماره|عماره|العمارة|عمارة|الموقع|موقع)\s*/u, '').trim();
-          const normCleanSite = normalizeArabic(cleanSite);
-          const matchedProj = projRes.data.find(p => {
-            const pProp = normalizeArabic(p.Property);
-            const pCode = (p.project_code || '').toLowerCase();
-            const pName = normalizeArabic(p.project_name);
-            return pProp === normCleanSite || pProp.includes(normCleanSite) || normCleanSite.includes(pProp) ||
-                   pCode === normCleanSite || pName.includes(normCleanSite);
-          });
+          projectPick = resolveProject(projRes.data, siteRef);
+          const matchedProj = projectPick.match;
           if (matchedProj) {
             projectId = matchedProj.id;
             siteRef = matchedProj.Property || siteRef;
@@ -1805,9 +1860,9 @@ export function createCopilotTools({
 
       // التحقق الصارم من معرف المشروع (Project ID)
       if (siteRef && !projectId) {
-        return {
+        return ambiguityError(projectPick, 'مشروع', siteRef, projLabel) || {
           success: false,
-          error: `الفيلا أو المشروع «${siteRef}» غير مسجل في قاعدة البيانات (projects). لا يمكن تسجيل اليومية بدون معرف مشروع صحيح (Project ID).`
+          error: `الفيلا أو المشروع «${siteRef}» غير مسجل في قاعدة البيانات (projects). لا يمكن تسجيل اليومية بدون معرف مشروع صحيح (Project ID).${matchHint(projectPick, 'مشروع', projLabel)}`
         };
       }
 
@@ -1821,12 +1876,8 @@ export function createCopilotTools({
           return 0;
         });
 
-        const normWorker = normalizeArabic(workerName);
-        const matchedTech = workersFirst.find(p => {
-          if (!p?.name) return false;
-          const pNorm = normalizeArabic(p.name);
-          return pNorm === normWorker || pNorm.includes(normWorker) || normWorker.includes(pNorm);
-        });
+        workerPick = resolveWorker(workersFirst, workerName);
+        const matchedTech = workerPick.match;
         if (matchedTech) {
           workerPartnerId = matchedTech.id;
           workerName = matchedTech.name;
@@ -1834,15 +1885,23 @@ export function createCopilotTools({
             const wageInRole = matchedTech.job_role.match(/(?:يومية|يوميه|اجر|أجر)[\s:=]*(\d+(?:\.\d+)?)/u);
             if (wageInRole) dailyWage = Number(wageInRole[1]);
           }
+          if (!dailyWage) {
+            const prevLogRes = await fetchScopedRows('labor_daily_logs', {
+              worker_partner_id: 'eq.' + workerPartnerId,
+              select: 'daily_wage,work_item',
+              order: 'work_date.desc',
+              limit: '1',
+            });
+            if (prevLogRes.ok && Array.isArray(prevLogRes.data) && prevLogRes.data[0]) {
+              const prevWage = Number(prevLogRes.data[0].daily_wage);
+              if (Number.isFinite(prevWage) && prevWage > 0) dailyWage = prevWage;
+            }
+          }
         }
 
         if (helperName) {
-          const normHelper = normalizeArabic(helperName);
-          const matchedH = workersFirst.find(p => {
-            if (!p?.name) return false;
-            const pNorm = normalizeArabic(p.name);
-            return pNorm === normHelper || pNorm.includes(normHelper) || normHelper.includes(pNorm);
-          });
+          helperPick = resolveWorker(workersFirst, helperName);
+          const matchedH = helperPick.match;
           if (matchedH) {
             helperPartnerId = matchedH.id;
             helperName = matchedH.name;
@@ -1852,15 +1911,15 @@ export function createCopilotTools({
 
       // التحقق الصارم من معرف الشريك/العامل في قاعدة البيانات (Partner ID)
       if (!workerPartnerId) {
-        return {
+        return ambiguityError(workerPick, 'عامل', workerName) || {
           success: false,
-          error: `العامل أو الفني «${workerName}» غير مسجل في جدول الشركاء (partners). لا يمكن تسجيل اليومية بدون معرف عامل مسجل (Partner ID). يمكنك تسجيل العامل أولاً عبر البوت («سجل عامل جديد اسمه ${workerName} مهنته ... ويوميته ...») ثم إعادة المحاولة.`
+          error: `العامل أو الفني «${workerName}» غير مسجل في جدول الشركاء (partners).${matchHint(workerPick, 'عامل')} لا يمكن تسجيل اليومية بدون معرف عامل مسجل (Partner ID). يمكنك تسجيل العامل أولاً عبر البوت («سجل عامل جديد اسمه ${workerName} مهنته ... ويوميته ...») ثم إعادة المحاولة.`
         };
       }
       if (helperName && !helperPartnerId) {
-        return {
+        return ambiguityError(helperPick, 'عامل', helperName) || {
           success: false,
-          error: `المساعد «${helperName}» غير مسجل في جدول الشركاء (partners). لا يمكن تسجيل اليومية بدون معرف شريك مسجل (Partner ID).`
+          error: `المساعد «${helperName}» غير مسجل في جدول الشركاء (partners).${matchHint(helperPick, 'عامل')} لا يمكن تسجيل اليومية بدون معرف شريك مسجل (Partner ID).`
         };
       }
 
@@ -1876,14 +1935,11 @@ export function createCopilotTools({
           ? boqRes.data.filter(b => b.project_id === projectId)
           : [];
 
+        let boqPick = null;
         if (workItem) {
           if (projectBoqRows.length > 0) {
-            const normItem = normalizeArabic(workItem);
-            const matchedBoq = projectBoqRows.find(b => {
-              if (!b.work_item) return false;
-              const bItem = normalizeArabic(b.work_item);
-              return bItem === normItem || bItem.includes(normItem) || normItem.includes(bItem) || matchItemText(b.work_item, workItem);
-            });
+            boqPick = resolveBoqItem(projectBoqRows, workItem);
+            const matchedBoq = boqPick.match || (boqPick.ambiguous.length ? null : legacyUniqueMatch(projectBoqRows, workItem, 'work_item'));
             if (matchedBoq) {
               matchedBoqId = matchedBoq.id;
               workItem = matchedBoq.work_item;
@@ -1893,9 +1949,9 @@ export function createCopilotTools({
           }
           // التحقق الصارم من معرف البند في المقايسة (BOQ Item ID)
           if (!matchedBoqId) {
-            return {
+            return ambiguityError(boqPick, 'بند', workItem, boqLabel) || {
               success: false,
-              error: `بند الأعمال «${workItem}» غير مسجل في مقايسة وبنود المشروع (boq_budget). لا يمكن تسجيل اليومية بدون معرف بند معتمد (BOQ Item ID).`
+              error: `بند الأعمال «${workItem}» غير مسجل في مقايسة وبنود المشروع (boq_budget). لا يمكن تسجيل اليومية بدون معرف بند معتمد (BOQ Item ID).${matchHint(boqPick, 'بند', boqLabel)}`
             };
           }
         }
@@ -1907,12 +1963,18 @@ export function createCopilotTools({
 
         if (explicitJobOrder) {
           // المستخدم حدد رقم أمر الشغل صراحة (مثال: JO-2026-0001 أو 101) أو وصف البند التابع له
+          const normExplicitExact = normalizeArabic(explicitJobOrder).toLowerCase();
           const normExplicitJo = normalizeArabic(explicitJobOrder.toLowerCase().replace(/^(?:jo-)?/i, ''));
-          let matchedJo = projectJOs.find(j =>
-            (j.order_number && normalizeArabic(j.order_number).toLowerCase().includes(normExplicitJo)) ||
-            (j.id && j.id.toLowerCase().startsWith(normExplicitJo)) ||
-            (j.notes && normalizeArabic(j.notes).includes(normExplicitJo))
+          let matchedJo = projectJOs.find(
+            j => j.order_number && normalizeArabic(j.order_number).toLowerCase() === normExplicitExact
           );
+          if (!matchedJo) {
+            matchedJo = projectJOs.find(j =>
+              (j.order_number && normalizeArabic(j.order_number).toLowerCase().includes(normExplicitJo)) ||
+              (j.id && j.id.toLowerCase().startsWith(normExplicitJo)) ||
+              (j.notes && normalizeArabic(j.notes).includes(normExplicitJo))
+            );
+          }
           if (!matchedJo && projectBoqRows && projectBoqRows.length > 0) {
             const matchedBoqForJo = projectBoqRows.find(b => matchItemText(b.work_item, explicitJobOrder));
             if (matchedBoqForJo) {
@@ -1933,12 +1995,16 @@ export function createCopilotTools({
             };
           }
         } else if (matchedBoqId || workItem) {
-          // البحث عن أوامر الشغل المرتبطة بهذا البند
-          const matchingJOs = projectJOs.filter(j =>
-            (matchedBoqId && j.boq_budget_id === matchedBoqId) ||
-            (j.notes && normalizeArabic(j.notes).includes(normalizeArabic(workItem))) ||
-            (workItem && matchItemText(j.notes, workItem))
-          );
+          // البحث عن أوامر الشغل المرتبطة بهذا البند (أولوية للمربوط بـ boq_budget_id)
+          const byFk = matchedBoqId ? projectJOs.filter(j => j.boq_budget_id === matchedBoqId) : [];
+          const matchingJOs = byFk.length > 0
+            ? byFk
+            : projectJOs.filter(
+                j =>
+                  !j.boq_budget_id &&
+                  ((j.notes && normalizeArabic(j.notes).includes(normalizeArabic(workItem))) ||
+                    (workItem && matchItemText(j.notes, workItem)))
+              );
 
           if (matchingJOs.length === 1) {
             // أمر شغل واحد فقط مطابق -> ربط تلقائي فوري
@@ -1970,14 +2036,11 @@ export function createCopilotTools({
               unit,
               work_date: workDate,
             };
-          } else if (projectJOs.length === 1) {
-            // لو المشروع كله له أمر شغل واحد نشط
-            jobOrderId = projectJOs[0].id;
-            jobOrderNumber = projectJOs[0].order_number;
-            if (!subContractor && partnerMap.get(projectJOs[0].contractor_id)) {
-              subContractor = partnerMap.get(projectJOs[0].contractor_id);
-              subContractorId = projectJOs[0].contractor_id;
-            }
+          } else if (matchedBoqId) {
+            return {
+              success: false,
+              error: `البند «${workItem}» في «${siteRef}» ليس له أمر شغل نشط مسجل في قاعدة البيانات (job_orders).`
+            };
           }
         }
       }
@@ -1986,10 +2049,15 @@ export function createCopilotTools({
         ? rawArgs.notes.trim()
         : 'تم الإدخال كمسودة عبر مساعد تيليجرام الذكي';
 
-      // حسابات اليوميات: المدين (512 - أجور ومرتبات عمالة الموقع) والدائن (122 - الخزينة الرئيسية)
+      // حسابات اليوميات القياسية في الشركة: المدين (512 - أجور ومرتبات عمالة الموقع) والدائن (216 - رواتب وأجور مستحقة)
       const accs = accRes.ok && Array.isArray(accRes.data) ? accRes.data : [];
-      const laborDebitAcc = accs.find(a => String(a.code) === '512' || (a.name && a.name.includes('أجور ومرتبات عمالة')));
-      const laborCreditAcc = accs.find(a => String(a.code) === '122' || (a.name && (a.name.includes('الخزينة الرئيسية') || a.name.includes('الخزينة'))));
+      const laborAccounts = resolveLaborAccounts(accs, {
+        debitAccount: rawArgs?.debit_account,
+        creditAccount: rawArgs?.credit_account,
+        paymentMethod: rawArgs?.payment_method,
+      });
+      const laborDebitAcc = laborAccounts.debitAcc;
+      const laborCreditAcc = laborAccounts.creditAcc;
 
       // هـ) حفظ المسودة أو المسودات (لو فني + مساعد معاً)
       if (helperName) {
@@ -2093,6 +2161,8 @@ export function createCopilotTools({
               completion_percentage: completionPercentage !== null ? `${completionPercentage}%` : null,
               daily_wage: dailyWage,
               attendance_value: attendanceValue,
+              debit_account: laborAccounts.debitLabel,
+              credit_account: laborAccounts.creditLabel,
               notes: notesText,
               is_posted: false,
             },
@@ -2112,6 +2182,8 @@ export function createCopilotTools({
               completion_percentage: completionPercentage !== null ? `${completionPercentage}%` : null,
               daily_wage: helperActualWage,
               attendance_value: attendanceValue,
+              debit_account: laborAccounts.debitLabel,
+              credit_account: laborAccounts.creditLabel,
               notes: notesText,
               is_posted: false,
             }
@@ -2178,6 +2250,8 @@ export function createCopilotTools({
           tareeha_deficit: deficit > 0 ? `${deficit} ${unit}` : 'لا يوجد عجز (حقق الطريحة)',
           daily_wage: dailyWage,
           attendance_value: attendanceValue,
+          debit_account: laborAccounts.debitLabel,
+          credit_account: laborAccounts.creditLabel,
           notes: notesText,
           is_posted: false,
         },
@@ -2209,16 +2283,10 @@ export function createCopilotTools({
 
       // 1) Match Villa / Project (Optional, but if specified must exist in DB)
       const projRes = await fetchScopedRows('projects', { select: 'id,Property,project_name,project_code,status', limit: '100' });
+      let projectPick = null;
       if (projRes.ok && projRes.data.length > 0 && siteRef) {
-        const cleanSite = siteRef.replace(/^(فيلا|مشروع|عمارة|عماره|موقع|برج)\s*/u, '').trim();
-        const normCleanSite = normalizeArabic(cleanSite);
-        const matchedProj = projRes.data.find(p => {
-          const pProp = normalizeArabic(p.Property);
-          const pCode = (p.project_code || '').toLowerCase();
-          const pName = normalizeArabic(p.project_name);
-          return pProp === normCleanSite || pProp.includes(normCleanSite) || normCleanSite.includes(pProp) ||
-                 pCode === normCleanSite || pName.includes(normCleanSite);
-        });
+        projectPick = resolveProject(projRes.data, siteRef);
+        const matchedProj = projectPick.match;
         if (matchedProj) {
           projectId = matchedProj.id;
           siteRef = matchedProj.Property || matchedProj.project_name || siteRef;
@@ -2227,9 +2295,9 @@ export function createCopilotTools({
 
       // التحقق الصارم من معرف المشروع (Project ID)
       if (siteRef && !projectId) {
-        return {
+        return ambiguityError(projectPick, 'مشروع', siteRef, projLabel) || {
           success: false,
-          error: `الفيلا أو المشروع «${siteRef}» غير مسجل في قاعدة البيانات (projects). لا يمكن تسجيل المصروف بدون معرف مشروع صحيح (Project ID).`
+          error: `الفيلا أو المشروع «${siteRef}» غير مسجل في قاعدة البيانات (projects). لا يمكن تسجيل المصروف بدون معرف مشروع صحيح (Project ID).${matchHint(projectPick, 'مشروع', projLabel)}`
         };
       }
 
@@ -2239,22 +2307,19 @@ export function createCopilotTools({
       if (rawWorkItem) {
         const boqFilter = projectId ? { project_id: 'eq.' + projectId, select: 'id,work_item,budget_code' } : { select: 'id,work_item,budget_code,project_id', limit: '150' };
         const boqRes = await fetchScopedRows('boq_budget', boqFilter);
+        let boqPick = null;
         if (boqRes.ok && Array.isArray(boqRes.data) && boqRes.data.length > 0) {
-          const normItem = normalizeArabic(rawWorkItem);
-          const matchedBoq = boqRes.data.find(b => {
-            if (!b.work_item) return false;
-            const bNorm = normalizeArabic(b.work_item);
-            return bNorm === normItem || bNorm.includes(normItem) || normItem.includes(bNorm);
-          });
+          boqPick = resolveBoqItem(boqRes.data, rawWorkItem);
+          const matchedBoq = boqPick.match || (boqPick.ambiguous.length ? null : legacyUniqueMatch(boqRes.data, rawWorkItem, 'work_item'));
           if (matchedBoq) {
             boqBudgetId = matchedBoq.id;
           }
         }
         // التحقق الصارم من معرف البند في المقايسة (BOQ Item ID)
         if (!boqBudgetId) {
-          return {
+          return ambiguityError(boqPick, 'بند', rawWorkItem, boqLabel) || {
             success: false,
-            error: `بند الأعمال «${rawWorkItem}» غير مسجل في مقايسة وبنود المشروع (boq_budget). لا يمكن تسجيل المصروف بدون معرف بند معتمد (BOQ Item ID).`
+            error: `بند الأعمال «${rawWorkItem}» غير مسجل في مقايسة وبنود المشروع (boq_budget). لا يمكن تسجيل المصروف بدون معرف بند معتمد (BOQ Item ID).${matchHint(boqPick, 'بند', boqLabel)}`
           };
         }
       }
@@ -2263,14 +2328,11 @@ export function createCopilotTools({
       let payeeId = null;
       let canonicalPayee = typeof rawArgs?.payee_name === 'string' ? rawArgs.payee_name.trim() : null;
       if (canonicalPayee) {
-        const partRes = await fetchScopedRows('partners', { select: 'id,name,partner_type', limit: '150' });
+        const partRes = await fetchScopedRows('partners', { select: 'id,name,code,partner_type,job_role,is_active', limit: '1000' });
+        let payeePick = null;
         if (partRes.ok && Array.isArray(partRes.data) && partRes.data.length > 0) {
-          const normPayee = normalizeArabic(canonicalPayee);
-          const matchedP = partRes.data.find(p => {
-            if (!p.name) return false;
-            const pNorm = normalizeArabic(p.name);
-            return pNorm === normPayee || pNorm.includes(normPayee) || normPayee.includes(pNorm);
-          });
+          payeePick = resolvePartner(partRes.data, canonicalPayee, { preferTypes: ['مورد', 'مقاول'] });
+          const matchedP = payeePick.match;
           if (matchedP) {
             payeeId = matchedP.id;
             canonicalPayee = matchedP.name;
@@ -2278,9 +2340,9 @@ export function createCopilotTools({
         }
         // التحقق الصارم من معرف الشريك في قاعدة البيانات (Partner ID)
         if (!payeeId) {
-          return {
+          return ambiguityError(payeePick, 'شريك', canonicalPayee) || {
             success: false,
-            error: `المورد أو الشريك «${canonicalPayee}» غير مسجل في جدول الشركاء (partners). لا يمكن تسجيل المصروف بدون معرف شريك مسجل (Partner ID).`
+            error: `المورد أو الشريك «${canonicalPayee}» غير مسجل في جدول الشركاء (partners). لا يمكن تسجيل المصروف بدون معرف شريك مسجل (Partner ID).${matchHint(payeePick, 'شريك')}`
           };
         }
       }
@@ -2337,26 +2399,46 @@ export function createCopilotTools({
         }
       }
 
-      // 3) Automatic Classification based on description
-      const mainCategory = typeof rawArgs?.main_category === 'string' && rawArgs.main_category.trim()
-        ? rawArgs.main_category.trim()
-        : classifyExpenseCategory(description);
-
-      // 4) Accounts:
-      // الدائن (Credit): '211 - الموردين (مواد بناء)'
-      // المدين (Debit): '511 - تكلفة مواد وخامات مباشرة' (تكاليف البناء المباشرة)
-      const paymentAccount = typeof rawArgs?.payment_account === 'string' && rawArgs.payment_account.trim()
-        ? rawArgs.payment_account.trim()
-        : '211 - الموردين (مواد بناء)';
-
-      const creditorAccount = typeof rawArgs?.creditor_account === 'string' && rawArgs.creditor_account.trim()
-        ? rawArgs.creditor_account.trim()
-        : '511 - تكلفة مواد وخامات مباشرة';
-
-      const accRes = await fetchScopedRows('accounts', { select: 'id,code,name', limit: '150' });
+      // 3 & 4) التوجيه المحاسبي التلقائي المعتمد على السجل التاريخي للمصروفات ودليل المواد ودليل الحسابات
+      const [accRes, histExpRes, matItemsRes] = await Promise.all([
+        fetchScopedRows('accounts', { select: 'id,code,name', limit: '200' }),
+        fetchScopedRows('expenses', {
+          select: 'description,main_category,creditor_account,payment_account,payment_method,payee_name',
+          is_deleted: 'eq.false',
+          order: 'created_at.desc',
+          limit: '200',
+        }),
+        fetchScopedRows('material_items', { select: 'item_code,item_name,main_category,default_unit', limit: '150' }),
+      ]);
       const accs = accRes.ok && Array.isArray(accRes.data) ? accRes.data : [];
-      const debitAcc = accs.find(a => (a.code && creditorAccount.includes(a.code)) || (a.name && creditorAccount.includes(a.name)));
-      const creditAcc = accs.find(a => (a.code && paymentAccount.includes(a.code)) || (a.name && paymentAccount.includes(a.name)));
+      const historicalExpenses = histExpRes.ok && Array.isArray(histExpRes.data) ? histExpRes.data : [];
+      const materialItems = matItemsRes.ok && Array.isArray(matItemsRes.data) ? matItemsRes.data : [];
+
+      const classification = classifyExpenseWithHistory({
+        description,
+        mainCategory: typeof rawArgs?.main_category === 'string' ? rawArgs.main_category.trim() : '',
+        creditorAccount:
+          (typeof rawArgs?.creditor_account === 'string' && rawArgs.creditor_account.trim()) ||
+          (typeof rawArgs?.debit_account === 'string' && rawArgs.debit_account.trim()) ||
+          '',
+        paymentAccount:
+          (typeof rawArgs?.payment_account === 'string' && rawArgs.payment_account.trim()) ||
+          (typeof rawArgs?.credit_account === 'string' && rawArgs.credit_account.trim()) ||
+          '',
+        paymentMethod: typeof rawArgs?.payment_method === 'string' ? rawArgs.payment_method.trim() : '',
+        isPaid: rawArgs?.is_paid === true,
+        payeeName: canonicalPayee || '',
+        accounts: accs,
+        historicalExpenses,
+        materialItems,
+      });
+
+      const mainCategory = classification.mainCategory;
+      const creditorAccount = classification.creditorAccount;
+      const paymentAccount = classification.paymentAccount;
+      const debitAcc = classification.debitAcc;
+      const creditAcc = classification.creditAcc;
+
       if (!debitAcc?.id || !creditAcc?.id) {
         return {
           success: false,
@@ -2364,19 +2446,9 @@ export function createCopilotTools({
         };
       }
 
-      const paymentMethod = typeof rawArgs?.payment_method === 'string' && rawArgs.payment_method.trim()
-        ? rawArgs.payment_method.trim()
-        : 'آجل';
-
-      const isPaidCash =
-        rawArgs?.is_paid === true ||
-        paymentMethod === 'كاش' ||
-        paymentMethod === 'نقدي' ||
-        /(?:دفعنا\s*تمنه|صرفنا\s*تمنه|كاش|نقدا|نقداً)/iu.test(rawArgs?.description || '') ||
-        /(?:دفعنا\s*تمنه|صرفنا\s*تمنه|كاش|نقدا|نقداً)/iu.test(description);
-
+      const isPaidCash = classification.isPaid;
       const paidAmount = isPaidCash ? totalPrice : (Number(rawArgs?.paid_amount) || 0);
-      const effectivePaymentMethod = isPaidCash ? 'كاش' : paymentMethod;
+      const effectivePaymentMethod = classification.paymentMethod;
 
       // 5) Build insert payload
       // NOTICE: Do NOT include total_price because it is GENERATED ALWAYS in postgres!
@@ -2477,6 +2549,8 @@ export function createCopilotTools({
           creditor_account: creditorAccount,
           payment_account: paymentAccount,
           payment_method: effectivePaymentMethod,
+          accounting_source: classification.source,
+          matched_sample: classification.matchedSample || null,
           payee_name: payload.payee_name || '—',
           is_posted: false,
         },
@@ -2525,7 +2599,7 @@ export function createCopilotTools({
       }
 
       const cleanPayee = payeeRaw
-        .replace(/^(?:لـ|للعامل|لعامل|للمقاول|لمقاول|للمورد|لمورد|للفني|لفني|للصنايعي|لصنايعي|للشريك|لشريك|للمهندس|لمهندس|لـ|ل)\s*/u, '')
+        .replace(/^(?:لـ|للعامل|لعامل|للمقاول|لمقاول|للمورد|لمورد|للفني|لفني|للصنايعي|لصنايعي|للشريك|لشريك|للمهندس|لمهندس|لي)\s+/u, '')
         .trim();
 
       const voucherDate = resolveDateOrToday(rawArgs?.date || 'today');
@@ -2534,16 +2608,10 @@ export function createCopilotTools({
 
       // 1) Match Villa / Project (Optional, but if specified must exist in DB)
       const projRes = await fetchScopedRows('projects', { select: 'id,Property,project_name,project_code,status', limit: '100' });
+      let projectPick = null;
       if (projRes.ok && projRes.data.length > 0 && siteRef) {
-        const cleanSite = siteRef.replace(/^(فيلا|مشروع|عمارة|عماره|موقع|برج)\s*/u, '').trim();
-        const normCleanSite = normalizeArabic(cleanSite);
-        const matchedProj = projRes.data.find(p => {
-          const pProp = normalizeArabic(p.Property);
-          const pCode = (p.project_code || '').toLowerCase();
-          const pName = normalizeArabic(p.project_name);
-          return pProp === normCleanSite || pProp.includes(normCleanSite) || normCleanSite.includes(pProp) ||
-                 pCode === normCleanSite || pName.includes(normCleanSite);
-        });
+        projectPick = resolveProject(projRes.data, siteRef);
+        const matchedProj = projectPick.match;
         if (matchedProj) {
           projectId = matchedProj.id;
           siteRef = matchedProj.Property || matchedProj.project_name || siteRef;
@@ -2552,9 +2620,9 @@ export function createCopilotTools({
 
       // التحقق الصارم من معرف المشروع (Project ID)
       if (siteRef && !projectId) {
-        return {
+        return ambiguityError(projectPick, 'مشروع', siteRef, projLabel) || {
           success: false,
-          error: `الفيلا أو المشروع «${siteRef}» غير مسجل في قاعدة البيانات (projects). لا يمكن ربط سند الصرف بدون معرف مشروع صحيح (Project ID).`
+          error: `الفيلا أو المشروع «${siteRef}» غير مسجل في قاعدة البيانات (projects). لا يمكن ربط سند الصرف بدون معرف مشروع صحيح (Project ID).${matchHint(projectPick, 'مشروع', projLabel)}`
         };
       }
 
@@ -2567,14 +2635,16 @@ export function createCopilotTools({
         limit: '300',
       });
 
+      let payeePick = null;
       if (partnersRes.ok && Array.isArray(partnersRes.data) && partnersRes.data.length > 0) {
-        const pList = partnersRes.data;
-        const normPayee = normalizeArabic(cleanPayee);
-        const matchedPartner = pList.find(p => {
-          if (!p.name) return false;
-          const pNorm = normalizeArabic(p.name);
-          return pNorm === normPayee || pNorm.includes(normPayee) || normPayee.includes(pNorm);
-        });
+        payeePick = resolvePartner(partnersRes.data, cleanPayee);
+        if (!payeePick?.match && !payeePick?.ambiguous?.length && /^ل[\p{L}]{3,}/u.test(cleanPayee)) {
+          const fallbackPick = resolvePartner(partnersRes.data, cleanPayee.slice(1).trim());
+          if (fallbackPick?.match || fallbackPick?.ambiguous?.length) {
+            payeePick = fallbackPick;
+          }
+        }
+        const matchedPartner = payeePick.match;
 
         if (matchedPartner) {
           partnerId = matchedPartner.id;
@@ -2585,66 +2655,43 @@ export function createCopilotTools({
 
       // التحقق الصارم من معرف الشريك في قاعدة البيانات (Partner ID)
       if (!partnerId) {
-        return {
+        return ambiguityError(payeePick, 'شريك', cleanPayee) || {
           success: false,
-          error: `المستفيد «${cleanPayee}» غير مسجل في جدول الشركاء (partners). لا يمكن تسجيل سند الصرف بدون معرف شريك مسجل (Partner ID). يمكنك تسجيل الشريك أولاً عبر البوت («سجل شريك جديد اسمه ${cleanPayee} نوعه عمالة/مقاول/مورد») ثم إعادة المحاولة.`
+          error: `المستفيد «${cleanPayee}» غير مسجل في جدول الشركاء (partners).${matchHint(payeePick, 'شريك')} لا يمكن تسجيل سند الصرف بدون معرف شريك مسجل (Partner ID). يمكنك تسجيل الشريك أولاً عبر البوت («سجل شريك جديد اسمه ${cleanPayee} نوعه عمالة/مقاول/مورد») ثم إعادة المحاولة.`
         };
-      }
-
-      const isCustodyVoucher =
-        /(?:^|\s)عهد[ةه](?:\s|$)/iu.test(rawArgs?.description || '') ||
-        /(?:^|\s)عهد[ةه](?:\s|$)/iu.test(rawArgs?.debit_account || '');
-
-      const isWorker =
-        !isCustodyVoucher && (
-          partnerType === 'عامل' ||
-          partnerType === 'عامل يومية' ||
-          /(?:عامل|عمال|عمالة|عماله|فني|صنايعي|يومية|يوميه|اجور|أجور|سلفة|سلفه)/iu.test(payeeRaw) ||
-          /(?:عامل|عمال|عمالة|عماله|فني|صنايعي|يومية|يوميه|اجور|أجور|سلفة|سلفه)/iu.test(rawArgs?.description || '')
-        );
-
-      // 3) Fetch accounts for auto mapping:
-      // المدين (Debit): عهدة (125) أو عمال (512 - أجور ومرتبات عمالة الموقع) أو حساب الشريك/المقاول
-      // الدائن (Credit): الخزنة (122 - الخزينة الرئيسية)
-      const accRes = await fetchScopedRows('accounts', { select: 'id,code,name,account_type', limit: '200' });
-      const accs = accRes.ok && Array.isArray(accRes.data) ? accRes.data : [];
-
-      // Credit Account: حساب الخزنة
-      let creditAccount = accs.find(a => String(a.code) === '122' || (a.name && (a.name.includes('الخزينة الرئيسية') || a.name.includes('الخزينة'))));
-      if (!creditAccount) {
-        creditAccount = accs.find(a => a.name && (a.name.includes('صندوق') || a.name.includes('نقد')));
-      }
-
-      // Debit Account: العُهد 125 أو العمال 512 أو حساب المقاول/المورد
-      let debitAccount = null;
-      if (isCustodyVoucher) {
-        debitAccount = accs.find(a => String(a.code) === '125' || (a.name && a.name.includes('عُهد')));
-      } else if (isWorker) {
-        debitAccount = accs.find(a => String(a.code) === '512' || (a.name && a.name.includes('أجور ومرتبات عمالة')));
-        if (!debitAccount) {
-          debitAccount = accs.find(a => a.name && (a.name.includes('أجور') || a.name.includes('عمال')));
-        }
-      } else if (partnerType === 'مقاول' || /(?:مقاول|باطن)/u.test(payeeRaw)) {
-        debitAccount = accs.find(a => String(a.code) === '212' || (a.name && a.name.includes('مقاولي الباطن')));
-      } else if (partnerType === 'مورد' || /(?:مورد|خامات)/u.test(payeeRaw)) {
-        debitAccount = accs.find(a => String(a.code) === '211' || (a.name && a.name.includes('الموردين')));
-      }
-
-      if (!debitAccount) {
-        debitAccount = accs.find(a => String(a.code) === '512') || accs.find(a => String(a.code) === '51') || accs[0];
-      }
-
-      // التحقق الصارم من معرف الحسابات في الدليل (Account ID)
-      if (!creditAccount?.id) {
-        return { success: false, error: 'لم يتم العثور على حساب الخزينة في دليل الحسابات (accounts). لا يمكن تسجيل سند الصرف بدون معرف حساب صحيح (Account ID).' };
-      }
-      if (!debitAccount?.id) {
-        return { success: false, error: 'لم يتم العثور على حساب المدين في دليل الحسابات (accounts). لا يمكن تسجيل سند الصرف بدون معرف حساب صحيح (Account ID).' };
       }
 
       const paymentMethod = typeof rawArgs?.payment_method === 'string' && rawArgs.payment_method.trim()
         ? rawArgs.payment_method.trim()
         : 'نقدي';
+
+      // 3) Fetch accounts for auto mapping via resolvePaymentVoucherAccounts
+      // العمالة: 216 - رواتب وأجور مستحقة | المقاولين: 212 | الموردين: 211 | الدائن: الخزينة 122 أو البنك 129
+      const accRes = await fetchScopedRows('accounts', { select: 'id,code,name,account_type', limit: '200' });
+      const accs = accRes.ok && Array.isArray(accRes.data) ? accRes.data : [];
+      const pvAcc = resolvePaymentVoucherAccounts(accs, {
+        partnerType: partnerType || '',
+        payeeName: canonicalPayeeName || payeeRaw,
+        description: rawArgs?.description || '',
+        debitAccount: rawArgs?.debit_account || '',
+        creditAccount: rawArgs?.credit_account || '',
+        paymentMethod,
+      });
+      const debitAccount = pvAcc.debitAcc;
+      const creditAccount = pvAcc.creditAcc;
+
+      // التحقق الصارم من معرف الحسابات في الدليل (Account ID)
+      if (!creditAccount?.id) {
+        return { success: false, error: 'لم يتم العثور على حساب الخزينة/السداد في دليل الحسابات (accounts). لا يمكن تسجيل سند الصرف بدون معرف حساب صحيح (Account ID).' };
+      }
+      if (!debitAccount?.id) {
+        return { success: false, error: 'لم يتم العثور على حساب المدين في دليل الحسابات (accounts). لا يمكن تسجيل سند الصرف بدون معرف حساب صحيح (Account ID).' };
+      }
+
+      const isWorker =
+        (partnerType || '').includes('عامل') ||
+        (partnerType || '').includes('موظف') ||
+        debitAccount.code === '216';
 
       const description = typeof rawArgs?.description === 'string' && rawArgs.description.trim()
         ? rawArgs.description.trim()
@@ -2699,8 +2746,8 @@ export function createCopilotTools({
           partner_id: partnerId,
           partner_verified: Boolean(partnerId),
           partner_type: partnerType || (isWorker ? 'عامل' : 'شريك'),
-          debit_account: debitAccount ? `${debitAccount.code} - ${debitAccount.name}` : '512 - أجور ومرتبات عمالة الموقع',
-          credit_account: creditAccount ? `${creditAccount.code} - ${creditAccount.name}` : '122 - الخزينة الرئيسية',
+          debit_account: pvAcc.debitLabel,
+          credit_account: pvAcc.creditLabel,
           payment_method: paymentMethod,
           site_ref: siteRef || 'عام',
           description,
@@ -2727,11 +2774,8 @@ export function createCopilotTools({
 
       function matchAccount(query) {
         if (!query) return null;
-        const q = String(query).trim().toLowerCase();
-        const normQ = normalizeArabic(q);
-        return accounts.find(a => String(a.code) === q || normalizeArabic(a.name) === normQ) ||
-          accounts.find(a => a.name && (normalizeArabic(a.name).includes(normQ) || normQ.includes(normalizeArabic(a.name)))) ||
-          null;
+        const pick = resolveAccount(accounts, query);
+        return pick.match || (pick.ambiguous.length ? null : legacyUniqueMatch(accounts, query, 'name'));
       }
 
       const debitAcc = matchAccount(rawArgs?.debit_account);
@@ -2757,15 +2801,7 @@ export function createCopilotTools({
       if (siteRef) {
         const projRes = await fetchScopedRows('projects', { select: 'id,Property,project_name,project_code,status', limit: '50' });
         if (projRes.ok && Array.isArray(projRes.data) && projRes.data.length > 0) {
-          const cleanSite = siteRef.replace(/^(فيلا|مشروع|عمارة|عماره)\s*/, '').trim();
-          const normSite = normalizeArabic(cleanSite);
-          const matchedProj = projRes.data.find(p => {
-            const pProp = normalizeArabic(p.Property);
-            const pCode = (p.project_code || '').toLowerCase();
-            const pName = normalizeArabic(p.project_name);
-            return pProp === normSite || pProp.includes(normSite) || normSite.includes(pProp) ||
-                   pCode === normSite || pName.includes(normSite);
-          });
+          const matchedProj = resolveProject(projRes.data, siteRef).match;
           if (matchedProj) {
             projectId = matchedProj.id;
             siteRef = matchedProj.Property || matchedProj.project_name || siteRef;
@@ -2854,16 +2890,10 @@ export function createCopilotTools({
       let siteRef = typeof rawArgs?.site_ref === 'string' && rawArgs.site_ref.trim() ? rawArgs.site_ref.trim() : null;
       let projectId = null;
       const projRes = await fetchScopedRows('projects', { select: 'id,Property,project_name,project_code,status', limit: '50' });
+      let projectPick = null;
       if (projRes.ok && Array.isArray(projRes.data) && projRes.data.length > 0 && siteRef) {
-        const cleanSite = siteRef.replace(/^(فيلا|مشروع|عمارة|عماره)\s*/, '').trim();
-        const normSite = normalizeArabic(cleanSite);
-        const matchedProj = projRes.data.find(p => {
-          const pProp = normalizeArabic(p.Property);
-          const pCode = (p.project_code || '').toLowerCase();
-          const pName = normalizeArabic(p.project_name);
-          return pProp === normSite || pProp.includes(normSite) || normSite.includes(pProp) ||
-                 pCode === normSite || pName.includes(normSite);
-        });
+        projectPick = resolveProject(projRes.data, siteRef);
+        const matchedProj = projectPick.match;
         if (matchedProj) {
           projectId = matchedProj.id;
           siteRef = matchedProj.Property || matchedProj.project_name || siteRef;
@@ -2871,9 +2901,9 @@ export function createCopilotTools({
       }
 
       if (!projectId) {
-        return {
+        return ambiguityError(projectPick, 'مشروع', siteRef || '', projLabel) || {
           success: false,
-          error: `الفيلا أو المشروع «${siteRef || 'غير محدد'}» غير مسجل في قاعدة البيانات (projects). لا يمكن إصدار أمر شغل بدون معرف مشروع صحيح (Project ID).`
+          error: `الفيلا أو المشروع «${siteRef || 'غير محدد'}» غير مسجل في قاعدة البيانات (projects). لا يمكن إصدار أمر شغل بدون معرف مشروع صحيح (Project ID).${matchHint(projectPick, 'مشروع', projLabel)}`
         };
       }
 
@@ -2881,18 +2911,10 @@ export function createCopilotTools({
       let contractorName = typeof rawArgs?.contractor_name === 'string' ? rawArgs.contractor_name.trim() : '';
       let contractorId = null;
       const partRes = await fetchScopedRows('partners', { select: 'id,name,partner_type,job_role', limit: '500' });
+      let contractorPick = null;
       if (partRes.ok && Array.isArray(partRes.data) && contractorName) {
-        const normContractor = normalizeArabic(contractorName);
-        const candidates = partRes.data.filter(p => {
-          if (!p.name) return false;
-          const pNorm = normalizeArabic(p.name);
-          return pNorm === normContractor || pNorm.includes(normContractor) || normContractor.includes(pNorm);
-        });
-        const matchedPart =
-          candidates.find(p => normalizeArabic(p.name) === normContractor && /مقاول/i.test(p.partner_type || '')) ||
-          candidates.find(p => /مقاول/i.test(`${p.partner_type || ''} ${p.job_role || ''}`)) ||
-          candidates.find(p => normalizeArabic(p.name) === normContractor) ||
-          candidates[0];
+        contractorPick = resolvePartner(partRes.data, contractorName, { preferTypes: ['مقاول'] });
+        const matchedPart = contractorPick.match;
         if (matchedPart) {
           contractorId = matchedPart.id;
           contractorName = matchedPart.name;
@@ -2904,23 +2926,20 @@ export function createCopilotTools({
         : 'مقاول باطن';
 
       if (executorType !== 'تنفيذ ذاتي' && !contractorId) {
-        return {
+        return ambiguityError(contractorPick, 'مقاول', contractorName) || {
           success: false,
-          error: `المقاول «${contractorName || 'غير محدد'}» غير مسجل في جدول الشركاء (partners). لا يمكن إصدار أمر شغل بدون معرف مقاول مسجل (Partner ID).`
+          error: `المقاول «${contractorName || 'غير محدد'}» غير مسجل في جدول الشركاء (partners). لا يمكن إصدار أمر شغل بدون معرف مقاول مسجل (Partner ID).${matchHint(contractorPick, 'مقاول')}`
         };
       }
 
       // Resolve BOQ Budget Item (التحقق الصارم من معرف البند في مقايسة المشروع)
       let boqBudgetId = null;
+      let boqPick = null;
       if (workItem) {
         const boqRes = await fetchScopedRows('boq_budget', { project_id: 'eq.' + projectId, select: 'id,work_item,budget_code' });
         if (boqRes.ok && Array.isArray(boqRes.data) && boqRes.data.length > 0) {
-          const normItem = normalizeArabic(workItem);
-          const matchedBoq = boqRes.data.find(b => {
-            if (!b.work_item) return false;
-            const bNorm = normalizeArabic(b.work_item);
-            return bNorm === normItem || bNorm.includes(normItem) || normItem.includes(bNorm);
-          });
+          boqPick = resolveBoqItem(boqRes.data, workItem);
+          const matchedBoq = boqPick.match || (boqPick.ambiguous.length ? null : legacyUniqueMatch(boqRes.data, workItem, 'work_item'));
           if (matchedBoq) {
             boqBudgetId = matchedBoq.id;
           }
@@ -2928,9 +2947,9 @@ export function createCopilotTools({
       }
 
       if (!boqBudgetId) {
-        return {
+        return ambiguityError(boqPick, 'بند', workItem || '', boqLabel) || {
           success: false,
-          error: `بند الأعمال «${workItem || 'غير محدد'}» غير مسجل في مقايسة المشروع (boq_budget). لا يمكن إصدار أمر شغل بدون معرف بند معتمد (BOQ Item ID).`
+          error: `بند الأعمال «${workItem || 'غير محدد'}» غير مسجل في مقايسة المشروع (boq_budget). لا يمكن إصدار أمر شغل بدون معرف بند معتمد (BOQ Item ID).${matchHint(boqPick, 'بند', boqLabel)}`
         };
       }
 
@@ -3448,6 +3467,77 @@ export function createCopilotTools({
         topic: topic || 'شامل (اتشك ليست، خطوات تنفيذ، معدلات استهلاك)',
         reference_found: Boolean(matchedSection),
         engineering_guidance: matchedSection || 'راجع الدليل الهندسي لبنود المقاولات المعتمد في فاي تك.',
+      };
+    },
+
+    async get_accounting_context() {
+      if (!hasDataScope()) {
+        return { success: false, accounts: [], historicalExpenses: [], materialItems: [], summary: '' };
+      }
+      const [accRes, expRes, matRes] = await Promise.all([
+        fetchScopedRows('accounts', { select: 'id,code,name', limit: '200' }),
+        fetchScopedRows('expenses', {
+          select: 'description,main_category,creditor_account,payment_account,payment_method,payee_name',
+          is_deleted: 'eq.false',
+          order: 'created_at.desc',
+          limit: '200',
+        }),
+        fetchScopedRows('material_items', { select: 'item_code,item_name,main_category,default_unit', limit: '150' }),
+      ]);
+      const accounts = accRes.ok && Array.isArray(accRes.data) ? accRes.data : [];
+      const historicalExpenses = expRes.ok && Array.isArray(expRes.data) ? expRes.data : [];
+      const materialItems = matRes.ok && Array.isArray(matRes.data) ? matRes.data : [];
+      return {
+        success: true,
+        accounts,
+        historicalExpenses,
+        materialItems,
+        summary: buildAccountingContextSummary(accounts, historicalExpenses, materialItems),
+      };
+    },
+
+    async get_write_preflight_catalog() {
+      if (!hasDataScope()) {
+        return { success: false, error: MISSING_DATA_SCOPE };
+      }
+      const [projRes, partRes, boqRes, joRes, accRes, expRes, matRes, logRes] = await Promise.all([
+        fetchScopedRows('projects', { select: 'id,Property,project_name,project_code,status', limit: '200' }),
+        fetchScopedRows('partners', { select: 'id,name,partner_type,code,job_role,phone,is_active', limit: '500' }),
+        fetchScopedRows('boq_budget', { select: 'id,work_item,unit,project_id,boq_item_id,budget_code', limit: '500' }),
+        fetchScopedRows('job_orders', { select: 'id,order_number,project_id,boq_budget_id,status,contractor_id,executor_type,notes', limit: '300' }),
+        fetchScopedRows('accounts', { select: 'id,code,name,account_type', limit: '250' }),
+        fetchScopedRows('expenses', {
+          select: 'description,main_category,creditor_account,payment_account,payment_method,payee_name',
+          is_deleted: 'eq.false',
+          order: 'created_at.desc',
+          limit: '200',
+        }),
+        fetchScopedRows('material_items', { select: 'item_code,item_name,main_category,default_unit', limit: '150' }),
+        fetchScopedRows('labor_daily_logs', { select: 'worker_partner_id,daily_wage,work_date', order: 'work_date.desc', limit: '200' }),
+      ]);
+      if (!projRes.ok || !partRes.ok || !boqRes.ok || !joRes.ok || !accRes.ok) {
+        return { success: false, error: SOURCE_UNAVAILABLE };
+      }
+      const latestLaborWagesByPartner = {};
+      if (logRes.ok && Array.isArray(logRes.data)) {
+        for (const row of logRes.data) {
+          const pid = row?.worker_partner_id;
+          const wage = Number(row?.daily_wage);
+          if (pid && !(pid in latestLaborWagesByPartner) && Number.isFinite(wage) && wage > 0) {
+            latestLaborWagesByPartner[pid] = wage;
+          }
+        }
+      }
+      return {
+        success: true,
+        projects: Array.isArray(projRes.data) ? projRes.data : [],
+        partners: Array.isArray(partRes.data) ? partRes.data : [],
+        boqBudget: Array.isArray(boqRes.data) ? boqRes.data : [],
+        jobOrders: Array.isArray(joRes.data) ? joRes.data : [],
+        accounts: Array.isArray(accRes.data) ? accRes.data : [],
+        historicalExpenses: expRes.ok && Array.isArray(expRes.data) ? expRes.data : [],
+        materialItems: matRes.ok && Array.isArray(matRes.data) ? matRes.data : [],
+        latestLaborWagesByPartner,
       };
     },
 

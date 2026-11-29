@@ -88,6 +88,7 @@ export const menuGroups = [
             { id: 'companies', title: 'المنشآت والشركات', icon: '🏢', path: '/settings/companies' },
             { id: 'settings', title: 'إعدادات النظام', icon: '⚙️', path: '/settings' }, 
             { id: 'website-admin', title: 'إدارة الموقع والمتجر والعقارات', icon: '🌐', path: '/website-admin' },
+            { id: 'departments', title: 'إدارة الإدارات والربط', icon: '🏛️', path: '/departments' },
             { id: 'bot-users', title: 'مستخدمي البوت', icon: '🤖', path: '/bot-users' },
             { id: 'profile', title: 'الملف الشخصي', icon: '👤', path: '/profile' }
         ] 

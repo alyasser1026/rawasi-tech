@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendWhatsAppTextMessage } from '@/lib/whatsapp';
+import { signaturePolicy, verifyWhatsAppSignature } from '@/lib/whatsapp-signature';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +14,12 @@ export async function GET(req: NextRequest) {
   const token = searchParams.get('hub.verify_token');
   const challenge = searchParams.get('hub.challenge');
 
-  const myVerifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim() || 'phi_tech_whatsapp_verify_secret_2026';
+  // فشل مغلق: مفيش قيمة افتراضية. لو المتغير مش مضبوط التحقق بيتعطّل بدل ما يقبل رمزًا معروفًا.
+  const myVerifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim();
+  if (!myVerifyToken) {
+    console.error('WHATSAPP_WEBHOOK_VERIFY_TOKEN is not configured; webhook verification is disabled.');
+    return new Response('Webhook verification is not configured', { status: 503 });
+  }
 
   if (mode === 'subscribe' && token === myVerifyToken) {
     console.log('✅ WhatsApp Webhook verified successfully by Meta!');
@@ -28,7 +34,26 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    // الجسم الخام لازم يتقرأ كنص عشان توقيع Meta بيتحسب عليه بالظبط
+    const rawBody = await req.text();
+    if (rawBody.length > 262_144) {
+      return NextResponse.json({ error: 'payload too large' }, { status: 413 });
+    }
+
+    const policy = signaturePolicy(process.env);
+    if (policy.enforce) {
+      const ok = verifyWhatsAppSignature(rawBody, req.headers.get('x-hub-signature-256'), policy.secret);
+      if (!ok) return NextResponse.json({ error: 'invalid signature' }, { status: 401 });
+    } else {
+      console.warn('WHATSAPP_APP_SECRET is not set; incoming webhook signature is NOT verified.');
+    }
+
+    let body: any;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: 'invalid json' }, { status: 400 });
+    }
 
     // Verify it's a WhatsApp webhook event
     if (body.object !== 'whatsapp_business_account') {
@@ -68,6 +93,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ status: 'success' }, { status: 200 });
   } catch (err: any) {
     console.error('Error handling WhatsApp webhook:', err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: 'internal error' }, { status: 500 });
   }
 }
