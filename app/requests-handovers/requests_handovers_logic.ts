@@ -5,6 +5,16 @@ import { getActiveCompanyId, supabase } from '@/lib/supabase';
 import { useCompany } from '@/lib/CompanyContext';
 import { useToast } from '@/lib/toast-context';
 import { fetchAllSupabaseData } from '@/lib/helpers';
+import {
+  type RecordItem,
+  normalizeItems,
+  itemFromLegacy,
+  summarizeItems,
+  approveAllItems,
+  clampPct,
+} from './record_items';
+
+export type { RecordItem };
 
 export type RecordKind = 'request' | 'handover';
 
@@ -45,6 +55,8 @@ export interface RequestHandoverMeta {
   docUrl?: string | null;
   customDrawingUrl?: string | null;
   photoPins?: any[];
+  /** بنود المستند (أكثر من بند في تسليمة واحدة). الحقول الأعلى بتفضل كملخص للتوافق مع القديم */
+  items?: RecordItem[];
 }
 
 export interface EnrichedRequestHandover {
@@ -86,6 +98,8 @@ export interface EnrichedRequestHandover {
   locationZone: string;
   attachmentUrl: string | null;
   checklist: ChecklistItem[];
+  /** كل بنود المستند. فاضية لو المستند عام للمشروع */
+  items: RecordItem[];
 }
 
 const VISIT_META_MARKER = '\n<!--VISIT_META_JSON:';
@@ -287,6 +301,27 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
             : approvalCode === 'معتمد (Code A)'
               ? defaultReqQty
               : 0;
+        const defaultCompletion =
+          meta.completionPct !== undefined
+            ? Number(meta.completionPct)
+            : approvalCode === 'معتمد (Code A)'
+              ? 100
+              : Number(boq?.completed_percentage || 0);
+
+        // بنود المستند: من meta.items لو موجودة، وإلا بند واحد من السجل القديم (boq_id)، وإلا عام للمشروع
+        const metaItems = normalizeItems(meta.items);
+        const recItems: RecordItem[] =
+          metaItems.length > 0
+            ? metaItems
+            : itemFromLegacy({
+                boqId: v.boq_id ? String(v.boq_id) : null,
+                name: v.boq_item_name || boq?.work_item || null,
+                unit: defaultUnit,
+                requestedQty: defaultReqQty,
+                approvedQty: defaultAppQty,
+                completionPct: defaultCompletion,
+              });
+        const itemsSummary = metaItems.length > 0 ? summarizeItems(recItems) : null;
 
         return {
           id: String(v.id),
@@ -299,7 +334,7 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
           drawing_id: v.drawing_id ? String(v.drawing_id) : null,
           drawing_title: drw ? `${drw.title} (${drw.version || 'Rev-01'})` : '---',
           boq_id: v.boq_id ? String(v.boq_id) : null,
-          boq_item_name: v.boq_item_name || boq?.work_item || 'عام للمشروع',
+          boq_item_name: itemsSummary?.boqItemName || v.boq_item_name || boq?.work_item || 'عام للمشروع',
           title: v.title || 'ركوست استلام أعمال',
           stage: v.stage || proj.current_stage || 'تنفيذ الأعمال',
           visit_date: v.visit_date || new Date().toISOString().split('T')[0],
@@ -319,15 +354,11 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
           jobOrderNumber: meta.jobOrderNumber || jo?.order_number || '---',
           consultantName: meta.consultantName || 'الاستشاري الهندسي المشرف',
           clientRepName: meta.clientRepName || clientObj?.name || 'ممثل المالك',
-          requestedQty: defaultReqQty,
-          approvedQty: defaultAppQty,
-          unit: defaultUnit,
-          completionPct:
-            meta.completionPct !== undefined
-              ? Number(meta.completionPct)
-              : approvalCode === 'معتمد (Code A)'
-                ? 100
-                : Number(boq?.completed_percentage || 0),
+          requestedQty: itemsSummary ? itemsSummary.requestedQty : defaultReqQty,
+          approvedQty: itemsSummary ? itemsSummary.approvedQty : defaultAppQty,
+          unit: itemsSummary ? itemsSummary.unit : defaultUnit,
+          completionPct: itemsSummary ? itemsSummary.completionPct : defaultCompletion,
+          items: recItems,
           handoverDate: meta.handoverDate || v.visit_date || new Date().toISOString().split('T')[0],
           locationZone: meta.locationZone || proj.location_address || 'الموقع العام',
           attachmentUrl: meta.attachmentUrl || meta.docUrl || null,
@@ -359,6 +390,7 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
           rec.title,
           rec.project_name,
           rec.boq_item_name,
+          ...rec.items.map((i) => i.name),
           rec.contractorName,
           rec.inspector_name,
           rec.consultantName,
@@ -451,7 +483,10 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
     payload: {
       id?: string;
       project_id: string;
+      /** قديم: بند واحد. الأفضل تمرير items */
       boq_id?: string | null;
+      /** بنود المستند (أكثر من بند). لو اتمررت بتتجاهل boq_id والكميات المنفردة */
+      items?: RecordItem[];
       drawing_id?: string | null;
       jobOrderId?: string | null;
       recordKind: RecordKind;
@@ -466,10 +501,10 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
       clientRepName: string;
       contractorId?: string | null;
       contractorName?: string;
-      requestedQty: number;
-      approvedQty: number;
-      unit: string;
-      completionPct: number;
+      requestedQty?: number;
+      approvedQty?: number;
+      unit?: string;
+      completionPct?: number;
       locationZone?: string;
       approvalCode: ApprovalDecisionCode;
       cleanNotes: string;
@@ -492,6 +527,31 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
     setIsSaving(true);
     try {
       const boqItem = (rawData?.boq_budget || []).find((b: any) => String(b.id) === String(payload.boq_id));
+
+      // بنود المستند: من payload.items (الجديد)، أو بند واحد من الحقول القديمة
+      const recItems: RecordItem[] =
+        payload.items !== undefined
+          ? normalizeItems(payload.items)
+          : itemFromLegacy({
+              boqId: payload.boq_id || null,
+              name: boqItem?.work_item || null,
+              unit: payload.unit || boqItem?.unit || null,
+              requestedQty: Number(payload.requestedQty) || 0,
+              approvedQty: Number(payload.approvedQty) || 0,
+              completionPct: Number(payload.completionPct) || 0,
+            });
+      const itemsSummary = summarizeItems(recItems);
+      const isApprovedA = payload.approvalCode === 'معتمد (Code A)';
+      const sumRequestedQty = itemsSummary ? itemsSummary.requestedQty : Number(payload.requestedQty ?? 1) || 0;
+      const sumApprovedQty = itemsSummary
+        ? itemsSummary.approvedQty
+        : Number(payload.approvedQty ?? (isApprovedA ? sumRequestedQty : 0)) || 0;
+      const sumUnit = itemsSummary ? itemsSummary.unit : payload.unit || boqItem?.unit || 'مقطوعية';
+      const sumCompletion = itemsSummary
+        ? itemsSummary.completionPct
+        : clampPct(payload.completionPct ?? (isApprovedA ? 100 : 0));
+      const firstBoqId = recItems.find((i) => i.boqId)?.boqId || null;
+
       const joItem = (rawData?.job_orders || []).find((j: any) => String(j.id) === String(payload.jobOrderId));
       const contractorObj = (rawData?.partners || []).find(
         (p: any) => String(p.id) === String(payload.contractorId)
@@ -512,15 +572,16 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
         jobOrderNumber: joItem?.order_number || null,
         consultantName: payload.consultantName || 'الاستشاري الهندسي المشرف',
         clientRepName: payload.clientRepName || 'ممثل المالك',
-        requestedQty: Number(payload.requestedQty) || 0,
-        approvedQty: Number(payload.approvedQty) || 0,
-        unit: payload.unit || boqItem?.unit || 'مقطوعية',
-        completionPct: Math.min(100, Math.max(0, Number(payload.completionPct) || 0)),
+        requestedQty: sumRequestedQty,
+        approvedQty: sumApprovedQty,
+        unit: sumUnit,
+        completionPct: sumCompletion,
         handoverDate: payload.handoverDate || payload.visit_date,
         locationZone: payload.locationZone || '',
         attachmentUrl: payload.attachmentUrl || null,
         docUrl: payload.attachmentUrl || null,
         checklist: payload.checklist || [],
+        items: recItems,
       };
 
       const dbStatus = approvalCodeToDbStatus(payload.approvalCode);
@@ -528,8 +589,8 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
 
       const dbRow: any = {
         project_id: payload.project_id,
-        boq_id: payload.boq_id || null,
-        boq_item_name: boqItem?.work_item || null,
+        boq_id: firstBoqId,
+        boq_item_name: recItems.length ? recItems.map((i) => i.name).join(' | ').slice(0, 480) : null,
         drawing_id: payload.drawing_id || null,
         title: payload.title.trim(),
         stage: payload.stage.trim() || 'تنفيذ الأعمال',
@@ -567,15 +628,22 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
         payload.syncProjectAndBoqProgress &&
         (payload.approvalCode === 'معتمد (Code A)' || payload.approvalCode === 'معتمد بملاحظات (Code B)')
       ) {
-        if (payload.boq_id) {
-          await supabase
+        // تحديث نسبة إنجاز كل بند مقايسة مربوط بالمستند (كل بند بنسبته)
+        const boqUpdates = recItems.filter((i) => i.boqId);
+        const failedBoq: string[] = [];
+        for (const it of boqUpdates) {
+          const pct = clampPct(it.completionPct);
+          const { error: boqErr } = await supabase
             .from('boq_budget')
             .update({
-              completed_percentage: Math.min(100, Math.max(0, Number(payload.completionPct) || 100)),
-              execution_status:
-                Number(payload.completionPct) >= 100 ? 'مكتمل' : 'قيد التنفيذ',
+              completed_percentage: pct,
+              execution_status: pct >= 100 ? 'مكتمل' : 'قيد التنفيذ',
             })
-            .eq('id', payload.boq_id);
+            .eq('id', it.boqId as string);
+          if (boqErr) failedBoq.push(it.name);
+        }
+        if (failedBoq.length > 0) {
+          showToast(`تم حفظ المستند، لكن تعذر تحديث نسبة إنجاز: ${failedBoq.join('، ')}`, 'error');
         }
         if (payload.recordKind === 'handover') {
           const projectUpdate: any = {
@@ -614,6 +682,10 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
       const { cleanNotes, meta } = parseVisitNotesAndMeta(
         (rawData?.project_site_visits || []).find((v: any) => String(v.id) === rec.id)?.notes
       );
+      // الاعتماد السريع (Code A) بيعتمد كل البنود بكمياتها المطلوبة
+      const nextItems =
+        newDecision === 'معتمد (Code A)' ? approveAllItems(rec.items) : rec.items;
+      const nextSummary = summarizeItems(nextItems);
       const updatedMeta: RequestHandoverMeta = {
         ...meta,
         isRequestHandover: true,
@@ -621,10 +693,17 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
         requestCode: rec.requestCode,
         requestCategory: rec.requestCategory,
         approvalCode: newDecision,
-        approvedQty:
-          newDecision === 'معتمد (Code A)' ? rec.requestedQty : rec.approvedQty,
-        completionPct:
-          newDecision === 'معتمد (Code A)' ? 100 : rec.completionPct,
+        approvedQty: nextSummary
+          ? nextSummary.approvedQty
+          : newDecision === 'معتمد (Code A)'
+            ? rec.requestedQty
+            : rec.approvedQty,
+        completionPct: nextSummary
+          ? nextSummary.completionPct
+          : newDecision === 'معتمد (Code A)'
+            ? 100
+            : rec.completionPct,
+        ...(nextItems.length > 0 ? { items: nextItems } : {}),
       };
       const dbStatus = approvalCodeToDbStatus(newDecision);
       const { error } = await supabase

@@ -12,6 +12,14 @@ import {
   type ChecklistItem,
   type EnrichedRequestHandover,
 } from './requests_handovers_logic';
+import {
+  type RecordItem,
+  makeItemKey,
+  suggestTitle,
+  summarizeItems,
+  describeItems,
+  approveAllItems,
+} from './record_items';
 import LoadingScreen from '@/components/LoadingScreen';
 import ReportOfficialHeader from '@/components/ReportOfficialHeader';
 import ReportContactFooter from '@/components/ReportContactFooter';
@@ -21,12 +29,14 @@ import { buildDocumentFileName } from '@/lib/documentFileName';
 import { printWithDocumentTitle } from '@/lib/printWithTitle';
 import {
   Building2,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   ClipboardList,
   Clock,
   FileCheck2,
   FileSpreadsheet,
+  Layers,
   Pencil,
   Plus,
   Printer,
@@ -93,12 +103,15 @@ export default function RequestsHandoversView({
   const [singlePrintRec, setSinglePrintRec] = useState<EnrichedRequestHandover | null>(null);
   const [isRegisterPrintOpen, setIsRegisterPrintOpen] = useState(false);
   const [newCheckLabel, setNewCheckLabel] = useState('');
+  const [boqSearch, setBoqSearch] = useState('');
+  const [titleManual, setTitleManual] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const todayStr = new Date().toISOString().split('T')[0];
 
   const [form, setForm] = useState<{
     project_id: string;
-    boq_id: string;
+    items: RecordItem[];
     drawing_id: string;
     jobOrderId: string;
     recordKind: RecordKind;
@@ -113,10 +126,6 @@ export default function RequestsHandoversView({
     clientRepName: string;
     contractorId: string;
     contractorName: string;
-    requestedQty: number;
-    approvedQty: number;
-    unit: string;
-    completionPct: number;
     locationZone: string;
     approvalCode: ApprovalDecisionCode;
     cleanNotes: string;
@@ -127,7 +136,7 @@ export default function RequestsHandoversView({
     syncProjectAndBoqProgress: boolean;
   }>({
     project_id: lockedProjectId || '',
-    boq_id: '',
+    items: [],
     drawing_id: '',
     jobOrderId: '',
     recordKind: 'request',
@@ -142,10 +151,6 @@ export default function RequestsHandoversView({
     clientRepName: 'ممثل المالك',
     contractorId: '',
     contractorName: '',
-    requestedQty: 1,
-    approvedQty: 1,
-    unit: 'م2',
-    completionPct: 100,
     locationZone: '',
     approvalCode: 'تحت الفحص',
     cleanNotes: '',
@@ -171,9 +176,12 @@ export default function RequestsHandoversView({
       kind === 'handover' ? 'تسليم ابتدائي / نهائي للعميل' : 'مباني وتشطيبات معمارية';
 
     setEditingId(undefined);
+    setBoqSearch('');
+    setTitleManual(false);
+    setFormError('');
     setForm({
       project_id: String(defaultProjId || ''),
-      boq_id: '',
+      items: [],
       drawing_id: '',
       jobOrderId: '',
       recordKind: kind,
@@ -188,10 +196,6 @@ export default function RequestsHandoversView({
       clientRepName: projObj?.client_name || 'ممثل المالك',
       contractorId: '',
       contractorName: '',
-      requestedQty: 1,
-      approvedQty: 1,
-      unit: 'مقطوعية',
-      completionPct: 100,
       locationZone: projObj?.location_address || projObj?.Property || '',
       approvalCode: kind === 'handover' ? 'معتمد (Code A)' : 'تحت الفحص',
       cleanNotes: '',
@@ -210,9 +214,12 @@ export default function RequestsHandoversView({
 
   const openEditModal = (rec: EnrichedRequestHandover) => {
     setEditingId(rec.id);
+    setBoqSearch('');
+    setTitleManual(true);
+    setFormError('');
     setForm({
       project_id: rec.project_id,
-      boq_id: rec.boq_id || '',
+      items: rec.items.map((i) => ({ ...i })),
       drawing_id: rec.drawing_id || '',
       jobOrderId: rec.jobOrderId || '',
       recordKind: rec.recordKind,
@@ -227,10 +234,6 @@ export default function RequestsHandoversView({
       clientRepName: rec.clientRepName,
       contractorId: rec.contractorId || '',
       contractorName: rec.contractorName,
-      requestedQty: rec.requestedQty,
-      approvedQty: rec.approvedQty,
-      unit: rec.unit,
-      completionPct: rec.completionPct,
       locationZone: rec.locationZone,
       approvalCode: rec.approvalCode,
       cleanNotes: rec.cleanNotes,
@@ -252,10 +255,11 @@ export default function RequestsHandoversView({
 
   const handleProjectChangeInForm = (newProjId: string) => {
     const projObj = (d?.projects || []).find((p: any) => String(p.id) === String(newProjId));
+    setBoqSearch('');
     setForm((prev) => ({
       ...prev,
       project_id: newProjId,
-      boq_id: '',
+      items: [],
       jobOrderId: '',
       drawing_id: '',
       stage: projObj?.current_stage || prev.stage,
@@ -264,28 +268,94 @@ export default function RequestsHandoversView({
     }));
   };
 
-  const handleBoqChangeInForm = (newBoqId: string) => {
-    const boqObj = (d?.boqItems || []).find((b: any) => String(b.id) === String(newBoqId));
-    const linkedJo = (d?.jobOrders || []).find(
-      (j: any) =>
-        String(j.project_id) === String(form.project_id) &&
-        String(j.boq_budget_id) === String(newBoqId)
-    );
-    const contractorObj = linkedJo?.contractor_id
-      ? (d?.partners || []).find((p: any) => String(p.id) === String(linkedJo.contractor_id))
-      : null;
+  // بند مقايسة -> صف بنود (الكميات الافتراضية من المقايسة أو أمر الشغل)
+  const buildItemFromBoq = (b: any, linkedJo?: any): RecordItem => {
+    const qty = Number(b?.contract_quantity || linkedJo?.assigned_qty || 1);
+    return {
+      key: makeItemKey(),
+      boqId: String(b.id),
+      name: String(b.work_item || 'بند مقايسة'),
+      unit: String(b.unit || 'مقطوعية'),
+      requestedQty: qty,
+      approvedQty: qty,
+      completionPct: 100,
+    };
+  };
 
+  const findLinkedJobOrder = (projectId: string, boqId: string) =>
+    (d?.jobOrders || []).find(
+      (j: any) => String(j.project_id) === String(projectId) && String(j.boq_budget_id) === String(boqId)
+    );
+
+  // مع كل تغيير في البنود: العنوان التلقائي يتحدث طالما المستخدم ما كتبش عنوان بإيده
+  const applyItems = (prev: typeof form, nextItems: RecordItem[], extra: Partial<typeof form> = {}) => ({
+    ...prev,
+    ...extra,
+    items: nextItems,
+    title: titleManual ? prev.title : suggestTitle(prev.recordKind, nextItems),
+  });
+
+  const toggleBoqItem = (b: any) => {
+    setFormError('');
+    setForm((prev) => {
+      const id = String(b.id);
+      if (prev.items.some((i) => i.boqId === id)) {
+        return applyItems(prev, prev.items.filter((i) => i.boqId !== id));
+      }
+      const linkedJo = findLinkedJobOrder(prev.project_id, id);
+      const contractorObj = linkedJo?.contractor_id
+        ? (d?.partners || []).find((p: any) => String(p.id) === String(linkedJo.contractor_id))
+        : null;
+      const extra: Partial<typeof prev> = {};
+      // أول بند بيربط أمر الشغل والمقاول تلقائياً (لو لسه ما اتحددوش)
+      if (prev.items.length === 0 || !prev.jobOrderId) {
+        if (linkedJo && !prev.jobOrderId) extra.jobOrderId = String(linkedJo.id);
+        if (contractorObj && !prev.contractorId) {
+          extra.contractorId = String(contractorObj.id);
+          extra.contractorName = contractorObj.name;
+        }
+      }
+      return applyItems(prev, [...prev.items, buildItemFromBoq(b, linkedJo)], extra);
+    });
+  };
+
+  const addBoqItems = (list: any[]) => {
+    setFormError('');
+    setForm((prev) => {
+      const have = new Set(prev.items.map((i) => i.boqId).filter(Boolean) as string[]);
+      const add = list
+        .filter((b) => !have.has(String(b.id)))
+        .map((b) => buildItemFromBoq(b, findLinkedJobOrder(prev.project_id, String(b.id))));
+      return add.length ? applyItems(prev, [...prev.items, ...add]) : prev;
+    });
+  };
+
+  const addManualItem = () => {
+    setFormError('');
+    setForm((prev) =>
+      applyItems(prev, [
+        ...prev.items,
+        { key: makeItemKey(), boqId: null, name: '', unit: 'مقطوعية', requestedQty: 1, approvedQty: 1, completionPct: 100 },
+      ])
+    );
+  };
+
+  const updateItem = (key: string, patch: Partial<RecordItem>) => {
     setForm((prev) => ({
       ...prev,
-      boq_id: newBoqId,
-      title: prev.title || (boqObj ? `${prev.recordKind === 'handover' ? 'تسليم بند' : 'فحص واستلام بند'}: ${boqObj.work_item}` : ''),
-      requestedQty: Number(boqObj?.contract_quantity || linkedJo?.assigned_qty || prev.requestedQty || 1),
-      approvedQty: Number(boqObj?.contract_quantity || linkedJo?.assigned_qty || prev.approvedQty || 1),
-      unit: boqObj?.unit || prev.unit,
-      jobOrderId: linkedJo ? String(linkedJo.id) : prev.jobOrderId,
-      contractorId: contractorObj ? String(contractorObj.id) : prev.contractorId,
-      contractorName: contractorObj?.name || prev.contractorName,
+      items: prev.items.map((i) => (i.key === key ? { ...i, ...patch } : i)),
+      title:
+        titleManual || !('name' in patch)
+          ? prev.title
+          : suggestTitle(
+              prev.recordKind,
+              prev.items.map((i) => (i.key === key ? { ...i, ...patch } : i)).filter((i) => i.name.trim())
+            ),
     }));
+  };
+
+  const removeItem = (key: string) => {
+    setForm((prev) => applyItems(prev, prev.items.filter((i) => i.key !== key)));
   };
 
   const handleJobOrderChangeInForm = (newJoId: string) => {
@@ -293,19 +363,31 @@ export default function RequestsHandoversView({
     const contractorObj = joObj?.contractor_id
       ? (d?.partners || []).find((p: any) => String(p.id) === String(joObj.contractor_id))
       : null;
-    setForm((prev) => ({
-      ...prev,
-      jobOrderId: newJoId,
-      boq_id: joObj?.boq_budget_id ? String(joObj.boq_budget_id) : prev.boq_id,
-      contractorId: contractorObj ? String(contractorObj.id) : prev.contractorId,
-      contractorName: contractorObj?.name || prev.contractorName,
-      requestedQty: Number(joObj?.assigned_qty || prev.requestedQty || 1),
-      approvedQty: Number(joObj?.assigned_qty || prev.approvedQty || 1),
-    }));
+    setForm((prev) => {
+      const next = {
+        ...prev,
+        jobOrderId: newJoId,
+        contractorId: contractorObj ? String(contractorObj.id) : prev.contractorId,
+        contractorName: contractorObj?.name || prev.contractorName,
+      };
+      // أمر الشغل المربوط ببند مقايسة -> يضيف البند لو مش موجود
+      const boqId = joObj?.boq_budget_id ? String(joObj.boq_budget_id) : '';
+      const boqObj = boqId ? (d?.boqItems || []).find((b: any) => String(b.id) === boqId) : null;
+      if (boqObj && !prev.items.some((i) => i.boqId === boqId)) {
+        return applyItems(next, [...prev.items, buildItemFromBoq(boqObj, joObj)]);
+      }
+      return next;
+    });
   };
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    const blank = form.items.findIndex((i) => !i.name.trim());
+    if (blank !== -1) {
+      setFormError(`اكتب اسم البند رقم ${blank + 1} أو احذفه قبل الحفظ`);
+      return;
+    }
+    setFormError('');
     const ok = await logic.saveRecord({
       id: editingId,
       ...form,
@@ -324,6 +406,8 @@ export default function RequestsHandoversView({
       'المشروع / الفيلا': r.project_name,
       'النموذج': r.unit_type,
       'بند المقايسة (BOQ)': r.boq_item_name,
+      'عدد البنود': r.items.length || 1,
+      'تفصيل البنود': r.items.length ? describeItems(r.items) : '---',
       'أمر الشغل': r.jobOrderNumber,
       'الموضوع / البيان': r.title,
       'المرحلة الهندسية': r.stage,
@@ -362,6 +446,12 @@ export default function RequestsHandoversView({
   const projectBoqs = (d.boqItems || []).filter(
     (b: any) => String(b.project_id) === String(form.project_id)
   );
+  const selectedBoqIds = new Set(form.items.map((i) => i.boqId).filter(Boolean) as string[]);
+  const boqQ = boqSearch.trim().toLowerCase();
+  const filteredBoqs = boqQ
+    ? projectBoqs.filter((b: any) => String(b.work_item || '').toLowerCase().includes(boqQ))
+    : projectBoqs;
+  const itemsTotals = summarizeItems(form.items);
   const projectJobOrders = (d.jobOrders || []).filter(
     (j: any) => String(j.project_id) === String(form.project_id)
   );
@@ -471,6 +561,311 @@ export default function RequestsHandoversView({
           cursor: pointer;
           transition: 0.18s;
           white-space: nowrap;
+        }
+        .rh-modal-body {
+          flex: 1;
+          min-height: 0;
+          overflow-y: auto;
+          padding: 1rem 1.5rem;
+          display: flex;
+          flex-direction: column;
+          gap: 0.9rem;
+        }
+        .rh-modal-foot {
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          gap: 0.6rem;
+          padding: 0.8rem 1.5rem;
+          border-top: 1px solid var(--table-zebra-bg);
+          background: var(--surface-card);
+        }
+        .rh-foot-info {
+          flex: 1;
+          font-size: var(--fs-xs);
+          font-weight: 700;
+          color: var(--text-muted);
+        }
+        .rh-sec {
+          background: var(--surface-sunken);
+          border-radius: 16px;
+          padding: 0.95rem 1.05rem;
+          display: flex;
+          flex-direction: column;
+          gap: 0.75rem;
+        }
+        .rh-sec-head {
+          display: flex;
+          align-items: center;
+          gap: 0.55rem;
+        }
+        .rh-sec-head strong {
+          font-size: var(--fs-sm);
+          font-weight: 900;
+          color: var(--text-primary);
+        }
+        .rh-num {
+          width: 1.45rem;
+          height: 1.45rem;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: #ea580c;
+          color: #fff;
+          font-size: 0.72rem;
+          font-weight: 900;
+          flex-shrink: 0;
+        }
+        .rh-count {
+          margin-inline-start: auto;
+          display: inline-flex;
+          align-items: center;
+          gap: 0.3rem;
+          padding: 2px 9px;
+          border-radius: 999px;
+          background: var(--accent-soft-bg);
+          color: var(--accent-ink);
+          font-size: 0.7rem;
+          font-weight: 900;
+        }
+        .rh-empty {
+          padding: 0.9rem;
+          text-align: center;
+          font-size: var(--fs-xs);
+          font-weight: 700;
+          color: var(--text-muted);
+          border: 1px dashed var(--control-edge, rgba(148, 163, 184, 0.3));
+          border-radius: 12px;
+          line-height: 1.8;
+        }
+        .rh-items-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.5fr);
+          gap: 0.8rem;
+          align-items: start;
+        }
+        @media (max-width: 52rem) {
+          .rh-items-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+          .rh-modal-body {
+            padding: 0.85rem 0.9rem;
+          }
+        }
+        .rh-picker {
+          display: flex;
+          flex-direction: column;
+          gap: 0.5rem;
+          min-width: 0;
+        }
+        .rh-picker-bar {
+          display: flex;
+          gap: 0.4rem;
+          align-items: center;
+          flex-wrap: wrap;
+        }
+        .rh-search {
+          flex: 1;
+          min-width: 9rem;
+          display: flex;
+          align-items: center;
+          gap: 0.4rem;
+          background: var(--surface-card);
+          border: 1px solid var(--control-edge, rgba(148, 163, 184, 0.18));
+          border-radius: 11px;
+          padding: 0 0.6rem;
+          color: var(--text-muted);
+        }
+        .rh-search input {
+          flex: 1;
+          min-width: 0;
+          border: none;
+          background: transparent;
+          outline: none;
+          color: var(--text-primary);
+          font-weight: 700;
+          font-size: var(--fs-xs);
+          padding: 0.5rem 0;
+        }
+        .rh-picker-list {
+          max-height: 19rem;
+          overflow-y: auto;
+          display: flex;
+          flex-direction: column;
+          gap: 0.3rem;
+        }
+        .rh-pick {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          padding: 0.45rem 0.6rem;
+          background: var(--surface-card);
+          border: 1px solid transparent;
+          border-radius: 10px;
+          cursor: pointer;
+          font-size: var(--fs-xs);
+          font-weight: 700;
+        }
+        .rh-pick:hover {
+          border-color: var(--control-edge, rgba(148, 163, 184, 0.3));
+        }
+        .rh-pick.is-on {
+          border-color: #ea580c;
+          background: var(--accent-soft-bg);
+        }
+        .rh-pick-name {
+          flex: 1;
+          min-width: 0;
+          line-height: 1.5;
+        }
+        .rh-pick-meta {
+          color: var(--text-muted);
+          font-size: 0.68rem;
+          white-space: nowrap;
+          font-variant-numeric: tabular-nums;
+        }
+        .rh-selected {
+          display: flex;
+          flex-direction: column;
+          gap: 0.5rem;
+          min-width: 0;
+        }
+        .rh-sel-wrap {
+          overflow-x: auto;
+          border-radius: 12px;
+          background: var(--surface-card);
+        }
+        .rh-sel-table {
+          width: 100%;
+          min-width: 34rem;
+          border-collapse: collapse;
+          text-align: center;
+        }
+        .rh-sel-table th {
+          background: var(--table-head-bg);
+          color: var(--text-secondary);
+          font-size: 0.7rem;
+          font-weight: 900;
+          padding: 0.5rem 0.35rem;
+          white-space: nowrap;
+        }
+        .rh-sel-table td {
+          padding: 0.3rem;
+          border-top: 1px solid var(--table-zebra-bg);
+          font-size: var(--fs-xs);
+          font-weight: 700;
+          vertical-align: middle;
+        }
+        .rh-sel-table tfoot td {
+          background: var(--table-head-bg);
+          font-weight: 900;
+          padding: 0.5rem 0.35rem;
+          font-variant-numeric: tabular-nums;
+        }
+        .rh-item-name {
+          display: block;
+          max-width: 16rem;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          padding: 0 0.3rem;
+        }
+        .rh-cell {
+          width: 100%;
+          padding: 0.35rem 0.4rem;
+          border-radius: 8px;
+          background: var(--surface-sunken);
+          border: 1px solid transparent;
+          color: var(--text-primary);
+          font-weight: 700;
+          font-size: var(--fs-xs);
+          text-align: center;
+          outline: none;
+          font-variant-numeric: tabular-nums;
+        }
+        .rh-cell:focus {
+          border-color: #ea580c;
+        }
+        .rh-cell.is-warn {
+          border-color: #f59e0b;
+          background: rgba(245, 158, 11, 0.12);
+        }
+        .rh-sel-actions {
+          display: flex;
+          gap: 0.4rem;
+          flex-wrap: wrap;
+        }
+        .rh-btn-soft {
+          background: var(--surface-card);
+          color: var(--text-secondary);
+          padding: 0.42rem 0.75rem;
+        }
+        .rh-btn-soft:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+        .rh-btn-danger {
+          color: #f43f5e;
+        }
+        .rh-icon-btn {
+          background: transparent;
+          border: none;
+          color: #f43f5e;
+          cursor: pointer;
+          padding: 4px;
+          border-radius: 8px;
+          display: inline-flex;
+        }
+        .rh-icon-btn:hover {
+          background: rgba(244, 63, 94, 0.12);
+        }
+        .rh-chip {
+          display: inline-block;
+          max-width: 9rem;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          padding: 1px 7px;
+          border-radius: 999px;
+          background: var(--accent-soft-bg);
+          color: var(--accent-ink);
+          font-size: 0.64rem;
+          font-weight: 800;
+        }
+        .rh-chip-count {
+          background: #ea580c;
+          color: #fff;
+        }
+        @media (max-width: 40rem) {
+          .rh-sel-table { min-width: 0; }
+          .rh-sel-table,
+          .rh-sel-table tbody,
+          .rh-sel-table tfoot { display: block; width: 100%; }
+          .rh-sel-table thead { display: none; }
+          .rh-sel-table tbody tr,
+          .rh-sel-table tfoot tr {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 0.3rem 0.4rem;
+            position: relative;
+            padding: 0.55rem 0.5rem;
+            border-top: 1px solid var(--table-zebra-bg);
+          }
+          .rh-sel-table td { display: block; border: none; padding: 0; }
+          .rh-sel-table td[data-label]::before {
+            content: attr(data-label);
+            display: block;
+            font-size: 0.6rem;
+            font-weight: 800;
+            color: var(--text-muted);
+            margin-bottom: 2px;
+          }
+          .rh-sel-table .rh-c-idx { display: none; }
+          .rh-sel-table .rh-c-name { grid-column: 1 / -1; padding-inline-end: 2.2rem; }
+          .rh-sel-table .rh-c-del { position: absolute; top: 0.4rem; left: 0.4rem; }
+          .rh-sel-table tfoot td.rh-c-del { display: none; }
+          .rh-item-name { max-width: none; white-space: normal; }
         }
       `}</style>
 
@@ -780,9 +1175,25 @@ export default function RequestsHandoversView({
                     )}
                     <td style={{ textAlign: 'right', maxWidth: '17rem' }}>
                       <div style={{ fontWeight: 900 }}>{rec.title}</div>
-                      <div style={{ fontSize: '0.68rem', color: 'var(--accent-ink)' }}>
-                        بند: {rec.boq_item_name}
-                      </div>
+                      {rec.items.length > 1 ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', marginTop: '3px' }}>
+                          <span className="rh-chip rh-chip-count">{rec.items.length} بنود</span>
+                          {rec.items.slice(0, 2).map((it) => (
+                            <span key={it.key} className="rh-chip" title={it.name}>
+                              {it.name}
+                            </span>
+                          ))}
+                          {rec.items.length > 2 && (
+                            <span className="rh-chip" title={rec.items.slice(2).map((it) => it.name).join(' | ')}>
+                              +{rec.items.length - 2}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '0.68rem', color: 'var(--accent-ink)' }}>
+                          بند: {rec.boq_item_name}
+                        </div>
+                      )}
                       {rec.cleanNotes && (
                         <div
                           style={{
@@ -987,10 +1398,12 @@ export default function RequestsHandoversView({
                 color: 'var(--text-primary)',
                 borderRadius: '20px',
                 width: '100%',
-                maxWidth: '54rem',
-                maxHeight: '92vh',
-                overflowY: 'auto',
-                padding: '1.35rem 1.5rem',
+                maxWidth: '66rem',
+                maxHeight: '94vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                padding: 0,
                 boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)',
               }}
             >
@@ -999,8 +1412,8 @@ export default function RequestsHandoversView({
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  marginBottom: '1rem',
-                  paddingBottom: '0.75rem',
+                  flexShrink: 0,
+                  padding: '1.1rem 1.5rem 0.85rem',
                   borderBottom: '1px solid var(--table-zebra-bg)',
                 }}
               >
@@ -1013,7 +1426,7 @@ export default function RequestsHandoversView({
                         : 'إصدار ركوست فحص واستلام هندسي جديد (WIR / MIR / CPR / IR)'}
                   </h3>
                   <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-                    مربوط مباشرة بالمشروع وبند المقايسة (BOQ) وأمر الشغل والمقاول المنفذ
+                    اختر بنداً أو أكثر من مقايسة المشروع في مستند واحد، ثم راجع الكميات والقرار
                   </span>
                 </div>
                 <button
@@ -1032,7 +1445,13 @@ export default function RequestsHandoversView({
                 </button>
               </div>
 
-              <form onSubmit={handleSubmitForm} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <form onSubmit={handleSubmitForm} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+                <div className="rh-modal-body">
+                <section className="rh-sec">
+                  <div className="rh-sec-head">
+                    <span className="rh-num">1</span>
+                    <strong>بيانات المستند</strong>
+                  </div>
                 {/* تبديل نوع المستند */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
                   <button
@@ -1135,60 +1554,6 @@ export default function RequestsHandoversView({
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(13rem, 1fr))', gap: '0.75rem' }}>
-                  <div>
-                    <label className="rh-label">بند المقايسة المرتبط (BOQ)</label>
-                    <select
-                      className="rh-input"
-                      value={form.boq_id}
-                      onChange={(e) => handleBoqChangeInForm(e.target.value)}
-                    >
-                      <option value="">-- عام للمشروع أو اختر بند المقايسة --</option>
-                      {projectBoqs.map((b: any) => (
-                        <option key={b.id} value={b.id}>
-                          {b.work_item} ({b.contract_quantity} {b.unit || ''})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="rh-label">أمر الشغل المرتبط (Job Order)</label>
-                    <select
-                      className="rh-input"
-                      value={form.jobOrderId}
-                      onChange={(e) => handleJobOrderChangeInForm(e.target.value)}
-                    >
-                      <option value="">-- بدون أمر شغل محدد --</option>
-                      {projectJobOrders.map((j: any) => (
-                        <option key={j.id} value={j.id}>
-                          {j.order_number} ({j.assigned_qty} × {j.unit_price})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="rh-label">المقاول المنفذ / الجهة المسلمة</label>
-                    <select
-                      className="rh-input"
-                      value={form.contractorId}
-                      onChange={(e) => {
-                        const cid = e.target.value;
-                        const cObj = contractorsList.find((c: any) => String(c.id) === cid);
-                        setForm({ ...form, contractorId: cid, contractorName: cObj?.name || 'تنفيذ ذاتي / الشركة' });
-                      }}
-                    >
-                      <option value="">تنفيذ ذاتي / الشركة</option>
-                      {contractorsList.map((c: any) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} ({c.partner_type})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '0.75rem' }}>
                   <div>
                     <label className="rh-label">عنوان وموضوع الركوست / محضر التسليم *</label>
@@ -1198,7 +1563,10 @@ export default function RequestsHandoversView({
                       className="rh-input"
                       placeholder="مثال: استلام أعمال معجون ودهانات الحوائط الداخلية للدور الأرضي..."
                       value={form.title}
-                      onChange={(e) => setForm({ ...form, title: e.target.value })}
+                      onChange={(e) => {
+                        setTitleManual(e.target.value.trim() !== '');
+                        setForm({ ...form, title: e.target.value });
+                      }}
                     />
                   </div>
                   <div>
@@ -1228,62 +1596,266 @@ export default function RequestsHandoversView({
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(10rem, 1fr))', gap: '0.75rem' }}>
-                  <div>
-                    <label className="rh-label">الكمية المقدمة للفحص</label>
-                    <input
-                      type="number"
-                      step="any"
-                      className="rh-input"
-                      value={form.requestedQty}
-                      onChange={(e) => setForm({ ...form, requestedQty: Number(e.target.value) })}
-                    />
-                  </div>
-                  <div>
-                    <label className="rh-label">الكمية المعتمدة فعلياً</label>
-                    <input
-                      type="number"
-                      step="any"
-                      className="rh-input"
-                      value={form.approvedQty}
-                      onChange={(e) => setForm({ ...form, approvedQty: Number(e.target.value) })}
-                    />
-                  </div>
-                  <div>
-                    <label className="rh-label">الوحدة</label>
-                    <input
-                      type="text"
-                      className="rh-input"
-                      value={form.unit}
-                      onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="rh-label">نسبة الإنجاز المعتمدة %</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      className="rh-input"
-                      value={form.completionPct}
-                      onChange={(e) => setForm({ ...form, completionPct: Number(e.target.value) })}
-                    />
-                  </div>
-                  <div>
-                    <label className="rh-label">القرار الهندسي (Approval)</label>
-                    <select
-                      className="rh-input"
-                      value={form.approvalCode}
-                      onChange={(e) => setForm({ ...form, approvalCode: e.target.value as ApprovalDecisionCode })}
-                    >
-                      <option value="تحت الفحص">تحت الفحص والمعاينة</option>
-                      <option value="معتمد (Code A)">معتمد بدون ملاحظات (Code A)</option>
-                      <option value="معتمد بملاحظات (Code B)">معتمد بملاحظات (Code B)</option>
-                      <option value="مرفوض / إعادة تسليم (Code C)">مرفوض / إعادة تسليم (Code C)</option>
-                    </select>
-                  </div>
-                </div>
+                </section>
 
+                <section className="rh-sec">
+                  <div className="rh-sec-head">
+                    <span className="rh-num">2</span>
+                    <strong>{form.recordKind === 'handover' ? 'بنود التسليم' : 'بنود الفحص والاستلام'}</strong>
+                    <span className="rh-count">
+                      <Layers size={12} /> {form.items.length} {form.items.length === 1 ? 'بند' : 'بنود'}
+                    </span>
+                  </div>
+
+                  {!form.project_id ? (
+                    <div className="rh-empty">اختر المشروع أولاً لتظهر بنود المقايسة الخاصة به.</div>
+                  ) : (
+                    <div className="rh-items-grid">
+                      <div className="rh-picker">
+                        <div className="rh-picker-bar">
+                          <div className="rh-search">
+                            <Search size={14} />
+                            <input
+                              type="text"
+                              placeholder="ابحث في بنود المقايسة..."
+                              value={boqSearch}
+                              onChange={(e) => setBoqSearch(e.target.value)}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            className="rh-btn rh-btn-soft"
+                            disabled={filteredBoqs.length === 0}
+                            onClick={() => addBoqItems(filteredBoqs)}
+                          >
+                            <Check size={13} /> تحديد الكل ({filteredBoqs.length})
+                          </button>
+                        </div>
+                        <div className="rh-picker-list">
+                          {projectBoqs.length === 0 ? (
+                            <div className="rh-empty">لا توجد بنود مقايسة لهذا المشروع. يمكنك إضافة بند يدوي.</div>
+                          ) : filteredBoqs.length === 0 ? (
+                            <div className="rh-empty">لا توجد بنود مطابقة للبحث.</div>
+                          ) : (
+                            filteredBoqs.map((b: any) => {
+                              const on = selectedBoqIds.has(String(b.id));
+                              return (
+                                <label key={b.id} className={`rh-pick${on ? ' is-on' : ''}`}>
+                                  <input type="checkbox" checked={on} onChange={() => toggleBoqItem(b)} />
+                                  <span className="rh-pick-name">{b.work_item}</span>
+                                  <span className="rh-pick-meta">
+                                    {b.contract_quantity} {b.unit || ''}
+                                  </span>
+                                </label>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="rh-selected">
+                        {form.items.length === 0 ? (
+                          <div className="rh-empty">
+                            لم تختر أي بند بعد. اختر بنداً أو أكثر من القائمة، أو أضف بنداً يدوياً.
+                            <br />
+                            لو تركتها فارغة يُسجَّل المستند عاماً للمشروع.
+                          </div>
+                        ) : (
+                          <div className="rh-sel-wrap">
+                            <table className="rh-sel-table">
+                              <thead>
+                                <tr>
+                                  <th style={{ width: '2rem' }}>#</th>
+                                  <th style={{ textAlign: 'right' }}>البند</th>
+                                  <th style={{ width: '5.5rem' }}>الوحدة</th>
+                                  <th style={{ width: '5.5rem' }}>المقدَّم</th>
+                                  <th style={{ width: '5.5rem' }}>المعتمد</th>
+                                  <th style={{ width: '5rem' }}>إنجاز %</th>
+                                  <th style={{ width: '2rem' }} />
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {form.items.map((it, idx) => (
+                                  <tr key={it.key}>
+                                    <td className="rh-c-idx">{idx + 1}</td>
+                                    <td className="rh-c-name" style={{ textAlign: 'right' }}>
+                                      {it.boqId ? (
+                                        <span className="rh-item-name" title={it.name}>
+                                          {it.name}
+                                        </span>
+                                      ) : (
+                                        <input
+                                          type="text"
+                                          className="rh-cell"
+                                          placeholder="اسم البند اليدوي"
+                                          value={it.name}
+                                          onChange={(e) => updateItem(it.key, { name: e.target.value })}
+                                        />
+                                      )}
+                                    </td>
+                                    <td data-label="الوحدة">
+                                      <input
+                                        type="text"
+                                        className="rh-cell"
+                                        value={it.unit}
+                                        onChange={(e) => updateItem(it.key, { unit: e.target.value })}
+                                      />
+                                    </td>
+                                    <td data-label="المقدَّم">
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min={0}
+                                        className="rh-cell"
+                                        value={it.requestedQty}
+                                        onChange={(e) =>
+                                          updateItem(it.key, { requestedQty: Math.max(0, Number(e.target.value) || 0) })
+                                        }
+                                      />
+                                    </td>
+                                    <td data-label="المعتمد">
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min={0}
+                                        className={`rh-cell${it.approvedQty > it.requestedQty ? ' is-warn' : ''}`}
+                                        title={
+                                          it.approvedQty > it.requestedQty
+                                            ? 'الكمية المعتمدة أكبر من المقدَّمة للفحص'
+                                            : undefined
+                                        }
+                                        value={it.approvedQty}
+                                        onChange={(e) =>
+                                          updateItem(it.key, { approvedQty: Math.max(0, Number(e.target.value) || 0) })
+                                        }
+                                      />
+                                    </td>
+                                    <td data-label="إنجاز %">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={100}
+                                        className="rh-cell"
+                                        value={it.completionPct}
+                                        onChange={(e) =>
+                                          updateItem(it.key, {
+                                            completionPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                                          })
+                                        }
+                                      />
+                                    </td>
+                                    <td className="rh-c-del">
+                                      <button
+                                        type="button"
+                                        className="rh-icon-btn"
+                                        title="حذف البند"
+                                        onClick={() => removeItem(it.key)}
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                              {itemsTotals && form.items.length > 1 && (
+                                <tfoot>
+                                  <tr>
+                                    <td className="rh-c-name" colSpan={2} style={{ textAlign: 'right' }}>
+                                      الإجمالي ({form.items.length} بنود)
+                                    </td>
+                                    <td data-label="الوحدة">{itemsTotals.unit}</td>
+                                    <td data-label="المقدَّم">{itemsTotals.requestedQty}</td>
+                                    <td data-label="المعتمد">{itemsTotals.approvedQty}</td>
+                                    <td data-label="إنجاز %">{itemsTotals.completionPct}%</td>
+                                    <td className="rh-c-del" />
+                                  </tr>
+                                </tfoot>
+                              )}
+                            </table>
+                          </div>
+                        )}
+                        <div className="rh-sel-actions">
+                          <button type="button" className="rh-btn rh-btn-soft" onClick={addManualItem}>
+                            <Plus size={13} /> بند يدوي
+                          </button>
+                          {form.items.length > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                className="rh-btn rh-btn-soft"
+                                onClick={() => setForm((prev) => ({ ...prev, items: approveAllItems(prev.items) }))}
+                              >
+                                <CheckCircle2 size={13} /> اعتماد كل الكميات
+                              </button>
+                              <button
+                                type="button"
+                                className="rh-btn rh-btn-soft rh-btn-danger"
+                                onClick={() => setForm((prev) => applyItems(prev, []))}
+                              >
+                                مسح الكل
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <section className="rh-sec">
+                  <div className="rh-sec-head">
+                    <span className="rh-num">3</span>
+                    <strong>الأطراف والقرار والتواريخ</strong>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(13rem, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div>
+                      <label className="rh-label">المقاول المنفذ / الجهة المسلمة</label>
+                      <select
+                        className="rh-input"
+                        value={form.contractorId}
+                        onChange={(e) => {
+                          const cid = e.target.value;
+                          const cObj = contractorsList.find((c: any) => String(c.id) === cid);
+                          setForm({ ...form, contractorId: cid, contractorName: cObj?.name || 'تنفيذ ذاتي / الشركة' });
+                        }}
+                      >
+                        <option value="">تنفيذ ذاتي / الشركة</option>
+                        {contractorsList.map((c: any) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.partner_type})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="rh-label">أمر الشغل المرتبط (Job Order)</label>
+                      <select
+                        className="rh-input"
+                        value={form.jobOrderId}
+                        onChange={(e) => handleJobOrderChangeInForm(e.target.value)}
+                      >
+                        <option value="">-- بدون أمر شغل محدد --</option>
+                        {projectJobOrders.map((j: any) => (
+                          <option key={j.id} value={j.id}>
+                            {j.order_number} ({j.assigned_qty} × {j.unit_price})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="rh-label">القرار الهندسي (Approval)</label>
+                      <select
+                        className="rh-input"
+                        value={form.approvalCode}
+                        onChange={(e) => setForm({ ...form, approvalCode: e.target.value as ApprovalDecisionCode })}
+                      >
+                        <option value="تحت الفحص">تحت الفحص والمعاينة</option>
+                        <option value="معتمد (Code A)">معتمد بدون ملاحظات (Code A)</option>
+                        <option value="معتمد بملاحظات (Code B)">معتمد بملاحظات (Code B)</option>
+                        <option value="مرفوض / إعادة تسليم (Code C)">مرفوض / إعادة تسليم (Code C)</option>
+                      </select>
+                    </div>
+                  </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))', gap: '0.75rem' }}>
                   <div>
                     <label className="rh-label">مهندس الموقع (مقدم الطلب)</label>
@@ -1332,14 +1904,10 @@ export default function RequestsHandoversView({
                   </div>
                 </div>
 
+                </section>
+
                 {/* قائمة فحص المطابقة الهندسية Checklist */}
-                <div
-                  style={{
-                    background: 'var(--surface-sunken)',
-                    padding: '0.85rem 1rem',
-                    borderRadius: '14px',
-                  }}
-                >
+                <section className="rh-sec">
                   <div
                     style={{
                       display: 'flex',
@@ -1350,9 +1918,10 @@ export default function RequestsHandoversView({
                       marginBottom: '0.6rem',
                     }}
                   >
-                    <strong style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-ink)' }}>
-                      قائمة فحص المطابقة الهندسية والجودة (Inspection & Handover Checklist)
-                    </strong>
+                    <div className="rh-sec-head" style={{ margin: 0 }}>
+                      <span className="rh-num">4</span>
+                      <strong>قائمة فحص المطابقة الهندسية والجودة (Inspection &amp; Handover Checklist)</strong>
+                    </div>
                     <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                       {Object.keys(CHECKLIST_PRESETS).map((presetName) => (
                         <button
@@ -1461,10 +2030,15 @@ export default function RequestsHandoversView({
                       + إضافة بند فحص
                     </button>
                   </div>
-                </div>
+                </section>
 
                 {/* المرفقات والصور */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))', gap: '0.75rem' }}>
+                <section className="rh-sec">
+                <div className="rh-sec-head">
+                  <span className="rh-num">5</span>
+                  <strong>المرفقات والملاحظات</strong>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
                   <div>
                     <TelegramAttachmentField
                       module="requests_handovers"
@@ -1519,11 +2093,27 @@ export default function RequestsHandoversView({
                     onChange={(e) => setForm({ ...form, syncProjectAndBoqProgress: e.target.checked })}
                   />
                   <span>
-                    تحديث نسبة إنجاز بند المقايسة ومرحلة المشروع وتاريخ التسليم تلقائياً في صفحة المشروع عند الاعتماد
+                    تحديث نسبة إنجاز بنود المقايسة (كل بند بنسبته) ومرحلة المشروع وتاريخ التسليم تلقائياً عند الاعتماد
                   </span>
                 </label>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.4rem' }}>
+                </section>
+                </div>
+
+                <div className="rh-modal-foot">
+                  <div className="rh-foot-info">
+                    {formError ? (
+                      <span style={{ color: '#f43f5e', fontWeight: 800 }}>
+                        <AlertTriangle size={13} style={{ verticalAlign: '-2px' }} /> {formError}
+                      </span>
+                    ) : (
+                      <span>
+                        {form.items.length > 0
+                          ? `${form.items.length} ${form.items.length === 1 ? 'بند' : 'بنود'} في هذا المستند`
+                          : 'مستند عام للمشروع بدون بنود محددة'}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="rh-btn"
@@ -1654,7 +2244,13 @@ export default function RequestsHandoversView({
                 details={[
                   { label: 'رقم المستند', value: singlePrintRec.requestCode, accent: true },
                   { label: 'المشروع / الفيلا', value: singlePrintRec.project_name, accent: true },
-                  { label: 'بند المقايسة (BOQ)', value: singlePrintRec.boq_item_name },
+                  {
+                    label: 'بند المقايسة (BOQ)',
+                    value:
+                      singlePrintRec.items.length > 1
+                        ? `${singlePrintRec.items.length} بنود (التفصيل في القسم 1)`
+                        : singlePrintRec.boq_item_name,
+                  },
                   { label: 'أمر الشغل والمقاول', value: `${singlePrintRec.contractorName} (${singlePrintRec.jobOrderNumber})` },
                   { label: 'الكمية والإنجاز', value: `${singlePrintRec.approvedQty} / ${singlePrintRec.requestedQty} ${singlePrintRec.unit} (${singlePrintRec.completionPct}%)` },
                   { label: 'القرار الهندسي', value: singlePrintRec.approvalCode, accent: true },
@@ -1694,14 +2290,44 @@ export default function RequestsHandoversView({
                   <b>موضوع الركوست / التسليم:</b> {singlePrintRec.title}
                 </div>
                 <div>
-                  <b>بند المقايسة المرتبط:</b> {singlePrintRec.boq_item_name} • <b>المخطط المرجعي:</b>{' '}
-                  {singlePrintRec.drawing_title}
+                  <b>بند المقايسة المرتبط:</b>{' '}
+                  {singlePrintRec.items.length > 1
+                    ? `${singlePrintRec.items.length} بنود (الجدول أدناه)`
+                    : singlePrintRec.boq_item_name}{' '}
+                  • <b>المخطط المرجعي:</b> {singlePrintRec.drawing_title}
                 </div>
                 <div>
                   <b>المقاول المنفذ:</b> {singlePrintRec.contractorName} • <b>مهندس الموقع:</b>{' '}
                   {singlePrintRec.inspector_name} • <b>المهندس الاستشاري:</b> {singlePrintRec.consultantName}
                 </div>
               </div>
+
+              {singlePrintRec.items.length > 0 && (
+                <table className="phi-doc-table" style={{ width: '100%', marginBottom: '14px' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ width: '7%' }}>م</th>
+                      <th className="is-start">البند</th>
+                      <th style={{ width: '12%' }}>الوحدة</th>
+                      <th style={{ width: '14%' }}>الكمية المقدمة</th>
+                      <th style={{ width: '14%' }}>الكمية المعتمدة</th>
+                      <th style={{ width: '12%' }}>الإنجاز</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {singlePrintRec.items.map((it, idx) => (
+                      <tr key={it.key}>
+                        <td>{idx + 1}</td>
+                        <td className="is-start" style={{ fontWeight: 800 }}>{it.name}</td>
+                        <td>{it.unit}</td>
+                        <td>{it.requestedQty}</td>
+                        <td>{it.approvedQty}</td>
+                        <td>{Math.round(it.completionPct)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
 
               <DocSection title="2. قائمة فحص المطابقة الهندسية والجودة (QC Checklist)" en="Quality Inspection Checklist" />
               <table className="phi-doc-table" style={{ width: '100%', marginBottom: '14px' }}>
