@@ -41,6 +41,9 @@ export interface RequestHandoverMeta {
   contractorName?: string | null;
   jobOrderId?: string | null;
   jobOrderNumber?: string | null;
+  /** كل أوامر الشغل المرتبطة بالمستند (jobOrderId = الأول للتوافق مع القديم) */
+  jobOrderIds?: string[];
+  jobOrderNumbers?: string[];
   consultantName?: string | null;
   clientRepName?: string | null;
   requestedQty?: number;
@@ -86,8 +89,13 @@ export interface EnrichedRequestHandover {
   approvalCode: ApprovalDecisionCode;
   contractorId: string | null;
   contractorName: string;
+  /** أول أمر شغل (للتوافق مع القديم) */
   jobOrderId: string | null;
+  /** أرقام كل أوامر الشغل مفصولة بـ "، " أو '---' لو مفيش */
   jobOrderNumber: string;
+  /** كل أوامر الشغل المرتبطة */
+  jobOrderIds: string[];
+  jobOrderNumbers: string[];
   consultantName: string;
   clientRepName: string;
   requestedQty: number;
@@ -264,7 +272,25 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
         const proj = projectMap.get(String(v.project_id)) || {};
         const boq = v.boq_id ? boqMap.get(String(v.boq_id)) : null;
         const drw = v.drawing_id ? drawingMap.get(String(v.drawing_id)) : null;
-        const jo = meta.jobOrderId ? jobOrderMap.get(String(meta.jobOrderId)) : null;
+        // أوامر الشغل: من meta.jobOrderIds، وإلا أمر الشغل الواحد القديم
+        const joIds: string[] = Array.from(
+          new Set(
+            (Array.isArray(meta.jobOrderIds) && meta.jobOrderIds.length
+              ? meta.jobOrderIds
+              : meta.jobOrderId
+                ? [meta.jobOrderId]
+                : []
+            )
+              .map((x: any) => String(x))
+              .filter(Boolean)
+          )
+        );
+        const jo = joIds.length ? jobOrderMap.get(joIds[0]) : null;
+        const joNumbers: string[] = joIds.map((id, i) => {
+          const found = jobOrderMap.get(id);
+          const cached = Array.isArray(meta.jobOrderNumbers) ? meta.jobOrderNumbers[i] : null;
+          return String(found?.order_number || cached || (joIds.length === 1 ? meta.jobOrderNumber : '') || '').trim();
+        }).filter(Boolean);
         const clientObj = proj.client_id ? partnerMap.get(String(proj.client_id)) : null;
 
         const inferredKind: RecordKind =
@@ -350,8 +376,10 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
           approvalCode,
           contractorId: meta.contractorId || (jo?.contractor_id ? String(jo.contractor_id) : null),
           contractorName,
-          jobOrderId: meta.jobOrderId || null,
-          jobOrderNumber: meta.jobOrderNumber || jo?.order_number || '---',
+          jobOrderId: joIds[0] || null,
+          jobOrderNumber: joNumbers.length ? joNumbers.join('، ') : meta.jobOrderNumber || jo?.order_number || '---',
+          jobOrderIds: joIds,
+          jobOrderNumbers: joNumbers,
           consultantName: meta.consultantName || 'الاستشاري الهندسي المشرف',
           clientRepName: meta.clientRepName || clientObj?.name || 'ممثل المالك',
           requestedQty: itemsSummary ? itemsSummary.requestedQty : defaultReqQty,
@@ -488,7 +516,10 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
       /** بنود المستند (أكثر من بند). لو اتمررت بتتجاهل boq_id والكميات المنفردة */
       items?: RecordItem[];
       drawing_id?: string | null;
+      /** قديم: أمر شغل واحد. الأفضل تمرير jobOrderIds */
       jobOrderId?: string | null;
+      /** كل أوامر الشغل المرتبطة بالمستند. لو اتمررت بتتجاهل jobOrderId */
+      jobOrderIds?: string[];
       recordKind: RecordKind;
       requestCode?: string;
       requestCategory: string;
@@ -552,7 +583,17 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
         : clampPct(payload.completionPct ?? (isApprovedA ? 100 : 0));
       const firstBoqId = recItems.find((i) => i.boqId)?.boqId || null;
 
-      const joItem = (rawData?.job_orders || []).find((j: any) => String(j.id) === String(payload.jobOrderId));
+      // أوامر الشغل: من payload.jobOrderIds (الجديد) أو أمر الشغل الواحد القديم
+      const saveJoIds: string[] = Array.from(
+        new Set(
+          (payload.jobOrderIds !== undefined ? payload.jobOrderIds : payload.jobOrderId ? [payload.jobOrderId] : [])
+            .map((x) => String(x))
+            .filter(Boolean)
+        )
+      );
+      const saveJoNumbers: string[] = saveJoIds.map((id) =>
+        String((rawData?.job_orders || []).find((j: any) => String(j.id) === id)?.order_number || '').trim()
+      );
       const contractorObj = (rawData?.partners || []).find(
         (p: any) => String(p.id) === String(payload.contractorId)
       );
@@ -568,8 +609,10 @@ export function useRequestsHandoversLogic(lockedProjectId?: string) {
         approvalCode: payload.approvalCode,
         contractorId: payload.contractorId || null,
         contractorName: payload.contractorName || contractorObj?.name || 'تنفيذ ذاتي / الشركة',
-        jobOrderId: payload.jobOrderId || null,
-        jobOrderNumber: joItem?.order_number || null,
+        jobOrderId: saveJoIds[0] || null,
+        jobOrderNumber: saveJoNumbers.filter(Boolean).join('، ') || null,
+        jobOrderIds: saveJoIds,
+        jobOrderNumbers: saveJoNumbers,
         consultantName: payload.consultantName || 'الاستشاري الهندسي المشرف',
         clientRepName: payload.clientRepName || 'ممثل المالك',
         requestedQty: sumRequestedQty,

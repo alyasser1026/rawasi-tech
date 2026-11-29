@@ -113,7 +113,7 @@ export default function RequestsHandoversView({
     project_id: string;
     items: RecordItem[];
     drawing_id: string;
-    jobOrderId: string;
+    jobOrderIds: string[];
     recordKind: RecordKind;
     requestCode: string;
     requestCategory: string;
@@ -138,7 +138,7 @@ export default function RequestsHandoversView({
     project_id: lockedProjectId || '',
     items: [],
     drawing_id: '',
-    jobOrderId: '',
+    jobOrderIds: [],
     recordKind: 'request',
     requestCode: '',
     requestCategory: REQUEST_CATEGORIES[0],
@@ -183,7 +183,7 @@ export default function RequestsHandoversView({
       project_id: String(defaultProjId || ''),
       items: [],
       drawing_id: '',
-      jobOrderId: '',
+      jobOrderIds: [],
       recordKind: kind,
       requestCode: code,
       requestCategory: defaultCategory,
@@ -221,7 +221,7 @@ export default function RequestsHandoversView({
       project_id: rec.project_id,
       items: rec.items.map((i) => ({ ...i })),
       drawing_id: rec.drawing_id || '',
-      jobOrderId: rec.jobOrderId || '',
+      jobOrderIds: [...rec.jobOrderIds],
       recordKind: rec.recordKind,
       requestCode: rec.requestCode,
       requestCategory: rec.requestCategory,
@@ -260,7 +260,7 @@ export default function RequestsHandoversView({
       ...prev,
       project_id: newProjId,
       items: [],
-      jobOrderId: '',
+      jobOrderIds: [],
       drawing_id: '',
       stage: projObj?.current_stage || prev.stage,
       inspector_name: projObj?.engineer_in_charge || prev.inspector_name,
@@ -282,10 +282,36 @@ export default function RequestsHandoversView({
     };
   };
 
-  const findLinkedJobOrder = (projectId: string, boqId: string) =>
-    (d?.jobOrders || []).find(
+  // كل أوامر الشغل المربوطة ببند مقايسة في المشروع (ممكن يكون ليه أكتر من أمر شغل)
+  const findLinkedJobOrders = (projectId: string, boqId: string): any[] =>
+    (d?.jobOrders || []).filter(
       (j: any) => String(j.project_id) === String(projectId) && String(j.boq_budget_id) === String(boqId)
     );
+
+  // المقاول من أوامر الشغل المحددة: لو اختلفوا بيتعرضوا كلهم في الاسم، والأول هو المختار في القائمة
+  const contractorPatch = (prev: typeof form, joIds: string[]): Partial<typeof form> => {
+    const seen = new Set<string>();
+    const contractors: any[] = [];
+    for (const id of joIds) {
+      const jo = (d?.jobOrders || []).find((j: any) => String(j.id) === String(id));
+      const cid = jo?.contractor_id ? String(jo.contractor_id) : '';
+      if (!cid || seen.has(cid)) continue;
+      seen.add(cid);
+      const c = (d?.partners || []).find((p: any) => String(p.id) === cid);
+      if (c) contractors.push(c);
+    }
+    if (contractors.length === 0) return {};
+    return {
+      contractorId: String(contractors[0].id),
+      contractorName: contractors.map((c) => c.name).join(' + '),
+    };
+  };
+
+  // تعديل مجموعة أوامر الشغل مع تحديث المقاول (add/remove)
+  const withJobOrders = (prev: typeof form, joIds: string[], extra: Partial<typeof form> = {}) => {
+    const unique = Array.from(new Set(joIds));
+    return { ...prev, ...extra, jobOrderIds: unique, ...contractorPatch(prev, unique) };
+  };
 
   // مع كل تغيير في البنود: العنوان التلقائي يتحدث طالما المستخدم ما كتبش عنوان بإيده
   const applyItems = (prev: typeof form, nextItems: RecordItem[], extra: Partial<typeof form> = {}) => ({
@@ -295,27 +321,25 @@ export default function RequestsHandoversView({
     title: titleManual ? prev.title : suggestTitle(prev.recordKind, nextItems),
   });
 
+  // أوامر الشغل اللي تتشال لما بنود معينة تتشال
+  const jobOrderIdsOfBoqs = (projectId: string, boqIds: string[]) =>
+    new Set(boqIds.flatMap((b) => findLinkedJobOrders(projectId, b).map((j: any) => String(j.id))));
+
   const toggleBoqItem = (b: any) => {
     setFormError('');
     setForm((prev) => {
       const id = String(b.id);
       if (prev.items.some((i) => i.boqId === id)) {
-        return applyItems(prev, prev.items.filter((i) => i.boqId !== id));
+        // شيل البند وشيل معاه أوامر الشغل المربوطة بيه
+        const drop = jobOrderIdsOfBoqs(prev.project_id, [id]);
+        return withJobOrders(
+          applyItems(prev, prev.items.filter((i) => i.boqId !== id)),
+          prev.jobOrderIds.filter((x) => !drop.has(String(x)))
+        );
       }
-      const linkedJo = findLinkedJobOrder(prev.project_id, id);
-      const contractorObj = linkedJo?.contractor_id
-        ? (d?.partners || []).find((p: any) => String(p.id) === String(linkedJo.contractor_id))
-        : null;
-      const extra: Partial<typeof prev> = {};
-      // أول بند بيربط أمر الشغل والمقاول تلقائياً (لو لسه ما اتحددوش)
-      if (prev.items.length === 0 || !prev.jobOrderId) {
-        if (linkedJo && !prev.jobOrderId) extra.jobOrderId = String(linkedJo.id);
-        if (contractorObj && !prev.contractorId) {
-          extra.contractorId = String(contractorObj.id);
-          extra.contractorName = contractorObj.name;
-        }
-      }
-      return applyItems(prev, [...prev.items, buildItemFromBoq(b, linkedJo)], extra);
+      const linked = findLinkedJobOrders(prev.project_id, id);
+      const next = applyItems(prev, [...prev.items, buildItemFromBoq(b, linked[0])]);
+      return withJobOrders(next, [...prev.jobOrderIds, ...linked.map((j: any) => String(j.id))]);
     });
   };
 
@@ -323,10 +347,13 @@ export default function RequestsHandoversView({
     setFormError('');
     setForm((prev) => {
       const have = new Set(prev.items.map((i) => i.boqId).filter(Boolean) as string[]);
-      const add = list
-        .filter((b) => !have.has(String(b.id)))
-        .map((b) => buildItemFromBoq(b, findLinkedJobOrder(prev.project_id, String(b.id))));
-      return add.length ? applyItems(prev, [...prev.items, ...add]) : prev;
+      const fresh = list.filter((b) => !have.has(String(b.id)));
+      if (!fresh.length) return prev;
+      const add = fresh.map((b) => buildItemFromBoq(b, findLinkedJobOrders(prev.project_id, String(b.id))[0]));
+      const linkedIds = fresh.flatMap((b) =>
+        findLinkedJobOrders(prev.project_id, String(b.id)).map((j: any) => String(j.id))
+      );
+      return withJobOrders(applyItems(prev, [...prev.items, ...add]), [...prev.jobOrderIds, ...linkedIds]);
     });
   };
 
@@ -355,28 +382,39 @@ export default function RequestsHandoversView({
   };
 
   const removeItem = (key: string) => {
-    setForm((prev) => applyItems(prev, prev.items.filter((i) => i.key !== key)));
+    setForm((prev) => {
+      const gone = prev.items.find((i) => i.key === key);
+      const next = applyItems(prev, prev.items.filter((i) => i.key !== key));
+      if (!gone?.boqId) return next;
+      const drop = jobOrderIdsOfBoqs(prev.project_id, [gone.boqId]);
+      return withJobOrders(next, prev.jobOrderIds.filter((x) => !drop.has(String(x))));
+    });
   };
 
-  const handleJobOrderChangeInForm = (newJoId: string) => {
-    const joObj = (d?.jobOrders || []).find((j: any) => String(j.id) === String(newJoId));
-    const contractorObj = joObj?.contractor_id
-      ? (d?.partners || []).find((p: any) => String(p.id) === String(joObj.contractor_id))
-      : null;
+  const clearAllItems = () => {
     setForm((prev) => {
-      const next = {
-        ...prev,
-        jobOrderId: newJoId,
-        contractorId: contractorObj ? String(contractorObj.id) : prev.contractorId,
-        contractorName: contractorObj?.name || prev.contractorName,
-      };
-      // أمر الشغل المربوط ببند مقايسة -> يضيف البند لو مش موجود
-      const boqId = joObj?.boq_budget_id ? String(joObj.boq_budget_id) : '';
-      const boqObj = boqId ? (d?.boqItems || []).find((b: any) => String(b.id) === boqId) : null;
-      if (boqObj && !prev.items.some((i) => i.boqId === boqId)) {
-        return applyItems(next, [...prev.items, buildItemFromBoq(boqObj, joObj)]);
+      const drop = jobOrderIdsOfBoqs(
+        prev.project_id,
+        prev.items.map((i) => i.boqId).filter(Boolean) as string[]
+      );
+      return withJobOrders(applyItems(prev, []), prev.jobOrderIds.filter((x) => !drop.has(String(x))));
+    });
+  };
+
+  // تحديد/إلغاء أمر شغل يدوياً. تحديد أمر شغل مربوط ببند مش موجود بيضيف البند
+  const toggleJobOrder = (j: any) => {
+    const id = String(j.id);
+    setForm((prev) => {
+      if (prev.jobOrderIds.includes(id)) {
+        return withJobOrders(prev, prev.jobOrderIds.filter((x) => x !== id));
       }
-      return next;
+      const boqId = j.boq_budget_id ? String(j.boq_budget_id) : '';
+      const boqObj = boqId ? (d?.boqItems || []).find((b: any) => String(b.id) === boqId) : null;
+      const base =
+        boqObj && !prev.items.some((i) => i.boqId === boqId)
+          ? applyItems(prev, [...prev.items, buildItemFromBoq(boqObj, j)])
+          : prev;
+      return withJobOrders(base, [...prev.jobOrderIds, id]);
     });
   };
 
@@ -724,6 +762,38 @@ export default function RequestsHandoversView({
           font-size: 0.68rem;
           white-space: nowrap;
           font-variant-numeric: tabular-nums;
+        }
+        .rh-jo {
+          margin-top: 0.85rem;
+          padding-top: 0.75rem;
+          border-top: 1px dashed var(--control-edge, rgba(148, 163, 184, 0.3));
+          display: flex;
+          flex-direction: column;
+          gap: 0.5rem;
+        }
+        .rh-jo-head {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          flex-wrap: wrap;
+          font-size: var(--fs-xs);
+        }
+        .rh-jo-head small {
+          color: var(--text-muted);
+          font-weight: 700;
+        }
+        .rh-jo-list {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+          gap: 0.3rem;
+          max-height: 11rem;
+          overflow-y: auto;
+        }
+        .rh-jo-pick em,
+        .rh-jo-pick small {
+          font-style: normal;
+          font-weight: 700;
+          color: var(--text-secondary);
         }
         .rh-selected {
           display: flex;
@@ -1790,7 +1860,7 @@ export default function RequestsHandoversView({
                               <button
                                 type="button"
                                 className="rh-btn rh-btn-soft rh-btn-danger"
-                                onClick={() => setForm((prev) => applyItems(prev, []))}
+                                onClick={clearAllItems}
                               >
                                 مسح الكل
                               </button>
@@ -1798,6 +1868,46 @@ export default function RequestsHandoversView({
                           )}
                         </div>
                       </div>
+                    </div>
+                  )}
+
+                  {form.project_id && (
+                    <div className="rh-jo">
+                      <div className="rh-jo-head">
+                        <strong>أوامر الشغل المرتبطة</strong>
+                        <span className="rh-count">
+                          {form.jobOrderIds.length} من {projectJobOrders.length}
+                        </span>
+                        <small>بتتحدد تلقائياً مع البند المربوط بيها، ويمكنك تعديلها.</small>
+                      </div>
+                      {projectJobOrders.length === 0 ? (
+                        <div className="rh-empty">لا توجد أوامر شغل لهذا المشروع.</div>
+                      ) : (
+                        <div className="rh-jo-list">
+                          {projectJobOrders.map((j: any) => {
+                            const on = form.jobOrderIds.includes(String(j.id));
+                            const linkedBoq = j.boq_budget_id
+                              ? (d.boqItems || []).find((b: any) => String(b.id) === String(j.boq_budget_id))
+                              : null;
+                            const contractor = j.contractor_id
+                              ? (d.partners || []).find((p: any) => String(p.id) === String(j.contractor_id))
+                              : null;
+                            return (
+                              <label key={j.id} className={`rh-pick rh-jo-pick${on ? ' is-on' : ''}`}>
+                                <input type="checkbox" checked={on} onChange={() => toggleJobOrder(j)} />
+                                <span className="rh-pick-name">
+                                  <strong>{j.order_number}</strong>
+                                  {linkedBoq?.work_item ? <em> — {linkedBoq.work_item}</em> : null}
+                                  {contractor?.name ? <small> · {contractor.name}</small> : null}
+                                </span>
+                                <span className="rh-pick-meta">
+                                  {j.assigned_qty} {j.unit || ''}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -1823,21 +1933,6 @@ export default function RequestsHandoversView({
                         {contractorsList.map((c: any) => (
                           <option key={c.id} value={c.id}>
                             {c.name} ({c.partner_type})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="rh-label">أمر الشغل المرتبط (Job Order)</label>
-                      <select
-                        className="rh-input"
-                        value={form.jobOrderId}
-                        onChange={(e) => handleJobOrderChangeInForm(e.target.value)}
-                      >
-                        <option value="">-- بدون أمر شغل محدد --</option>
-                        {projectJobOrders.map((j: any) => (
-                          <option key={j.id} value={j.id}>
-                            {j.order_number} ({j.assigned_qty} × {j.unit_price})
                           </option>
                         ))}
                       </select>
