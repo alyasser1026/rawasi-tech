@@ -18,10 +18,10 @@ test('distributed counters, independent company grants and manual closed periods
   await sql`insert into public.profiles(id,role,permissions) values(${admin},'super_admin','{}'),(${staff},'staff','{"projects":{"view":true},"expenses":{"edit":true}}')`;
   await sql`insert into public.companies(id) values(${a}),(${b})`;
   await sql`insert into public.user_companies(user_id,company_id,role) values(${admin},${a},'admin'),(${admin},${b},'admin'),(${staff},${a},'member'),(${staff},${b},'member')`;
-  const rate=read('../supabase/migrations/20261129191616_distributed_api_limits.sql'),workflow=read('../supabase/migrations/20261129191831_company_permissions_and_periods.sql');
+  const rate=read('../supabase/migrations/20261130182316_distributed_api_limits.sql'),workflow=read('../supabase/migrations/20261130182325_company_permissions_and_periods.sql');
   await sql.unsafe('CREATE TRIGGER aa_stamp_company_id BEFORE INSERT OR UPDATE OF company_id ON public.journal_headers FOR EACH ROW EXECUTE FUNCTION rawasi_private.stamp_company_id()');
   await sql.unsafe(rate);await sql.unsafe(workflow);
-  await sql.unsafe(read('../supabase/rollbacks/20261129191831_company_permissions_and_periods_down.sql'));
+  await sql.unsafe(read('../supabase/rollbacks/20261130182325_company_permissions_and_periods_down.sql'));
   await sql.unsafe(workflow);
   await sql`update public.user_companies set permissions='{}' where user_id=${staff} and company_id=${a}`;
   await sql.begin(async tx=>{await auth(tx,staff,a);assert.equal((await tx`select rawasi_private.can_access('expenses','edit') ok`)[0].ok,false);});
@@ -42,7 +42,7 @@ test('distributed counters, independent company grants and manual closed periods
   await sql.begin(async tx=>{await auth(tx,admin,a);await tx`select public.set_accounting_period(${a},'2026-01-01','2026-01-31',false,'TEST reviewed reopening')`;});
   await sql`update public.journal_headers set entry_date='2026-01-16' where id=${header}`;
   assert.equal(Number((await sql`select count(*) n from public.accounting_period_events`)[0].n),2);
-  await assert.rejects(sql.unsafe(read('../supabase/rollbacks/20261129191831_company_permissions_and_periods_down.sql')));await sql.unsafe('ROLLBACK');
+  await assert.rejects(sql.unsafe(read('../supabase/rollbacks/20261130182325_company_permissions_and_periods_down.sql')));await sql.unsafe('ROLLBACK');
   await sql.begin(async tx=>{await auth(tx,admin,a);await tx`select public.admin_replace_user_company_assignments(${staff},${tx.json([{company_id:a,role:'member',is_default:true},{company_id:b,role:'member',is_default:false}])}::jsonb)`;});
   assert.deepEqual((await sql`select permissions from public.user_companies where user_id=${staff} and company_id=${a}`)[0].permissions,{});
   await sql.unsafe(workflow);assert.deepEqual((await sql`select permissions from public.user_companies where user_id=${staff} and company_id=${a}`)[0].permissions,{});
