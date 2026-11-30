@@ -69,12 +69,13 @@ function parseHttpOrigin(raw?: string | null): { origin: string; isLocal: boolea
 }
 
 /** Avoid sending localhost confirmation links when a public production URL is configured. */
-export function resolvePublicAuthOrigin(windowOrigin: string, configuredSiteUrl?: string | null): string {
+export function resolvePublicAuthOrigin(windowOrigin: string, configuredSiteUrl?: string | null, production = false): string {
   const current = parseHttpOrigin(windowOrigin);
   const configured = parseHttpOrigin(configuredSiteUrl);
   if ((!current || current.isLocal) && configured && !configured.isLocal) {
     return configured.origin;
   }
+  if (production && (!current || current.isLocal)) return 'https://www.phi-tech.org';
   return current?.origin || 'https://www.phi-tech.org';
 }
 

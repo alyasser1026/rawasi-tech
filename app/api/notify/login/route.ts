@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
   try {
-    const rate = checkIpRateLimit(req, 'notify-login', 10, 60_000);
+    const rate = await checkIpRateLimit(req, 'notify-login', 10, 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
         { ok: false, error: 'تم تجاوز الحد المسموح لطلبات التنبيه، حاول بعد دقيقة.' },

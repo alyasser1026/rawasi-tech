@@ -62,9 +62,9 @@ export default function ErpProvidersShell({ children }: { children: React.ReactN
           <ThemeProvider>
             <ConfirmProvider>
               <AutoLogoutWrapper>
-                <AuthGuard>
-                  <PermissionsProvider>
-                    <CompanyProvider>
+                <CompanyProvider>
+                  <AuthGuard>
+                    <PermissionsProvider>
                       <RealtimeSyncProvider>
                         <SidebarProvider>
                           <LayoutClient>
@@ -75,9 +75,9 @@ export default function ErpProvidersShell({ children }: { children: React.ReactN
                           </LayoutClient>
                         </SidebarProvider>
                       </RealtimeSyncProvider>
-                    </CompanyProvider>
-                  </PermissionsProvider>
-                </AuthGuard>
+                    </PermissionsProvider>
+                  </AuthGuard>
+                </CompanyProvider>
               </AutoLogoutWrapper>
             </ConfirmProvider>
           </ThemeProvider>

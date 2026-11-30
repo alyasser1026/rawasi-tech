@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 function loadTypeScript(path, imports = {}) {
+  imports = { '@/lib/CompanyContext': {useOptionalCompany:()=>null}, '@/lib/api-rate-limit': { checkIpRateLimit: async () => ({ allowed: true, remaining: 20 }) }, '@/lib/company-permission-client': { companyScopedProfile: async profile => profile, companyProfileCacheKey: id => 'test-profile-'+id }, ...imports };
   const source = fs.readFileSync(path, 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },

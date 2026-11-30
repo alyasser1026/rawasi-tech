@@ -1,3 +1,4 @@
+import { normalizeProfilePermissions } from '@/lib/profile-permissions';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { authorizeAdminRequest } from '@/lib/admin-authorization';
@@ -42,6 +43,7 @@ interface CompanyAssignmentInput {
     company_id: string;
     role: 'admin' | 'member';
     is_default: boolean;
+    permissions?: Record<string, unknown>;
 }
 
 async function syncUserCompanyAssignments(
@@ -59,6 +61,7 @@ async function syncUserCompanyAssignments(
             company_id: companyId,
             role: (raw as any)?.role === 'admin' ? 'admin' : 'member',
             is_default: Boolean((raw as any)?.is_default),
+            ...((raw as any)?.permissions && typeof (raw as any).permissions === 'object' && !Array.isArray((raw as any).permissions) ? {permissions: normalizeProfilePermissions((raw as any).permissions)} : {}),
         });
     }
 
@@ -96,7 +99,7 @@ export async function GET(req: Request) {
                 .order('name'),
             supabaseAdmin
                 .from('user_companies')
-                .select('user_id, company_id, role, is_default, is_active')
+                .select('user_id, company_id, role, is_default, is_active, permissions')
                 .eq('is_active', true),
         ]);
 
@@ -208,7 +211,7 @@ export async function PUT(req: Request) {
                 updateParams.phone = e164;
             }
         }
-        
+
         // إيقاف أو تشغيل الحساب على مستوى Auth نفسه لزيادة الأمان
         if (is_active === false) {
             updateParams.ban_duration = '876000h'; // حظر لـ 100 سنة

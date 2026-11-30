@@ -72,7 +72,8 @@ export default function SignUpPage() {
             // 1️⃣ إنشاء الحساب في Supabase Auth
             const authOrigin = resolvePublicAuthOrigin(
                 window.location.origin,
-                typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_SITE_URL : undefined
+                typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_SITE_URL : undefined,
+      typeof process !== 'undefined' && process.env.NODE_ENV === 'production'
             );
             const emailRedirectTo = getAuthEmailRedirectTo(
                 authOrigin,
@@ -102,7 +103,7 @@ export default function SignUpPage() {
                         is_admin: form.role === 'admin',
                         permissions: fullAccessPermissions // 🛡️ هنا بنرمي كل الصلاحيات
                     });
-                
+
                 if (profileError) console.log("RLS Alert:", profileError.message);
             }
 
@@ -123,7 +124,7 @@ export default function SignUpPage() {
             fontFamily: "'Cairo', sans-serif", direction: 'rtl', 
             padding: '1.25rem', position: 'relative', overflow: 'hidden'
         }}>
-            
+
             {/* ✨ توهج ذهبي ملكي (بدل الأزرق) */}
             <div className="gold-glow" />
 
@@ -204,7 +205,7 @@ export default function SignUpPage() {
                         type="text" className="custom-input" placeholder="اكتب اسمك كما في الهوية..." required
                         value={form.fullName} onChange={e => setForm({...form, fullName: e.target.value})}
                     />
-                    
+
                     <label className="input-label">البريد الإلكتروني</label>
                     <input 
                         type="email" className="custom-input" placeholder="mail@example.com" required

@@ -124,7 +124,7 @@ test('Custody Mirror (Credit Side): picks best matching open custody for partner
   assert.match(custodiesSrc, /disbursement_vouchers/);
 });
 
-test('Custody Mirror: PostgREST schema cache resolves custody_partner_id join on payment_vouchers', async () => {
+test('Custody Mirror: PostgREST schema cache resolves custody_partner_id join on payment_vouchers', { skip: process.env.PHI_INTEGRATION_TESTS !== '1' }, async () => {
   const envContent = fs.readFileSync('.env.local', 'utf8');
   const env = Object.fromEntries(
     envContent

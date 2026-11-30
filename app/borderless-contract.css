@@ -1,0 +1,16 @@
+/* Shared borderless contract. Keep public landing-page palettes intact. */
+html.phi-brand :is(.card,[class$="-card"],[class*="-card "],.glass-card,.glass-container,.profile-modal-box,.phi-chat-window,.phi-privacy-banner,.modal-input,.phi-chat-input) {border:0!important}
+html.phi-brand :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) {border:0!important}
+html.phi-brand .enterprise-shell :is(.card,[class$="-card"],[class*="-card "],.glass-card,.glass-container),
+html.phi-brand:has(.enterprise-shell) .profile-modal-box {
+ background:var(--surface-card)!important;
+ box-shadow:var(--shadow-ambient);
+}
+html.phi-brand .enterprise-shell :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea),
+html.phi-brand:has(.enterprise-shell) .modal-input {
+ background:var(--surface-sunken)!important;
+ color:var(--text-primary)!important;
+ box-shadow:var(--shadow-sunken);
+}
+html.phi-brand :is(input,select,textarea,button):focus-visible {outline:2px solid var(--accent-ink)!important;outline-offset:3px}
+@media(max-width:800px){html.phi-brand :is(button,input:not([type="checkbox"]):not([type="radio"]),select){min-height:44px}}

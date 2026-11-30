@@ -22,6 +22,7 @@ export interface UserCompanyAssignment {
     company_id: string;
     role: 'admin' | 'member';
     is_default: boolean;
+    permissions?: Record<string, any>;
 }
 
 interface ProfileEditorModalProps {
@@ -49,6 +50,7 @@ export default function ProfileEditorModal({
     const [availableCompanies, setAvailableCompanies] = useState<CompanyOption[]>(companiesProp || []);
     const [companyAssignments, setCompanyAssignments] = useState<UserCompanyAssignment[]>([]);
     const [loadingCompanies, setLoadingCompanies] = useState(false);
+    const [permissionCompanyId,setPermissionCompanyId]=useState('');
 
     const defaultPermissions: Record<string, any> = {
         default_page: 'auto',
@@ -129,6 +131,7 @@ export default function ProfileEditorModal({
 
     useEffect(() => {
         setMounted(true); 
+        if (isOpen) setPermissionCompanyId('');
         if (record && isOpen) {
             const mergedPermissions = normalizeProfilePermissions(record.permissions, defaultPermissions);
 
@@ -182,6 +185,7 @@ export default function ProfileEditorModal({
                                 company_id: m.company_id,
                                 role: m.role === 'admin' ? 'admin' : 'member',
                                 is_default: Boolean(m.is_default),
+                                permissions: m.permissions || {},
                             }));
                         setCompanyAssignments(userRows);
                     }
@@ -198,6 +202,20 @@ export default function ProfileEditorModal({
         };
     }, [isOpen, companiesProp, record?.id, initialCompanyAssignments]);
 
+    const assignmentIds=companyAssignments.map(c=>c.company_id).join(',');
+    useEffect(()=>{
+        if (!isOpen) return;
+        if (!companyAssignments.some(c=>c.company_id===permissionCompanyId)) {
+            const first=companyAssignments[0];
+            setPermissionCompanyId(first?.company_id || '');
+            setForm(prev=>({...prev,permissions:normalizeProfilePermissions(first?.permissions || {},defaultPermissions)}));
+        }
+    },[isOpen,assignmentIds,permissionCompanyId]);
+    const selectPermissionCompany=(id:string)=>{
+        setCompanyAssignments(prev=>prev.map(c=>c.company_id===permissionCompanyId?{...c,permissions:form.permissions}:c));
+        setPermissionCompanyId(id);
+        setForm(prev=>({...prev,permissions:normalizeProfilePermissions(companyAssignments.find(c=>c.company_id===id)?.permissions || {},defaultPermissions)}));
+    };
     if (!isOpen || !mounted) return null;
 
     const toggleCompanyAssignment = (companyId: string) => {
@@ -215,6 +233,7 @@ export default function ProfileEditorModal({
                 {
                     company_id: companyId,
                     role: 'member',
+                    permissions: {},
                     is_default: prev.length === 0,
                 },
             ];
@@ -246,6 +265,7 @@ export default function ProfileEditorModal({
                 return {
                     company_id: c.id,
                     role: existing?.role || 'member',
+                    permissions: existing?.permissions || {},
                     is_default: c.id === preferredDefault,
                 };
             })
@@ -338,9 +358,9 @@ export default function ProfileEditorModal({
                 full_name: form.full_name,
                 role: form.role,
                 linked_partner_id: form.linked_partner_id,
-                permissions: form.permissions,
+                permissions: record?.permissions || {},
                 is_active: form.is_active,
-                company_assignments: companyAssignments,
+                company_assignments: companyAssignments.map(c=>c.company_id===permissionCompanyId?{...c,permissions:form.permissions}:c),
             };
 
             const method = isNewUser ? 'POST' : 'PUT';
@@ -351,10 +371,10 @@ export default function ProfileEditorModal({
             if (!res.ok) {
                 throw new Error(result.error || 'حدث خطأ غير معروف');
             }
-            
+
             showToast(`تم ${isNewUser ? 'إنشاء' : 'تحديث'} بيانات "${form.full_name}" بنجاح!`, "success");
             onSave(); 
-            
+
         } catch (error: any) {
             console.error("❌ API Error:", error);
             notify(`عذراً، تعذر الحفظ!\nالسبب: ${error.message}`);
@@ -443,7 +463,7 @@ export default function ProfileEditorModal({
                     background: #ffffff; border-radius: 14px; width: 62.5rem; max-width: 95vw; max-height: 90vh;
                     display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 40px 80px rgba(0,0,0,0.5);
                     direction: rtl; position: relative; z-index: 10; animation: scaleUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-                    border: 1px solid rgba(255,255,255,0.2);
+                    border: none;
                 }
                 .module-card { background: var(--surface-sunken); border-radius: 14px; padding: 1.375rem; margin-bottom: 0.9375rem; border: none; box-shadow: var(--shadow-sunken); transition: 0.2s; }
                 .module-card:hover { border-color: ${THEME.primary}; background: #ffffff; box-shadow: 0 10px 25px rgba(0,0,0,0.03); }
@@ -472,7 +492,7 @@ export default function ProfileEditorModal({
                 </div>
 
                 <div className="cinematic-scroll" style={{ overflowY: 'auto', padding: '1.875rem 2.5rem', flex: 1, background: '#ffffff' }}>
-                    
+
                     {/* بيانات المصادقة والملف الشخصي */}
                     <div style={{ background: 'var(--surface-sunken)', padding: '1.25rem', borderRadius: '14px', border: 'none', boxShadow: 'var(--shadow-sunken)', marginBottom: '1.875rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
@@ -667,7 +687,11 @@ export default function ProfileEditorModal({
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5625rem', borderBottom: '2px dashed #f1f5f9', paddingBottom: '0.9375rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
                             <span style={{ fontSize: 'var(--fs-xl)' }}><Lock size={17} aria-hidden="true" /></span>
-                            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 900, color: '#0f172a', margin: 0 }}>مصفوفة الوصول المتقدمة</h3>
+                            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 900, color: 'var(--text-primary)', margin: 0 }}>صلاحيات الشركة المحددة</h3>
+                            <select aria-label="الشركة التي تعدل صلاحياتها" value={permissionCompanyId} onChange={e=>selectPermissionCompany(e.target.value)} style={{minHeight:44,background:'var(--surface-sunken)',color:'var(--text-primary)',border:0}}>
+                              <option value="">اختر شركة مرتبطة</option>
+                              {companyAssignments.map(c=><option key={c.company_id} value={c.company_id}>{availableCompanies.find(x=>x.id===c.company_id)?.name || c.company_id}</option>)}
+                            </select>
                         </div>
                         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                             <button type="button" className="btn-all" onClick={() => applyPermissionPreset('operational')}>
@@ -684,7 +708,7 @@ export default function ProfileEditorModal({
                             </button>
                         </div>
                     </div>
-                    
+
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(25rem, 1fr))', gap: '0.9375rem' }}>
                         {Object.keys(form.permissions)
                             .filter((module) => module !== 'default_page' && form.permissions[module] && typeof form.permissions[module] === 'object')

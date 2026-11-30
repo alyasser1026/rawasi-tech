@@ -86,6 +86,7 @@ export const menuGroups = [
             { id: 'reports', title: 'التقارير الشاملة', icon: '📊', path: '/reports' }, 
             { id: 'import', title: 'استيراد البيانات', icon: '📥', path: '/import' },
             { id: 'companies', title: 'المنشآت والشركات', icon: '🏢', path: '/settings/companies' },
+            { id: 'accounting_periods', title: 'الفترات المحاسبية', icon: '🗓️', path: '/settings/accounting-periods' },
             { id: 'settings', title: 'إعدادات النظام', icon: '⚙️', path: '/settings' }, 
             { id: 'website-admin', title: 'إدارة الموقع والمتجر والعقارات', icon: '🌐', path: '/website-admin' },
             { id: 'departments', title: 'إدارة الإدارات والربط', icon: '🏛️', path: '/departments' },

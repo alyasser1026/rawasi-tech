@@ -90,6 +90,7 @@ function setup({ pathname = '/store', query = '', stayOnPage = true } = {}) {
     '@/lib/toast-context': { useToast: () => ({ showToast: (message, tone) => calls.toasts.push({ message, tone }) }) },
     '@/lib/roleRouter': { getDestinationForUser: () => '/Dashboard' },
     '@/lib/auth-feedback': feedbackExports,
+    '@/lib/company-permission-client': {companyScopedProfile: async profile => profile},
     '@/lib/client-device-info': { collectClientDeviceDetails: async () => ({ fixture: true }), rememberVisitorContact: value => calls.contacts.push(value) },
     '@/lib/audit': { logCustomAuditEvent: (...args) => calls.audit.push(args) },
   };

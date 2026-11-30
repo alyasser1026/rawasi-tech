@@ -54,7 +54,7 @@ async function sendTelegramAlert(quote: any) {
 
 export async function POST(req: Request) {
   try {
-    const rate = checkIpRateLimit(req, 'website-quotes', 10, 60_000);
+    const rate = await checkIpRateLimit(req, 'website-quotes', 10, 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'تم إرسال عدة طلبات في وقت قصير، يرجى المحاولة بعد دقيقة.' },

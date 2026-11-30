@@ -90,6 +90,7 @@ export default function TeamPage() {
                         company_id: m.company_id,
                         role: m.role === 'admin' ? 'admin' : 'member',
                         is_default: Boolean(m.is_default),
+            permissions: m.permissions || {},
                         name: comp.name,
                         code: comp.code,
                     });
@@ -99,14 +100,14 @@ export default function TeamPage() {
 
         } catch (err: any) {
             console.warn("⚠️ فشل جلب العلاقات، جاري المحاولة بدون الشركاء...", err);
-            
+
             // المحاولة الثانية (Fallback): جلب الملفات فقط
             try {
                 const { data: fallbackData, error: fallbackError } = await supabase
                     .from('profiles')
                     .select('*')
                     .order('created_at', { ascending: false });
-                
+
                 if (fallbackError) throw fallbackError;
                 setProfiles(fallbackData || []);
                 console.log("✅ تم جلب البيانات الأساسية بنجاح كبديل.");
@@ -218,7 +219,7 @@ export default function TeamPage() {
     // ==========================================
     return (
         <MasterPage title="إدارة الفريق والشركاء" subtitle="تحديد الرتب وتوزيع صلاحيات الوصول للمنصة بأمان">
-            
+
             {/* 🎨 Clean CSS Styles */}
             <style>{`
                 .users-grid {
@@ -251,7 +252,7 @@ export default function TeamPage() {
                     opacity: 0; transition: 0.4s;
                 }
                 .user-card:hover::before { opacity: 1; }
-                
+
                 .avatar {
                     width: 5.3125rem; height: 5.3125rem; border-radius: 50%;
                     border: 4px solid white; box-shadow: 0 10px 25px rgba(0,0,0,0.08);
@@ -276,7 +277,7 @@ export default function TeamPage() {
                     <span style={{ display: 'block', fontSize: 'var(--fs-3xl)', marginBottom: '0.9375rem' }}><Hourglass size={26} aria-hidden="true" /></span>
                     جاري تحميل هويات الكوادر...
                 </div>
-            
+
             /* 📭 Empty State */
             ) : profiles.length === 0 ? (
                 <div className="empty-state">
@@ -287,7 +288,7 @@ export default function TeamPage() {
                         انسخ رابط الدعوة وانطلق
                     </button>
                 </div>
-            
+
             /* 👥 Data State (Cards) */
             ) : (
                 <div className="users-grid">
@@ -300,7 +301,7 @@ export default function TeamPage() {
                             />
                             <h3 style={{ margin: 0, fontSize: 'var(--fs-xl)', fontWeight: 900, color: THEME.brand.coffee }}>{user.full_name || user.nickname || 'مستخدم غير مسمى'}</h3>
                             <p style={{ margin: '0.375rem 0 0 0', fontSize: 'var(--fs-sm)', color: '#94a3b8', fontWeight: 700 }}>{user.email || user.username}</p>
-                            
+
                             <div className="role-tag" style={{ 
                                 background: user.role === 'admin' ? '#fef3c7' : user.role === 'staff' ? '#dcfce7' : user.role === 'contractor' ? '#e0f2fe' : '#f1f5f9',
                                 color: user.role === 'admin' ? '#d97706' : user.role === 'staff' ? '#16a34a' : user.role === 'contractor' ? '#0369a1' : '#475569'

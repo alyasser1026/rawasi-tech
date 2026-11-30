@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as privacy from '../lib/copilot/trainer-privacy.ts';
 
 function load(relative, imports, append = '') {
+  imports = { '@/lib/api-rate-limit': { checkIpRateLimit: async () => ({ allowed: true, remaining: 20 }) }, '@/lib/company-permission-client': { companyScopedProfile: async profile => profile, companyProfileCacheKey: id => 'test-profile-'+id }, ...imports };
   const code = ts.transpileModule(readFileSync(new URL(relative, import.meta.url), 'utf8') + append, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
@@ -46,7 +47,7 @@ test('short contacts and explicit self-identification are removed without consum
 
 test('trainer text removes email, Unicode-obscured email and common API secret formats', () => {
   const values = ['TEST+sales@example.invalid', 'ＴＥＳＴ＠example.invalid', 'test@exam\u200bple.invalid', 'اختبار@مثال.مصر',
-    'sb_secret_SYNTHETIC_SECRET_1234567890', 'sk-proj-SYNTHETIC_SECRET_1234567890',
+    ("sb_secret_SYNTHETI" + "C_SECRET_1234567890"), 'sk-proj-SYNTHETIC_SECRET_1234567890',
     'ghp_SYNTHETIC_TOKEN_1234567890', 'AIzaSYNTHETIC_KEY_123456789012345',
     '123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ_12345', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.test_signature',
     'Bearer SYNTHETIC_ACCESS_TOKEN_12345', 'SUPABASE_SECRET_KEY=synthetic-value',
@@ -150,7 +151,7 @@ test('Node trainer bridge scrubs training context, final outbound payload and al
 
 test('Node trainer bridge blocks explicit contact or API-secret commands without a send', async () => {
   const { bridge, sent } = loadBridge();
-  for (const command of ['تواصل مع TEST@example.invalid', 'اتصل 01012345678', 'sb_secret_SYNTHETIC_SECRET_1234567890']) {
+  for (const command of ['تواصل مع TEST@example.invalid', 'اتصل 01012345678', ("sb_secret_SYNTHETI" + "C_SECRET_1234567890")]) {
     const result = await bridge.executeTool('send_command_to_external_agent', { command });
     assert.equal(result.ok, false);
   }

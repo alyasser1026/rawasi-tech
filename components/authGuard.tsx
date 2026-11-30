@@ -1,4 +1,6 @@
 "use client";
+import { useOptionalCompany } from '@/lib/CompanyContext';
+import { companyScopedProfile, companyProfileCacheKey } from '@/lib/company-permission-client';
 import { useEffect, useState, createContext, useContext, useMemo } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import LoadingScreen from '@/components/LoadingScreen';
@@ -78,6 +80,7 @@ const ROUTE_MODULE_MAP: Record<string, ModuleRequirement> = {
   '/reports': 'reports',
   '/import': 'import',
   '/settings': 'settings',
+  '/settings/accounting-periods': 'settings',
   '/settings/companies': ['companies', 'settings'],
   '/website-admin': 'settings',
   '/departments': 'settings',
@@ -155,11 +158,16 @@ export default function AuthGuard({ children, requiredRoles }: { children: React
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
+  const companyContext = useOptionalCompany();
+  const activeCompanyId = companyContext?.activeCompanyId;
+  const companyLoading = companyContext?.isLoading || false;
 
   useEffect(() => {
+    if (companyLoading) { setLoading(true); return; }
     const checkUser = async () => {
+      setLoading(true);
       if (!user) setLoading(true);
-      
+
       let session = null;
       try {
         const { data, error } = await supabase.auth.getSession();
@@ -190,7 +198,7 @@ export default function AuthGuard({ children, requiredRoles }: { children: React
 
       setUser(session.user);
 
-      const cacheKey = `phi_cached_profile_${session.user.id}`;
+      const cacheKey = companyProfileCacheKey(session.user.id);
       let cachedProfile: any = null;
       try {
         const raw = localStorage.getItem(cacheKey);
@@ -209,7 +217,7 @@ export default function AuthGuard({ children, requiredRoles }: { children: React
         return;
       }
 
-      const { data: profileData, error: profileErr } = await supabase
+      let { data: profileData, error: profileErr } = await supabase
         .from("profiles")
         .select("*")
         .eq("id", session.user.id)
@@ -230,6 +238,7 @@ export default function AuthGuard({ children, requiredRoles }: { children: React
       }
 
       if (profileData) {
+        profileData = await companyScopedProfile(profileData);
         try { localStorage.setItem(cacheKey, JSON.stringify(profileData)); } catch { /* ignore */ }
       }
       setProfile(profileData);
@@ -255,7 +264,7 @@ export default function AuthGuard({ children, requiredRoles }: { children: React
     });
 
     return () => authListener.subscription.unsubscribe();
-  }, [pathname, router]); 
+  }, [pathname, router, activeCompanyId, companyLoading]);
 
   const can = (moduleName: string, action: string) => {
     if (!profile) return false;

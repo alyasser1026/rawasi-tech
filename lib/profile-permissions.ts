@@ -5,7 +5,7 @@ const MODULE_ALIASES: Record<string, string> = {
   boq_budget: 'boqbudget',
   cost_allocation: 'costallocation',
 };
-const SETTINGS_NAV_MODULES = new Set(['website-admin', 'departments', 'bot-users']);
+const SETTINGS_NAV_MODULES = new Set(['website-admin', 'departments', 'bot-users', 'accounting_periods']);
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 function permissionObject(value: unknown): PermissionMap | null {

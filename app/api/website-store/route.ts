@@ -48,7 +48,7 @@ async function verifyAdminAuth(req: Request): Promise<boolean> {
 
 export async function POST(req: Request) {
   try {
-    const rate = checkIpRateLimit(req, 'website-store-order', 15, 60_000);
+    const rate = await checkIpRateLimit(req, 'website-store-order', 15, 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'تم استلام عدة طلبات متتالية؛ يرجى الانتظار دقيقة قبل إرسال طلب جديد.' },

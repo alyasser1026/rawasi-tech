@@ -9,15 +9,16 @@ const userId = '11111111-1111-4111-8111-111111111111';
 const otherId = '22222222-2222-4222-8222-222222222222';
 const companyId = '33333333-3333-4333-8333-333333333333';
 function load(path, imports = {}, env = { NEXT_PUBLIC_SUPABASE_URL: 'https://example.invalid', SUPABASE_SERVICE_ROLE_KEY: 'synthetic-test-key' }) {
+  imports = { '@/lib/CompanyContext': {useOptionalCompany:()=>null}, '@/lib/api-rate-limit': { checkIpRateLimit: async () => ({ allowed: true, remaining: 20 }) }, '@/lib/company-permission-client': { companyScopedProfile: async profile => profile, companyProfileCacheKey: id => 'test-profile-'+id }, ...imports };
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   });
   const exports = {};
-  runInThisContext(`(function(exports,require,process){${outputText}\n})`)(exports, name => {
+  runInThisContext(`(function(exports,require,process,document){${outputText}\n})`)(exports, name => {
     assert.ok(Object.hasOwn(imports, name), `Unmocked import ${name}`);
     return imports[name];
-  }, { env });
+  }, { env }, {body:{}});
   return exports;
 }
 const permissions = load('../lib/profile-permissions.ts');
@@ -102,26 +103,22 @@ test('the actual route guard uses the same aliases and accepts super_admin witho
   }
 });
 
-test('opening the real profile editor preserves existing permissions in its actual form state', () => {
-  let form;
-  const states = [];
-  const react = { useState(initial) { const index = states.length; states.push(initial); return [initial, next => {
-    states[index] = typeof next === 'function' ? next(states[index]) : next;
-    if (states[index]?.permissions) form = states[index];
-  }]; }, useEffect(fn) { fn(); } };
-  const component = load('../app/team/profileeditormodal.tsx', {
-    react, 'react/jsx-runtime': {}, 'react-dom': {}, '@/lib/theme': {}, '@/lib/toast-context': { useToast: () => ({ showToast() {} }) },
-    '@/components/SmartCombo': {}, '@/lib/admin-api': {}, 'lucide-react': {}, '@/lib/notify': {}, '@/lib/roleRouter': {},
-    '@/lib/profile-permissions': permissions,
+test('profile editor grants belong to selected company and do not inherit global permissions', () => {
+  let slot=0, effects=[], effectSlot=0;
+  const states=[],deps=[];
+  const same=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+  const react={useState(initial){const i=slot++;if(!(i in states))states[i]=initial;return[states[i],next=>{states[i]=typeof next==='function'?next(states[i]):next}];},useEffect(fn,d){const i=effectSlot++;if(!same(deps[i],d)){deps[i]=d;effects.push(fn);}}};
+  const jsx=(type,props)=>({type,props});
+  const component=load('../app/team/profileeditormodal.tsx',{
+    react,'react/jsx-runtime':{jsx,jsxs:jsx},'react-dom':{createPortal:n=>n},'@/lib/theme':load('../lib/theme.ts'),
+    '@/lib/toast-context':{useToast:()=>({showToast(){}})},'@/components/SmartCombo':{},'@/lib/admin-api':{},'lucide-react':{},'@/lib/notify':{},'@/lib/roleRouter':load('../lib/roleRouter.ts'),'@/lib/profile-permissions':permissions,
   });
-  component.default({ isOpen: true, record: { id: userId, permissions: {
-    projects: ['view', 'edit'], custom_module: { view: true }, boq_budget: { view: true }, cost_allocation: { view: true },
-  } }, companies: [{ id: companyId }], onSave() {}, onClose() {} });
-  assert.equal(form.permissions.projects.view, true);
-  assert.equal(form.permissions.projects.edit, true);
-  assert.equal(form.permissions.custom_module.view, true);
-  assert.equal(form.permissions.boqbudget.view, true);
-  assert.equal(form.permissions.costallocation.view, true);
+  const props={isOpen:true,record:{id:userId,permissions:{invoices:{post:true}}},companies:[{id:companyId,name:'TEST A'}],initialCompanyAssignments:[{company_id:companyId,role:'member',is_default:true,permissions:{projects:['view','edit'],custom_module:{view:true},boq_budget:{view:true}}}],onSave(){},onClose(){}};
+  for(let i=0;i<6;i++){slot=0;effectSlot=0;effects=[];component.default(props);if(!effects.length)break;for(const effect of effects)effect();}
+  const form=states.find(v=>v&&typeof v==='object'&&'full_name' in v);
+  assert.equal(form.permissions.projects.view,true);assert.equal(form.permissions.projects.edit,true);
+  assert.equal(form.permissions.custom_module.view,true);assert.equal(form.permissions.boqbudget.view,true);
+  assert.equal(form.permissions.invoices.post,false,'global profile grants must not leak into company');
 });
 
 function adminRoute({ rpcError = null } = {}) {
@@ -135,7 +132,9 @@ function adminRoute({ rpcError = null } = {}) {
   };
   const routes = load('../app/api/admin/users/route.ts', {
     'next/server': server,
+    '@/lib/profile-permissions': permissions,
     '@supabase/supabase-js': { createClient: () => client },
+    '@/lib/profile-permissions': permissions,
     '@/lib/admin-authorization': { authorizeAdminRequest: async () => ({ client, error: null }) },
   });
   return { routes, calls };
@@ -188,6 +187,7 @@ test('admin routes accept configured server URL/secret key and fail closed witho
     const calls = [];
     const routes = load('../app/api/admin/users/route.ts', {
       'next/server': server,
+    '@/lib/profile-permissions': permissions,
       '@supabase/supabase-js': { createClient(url, key) {
         calls.push({ url, key });
         return { from() { return { select() { return {
@@ -220,6 +220,7 @@ function storeRoute({ noConfig = false, saveError = null, savedId = 'saved-order
   };
   const routes = load('../app/api/website-store/route.ts', {
     'next/server': server,
+    '@/lib/profile-permissions': permissions,
     '@supabase/supabase-js': { createClient: () => client },
     '@/app/site/delivery-location': load('../app/site/delivery-location.ts'),
     '@/lib/store-order-telegram': { async sendStoreTelegramNotification(payload) { calls.notifications.push(payload); } },

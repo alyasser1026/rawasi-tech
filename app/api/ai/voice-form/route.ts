@@ -86,7 +86,7 @@ const MODAL_SCHEMAS: Record<string, string> = {
 
 export async function POST(req: Request) {
   try {
-    const rate = checkIpRateLimit(req, 'voice-form', 15, 60_000);
+    const rate = await checkIpRateLimit(req, 'voice-form', 15, 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
         { ok: false, error: 'تم تجاوز الحد المسموح من الطلبات الصوتية، انتظر دقيقة.' },

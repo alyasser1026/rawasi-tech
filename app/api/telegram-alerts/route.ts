@@ -55,7 +55,7 @@ export interface TechnicalAlertPayload {
 
 export async function POST(req: Request) {
   try {
-    const rate = checkIpRateLimit(req, 'telegram-alerts', 12, 60_000);
+    const rate = await checkIpRateLimit(req, 'telegram-alerts', 12, 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
         { ok: false, throttled: true, error: 'تم تجاوز حد تنبيهات الخطأ لكل دقيقة.' },

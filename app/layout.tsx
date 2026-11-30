@@ -1,6 +1,7 @@
 import "./phi-fonts.css";
 import "./globals.css";
 import "./phi-scale.css";
+import "./borderless-contract.css";
 import NextTopLoader from 'nextjs-toploader';
 import GlobalErrorBoundary from '../components/globalerrorboundary';
 import AppShellSwitch from '../components/AppShellSwitch';
@@ -48,7 +49,7 @@ export default function RootLayout({
           color: 'var(--text-primary, #f8fafc)' 
         }}
       >
-        
+
         <style dangerouslySetInnerHTML={{__html: `
           @media print { .no-print { display: none !important; } }
         `}} />
@@ -64,7 +65,7 @@ export default function RootLayout({
         <GlobalErrorBoundary>
             <AppShellSwitch>{children}</AppShellSwitch>
         </GlobalErrorBoundary>
-        
+
       </body>
     </html>
   );

@@ -84,8 +84,9 @@ export function createCopilotCompanyAccess({ supabaseUrl, publicKey, email, pass
       );
       if (!membership) return null;
 
-      const permissions = profile.permissions && typeof profile.permissions === 'object' && !Array.isArray(profile.permissions)
-        ? profile.permissions : {};
+      const scoped = await client.rpc('get_my_company_permissions');
+      if (scoped.error || scoped.data?.company_id !== company || !scoped.data.permissions || typeof scoped.data.permissions !== 'object' || Array.isArray(scoped.data.permissions)) return null;
+      const permissions = scoped.data.permissions;
       return {
         accessToken, companyId: company, userId: user.id, permissions,
         ...(typeof membership.name === 'string' && { companyName: membership.name }),

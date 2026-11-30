@@ -60,7 +60,7 @@ function fixture(overrides = {}) {
       },
       async rpc(name) {
         calls.push(['rpc', name]);
-        return { data: state.memberships, error: state.membershipError };
+        return name==='get_my_company_permissions' ? {data:{company_id:company,permissions:state.companyPermissions ?? {expenses:['view']}},error:state.scopedError} : { data: state.memberships, error: state.membershipError };
       },
     };
   };
@@ -95,7 +95,7 @@ test('returns the authenticated user and pinned company with profile permissions
     ['login', { email: 'bot@example.test', password: ' synthetic password ' }],
     ['getUser', state.loginSession.access_token],
     ['profile'],
-    ['rpc', 'get_user_accessible_companies'],
+    ['rpc', 'get_user_accessible_companies'], ['rpc','get_my_company_permissions'],
   ]);
 });
 
@@ -153,13 +153,14 @@ test('rejects inactive, admin and mismatched profiles, or unverified Auth users'
 test('verifies current permissions and membership on every request without signing in each time', async () => {
   const { resolve, state, calls } = fixture();
   assert.ok(await resolve());
-  state.profile.permissions = { labor: { view: true } };
-  assert.deepEqual((await resolve()).permissions, state.profile.permissions);
+  state.profile.permissions = { journal: { post: true } };
+  state.companyPermissions = { labor: { view: true } };
+  assert.deepEqual((await resolve()).permissions, state.companyPermissions);
   state.memberships = [];
   assert.equal(await resolve(), null);
   assert.equal(calls.filter(([name]) => name === 'login').length, 1);
   assert.equal(calls.filter(([name]) => name === 'getUser').length, 3);
-  assert.equal(calls.filter(([name]) => name === 'rpc').length, 3);
+  assert.equal(calls.filter(([name]) => name === 'rpc').length, 5);
 });
 
 test('refreshes a session near expiry and fails closed on a refresh failure', async () => {
@@ -186,5 +187,5 @@ test('coalesces concurrent sign-in and authorization checks', async () => {
   const results = await Promise.all([resolve(), resolve(), resolve()]);
   assert.ok(results.every(Boolean));
   assert.equal(calls.filter(([name]) => name === 'login').length, 1);
-  assert.equal(calls.filter(([name]) => name === 'rpc').length, 1);
+  assert.equal(calls.filter(([name]) => name === 'rpc').length, 2);
 });

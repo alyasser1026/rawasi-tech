@@ -165,7 +165,7 @@ function getCairoDateKey(date: Date): string {
 export async function POST(req: NextRequest) {
   try {
     assertVisitorOrigin(req);
-    if (!checkIpRateLimit(req, 'website-visitors', 60).allowed) {
+    if (!(await checkIpRateLimit(req, 'website-visitors', 60)).allowed) {
       return NextResponse.json({ ok: false, error: 'طلبات كثيرة؛ حاول لاحقًا.' }, { status: 429 });
     }
     const userAgent = req.headers.get('user-agent') || '';
@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
 
     if (lookupError) return NextResponse.json({ ok: false, error: 'تعذر تسجيل الزيارة.' }, { status: 503 });
     // New-session churn has a separate, tighter budget from legitimate heartbeat traffic.
-    if (!existing && !checkIpRateLimit(req, 'website-visitor-new-session', 10, 600_000).allowed) {
+    if (!existing && !(await checkIpRateLimit(req, 'website-visitor-new-session', 10, 600_000)).allowed) {
       return NextResponse.json({ ok: false, error: 'طلبات كثيرة؛ حاول لاحقًا.' }, { status: 429 });
     }
 

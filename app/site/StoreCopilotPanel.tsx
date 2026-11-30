@@ -209,7 +209,7 @@ function ProductCardItem({
     <div
       style={{
         background: '#ffffff',
-        border: '1px solid #e2e8f0',
+        border: 'none',
         borderRadius: '12px',
         padding: '9px',
         display: 'flex',
@@ -229,7 +229,7 @@ function ProductCardItem({
             height: '56px',
             objectFit: 'cover',
             borderRadius: '10px',
-            border: '1px solid #e2e8f0',
+            border: 'none',
             background: '#f8fafc',
             flexShrink: 0,
           }}
@@ -311,7 +311,7 @@ function ProductCardItem({
                 fontSize: '0.63rem',
                 background: '#f8fafc',
                 color: '#475569',
-                border: '1px solid #e2e8f0',
+                border: 'none',
                 borderRadius: '6px',
                 padding: '1px 6px',
               }}
@@ -333,7 +333,7 @@ function ProductCardItem({
             fontWeight: 800,
             padding: '5px 8px',
             borderRadius: '8px',
-            border: '1px solid #fed7aa',
+            border: 'none',
             background: feedback === 'supply' ? '#dcfce7' : '#fff7ed',
             color: feedback === 'supply' ? '#15803d' : '#c2410c',
             cursor: purchaseDisabled ? 'not-allowed' : 'pointer',
@@ -353,7 +353,7 @@ function ProductCardItem({
             fontWeight: 800,
             padding: '5px 8px',
             borderRadius: '8px',
-            border: '1px solid #bae6fd',
+            border: 'none',
             background: feedback === 'install' ? '#dcfce7' : '#f0f9ff',
             color: feedback === 'install' ? '#15803d' : '#0369a1',
             cursor: purchaseDisabled ? 'not-allowed' : 'pointer',
@@ -391,7 +391,7 @@ function ProductCardItem({
             fontWeight: 800,
             padding: '5px 8px',
             borderRadius: '8px',
-            border: '1px solid #cbd5e1',
+            border: 'none',
             background: '#ffffff',
             color: '#334155',
             cursor: disabled ? 'wait' : 'pointer',
@@ -998,7 +998,7 @@ export default function StoreCopilotPanel({
                 fontWeight: 800,
                 color: '#15803d',
                 background: '#dcfce7',
-                border: '1px solid #86efac',
+                border: 'none',
                 borderRadius: '8px',
                 padding: '3px 7px',
                 textDecoration: 'none',
@@ -1012,7 +1012,7 @@ export default function StoreCopilotPanel({
             disabled={sending}
             onClick={() => void sendMessage('أرغب في التحدث المباشر مع المهندس المختص بخصوص احتياجاتي')}
             style={{
-              border: '1px solid #fed7aa',
+              border: 'none',
               background: '#fff3ea',
               color: '#c75517',
               borderRadius: '8px',
@@ -1088,7 +1088,7 @@ export default function StoreCopilotPanel({
                 maxWidth: '94%',
                 background: isUser ? '#ea580c' : '#ffffff',
                 color: isUser ? '#ffffff' : '#0f172a',
-                border: isUser ? 'none' : '1px solid #e2e8f0',
+                border: isUser ? 'none' : 'none',
                 borderRadius: isUser ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
                 padding: '10px 12px',
                 boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)',
@@ -1165,7 +1165,7 @@ export default function StoreCopilotPanel({
                   style={{
                     marginTop: '9px',
                     background: '#f8fafc',
-                    border: '1px solid #cbd5e1',
+                    border: 'none',
                     borderRadius: '10px',
                     padding: '9px',
                     fontSize: '0.75rem',
@@ -1238,7 +1238,7 @@ export default function StoreCopilotPanel({
                           dispatchAddToCartEvent(m.estimate!.items, false);
                         }}
                         style={{
-                          border: '1px solid #fed7aa',
+                          border: 'none',
                           borderRadius: '8px',
                           padding: '5px 9px',
                           background: '#fff7ed',
@@ -1262,7 +1262,7 @@ export default function StoreCopilotPanel({
                     marginTop: '8px',
                     padding: '7px 10px',
                     background: '#f0fdf4',
-                    border: '1px solid #86efac',
+                    border: 'none',
                     borderRadius: '10px',
                     display: 'flex',
                     alignItems: 'center',
@@ -1300,7 +1300,7 @@ export default function StoreCopilotPanel({
                     marginTop: '9px',
                     padding: '10px',
                     background: '#f0fdf4',
-                    border: '1.5px solid #4ade80',
+                    border: 'none',
                     borderRadius: '10px',
                     fontSize: '0.75rem',
                   }}
@@ -1352,7 +1352,7 @@ export default function StoreCopilotPanel({
                           padding: '4px 9px',
                           borderRadius: '8px',
                           background: '#fff3ea',
-                          border: '1px solid #fed7aa',
+                          border: 'none',
                           color: '#c75517',
                           textDecoration: 'none',
                         }}
@@ -1373,7 +1373,7 @@ export default function StoreCopilotPanel({
             onSubmit={handleCheckoutSubmit}
             style={{
               background: '#ffffff',
-              border: '2px solid #ea580c',
+              border: 'none',
               borderRadius: '14px',
               padding: '12px',
               boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
@@ -1410,7 +1410,7 @@ export default function StoreCopilotPanel({
                   padding: '7px',
                   background: '#f8fafc',
                   borderRadius: '8px',
-                  border: '1px solid #e2e8f0',
+                  border: 'none',
                   fontSize: '0.74rem',
                   display: 'flex',
                   flexDirection: 'column',
@@ -1428,7 +1428,7 @@ export default function StoreCopilotPanel({
                         width: '24px',
                         height: '24px',
                         borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
+                        border: 'none',
                         background: '#ffffff',
                         fontWeight: 900,
                         cursor: 'pointer',
@@ -1445,7 +1445,7 @@ export default function StoreCopilotPanel({
                         width: '24px',
                         height: '24px',
                         borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
+                        border: 'none',
                         background: '#ffffff',
                         fontWeight: 900,
                         cursor: 'pointer',
@@ -1537,7 +1537,7 @@ export default function StoreCopilotPanel({
                 style={{
                   padding: '7px 9px',
                   borderRadius: '8px',
-                  border: '1px solid #cbd5e1',
+                  border: 'none',
                   fontSize: '0.76rem',
                   fontWeight: 700,
                 }}
@@ -1551,7 +1551,7 @@ export default function StoreCopilotPanel({
                 style={{
                   padding: '7px 9px',
                   borderRadius: '8px',
-                  border: '1px solid #cbd5e1',
+                  border: 'none',
                   fontSize: '0.76rem',
                   fontWeight: 700,
                 }}
@@ -1564,7 +1564,7 @@ export default function StoreCopilotPanel({
                 style={{
                   padding: '7px 9px',
                   borderRadius: '8px',
-                  border: '1px solid #cbd5e1',
+                  border: 'none',
                   fontSize: '0.76rem',
                   fontWeight: 700,
                 }}
@@ -1577,7 +1577,7 @@ export default function StoreCopilotPanel({
                 style={{
                   padding: '7px 9px',
                   borderRadius: '8px',
-                  border: '1px solid #cbd5e1',
+                  border: 'none',
                   fontSize: '0.76rem',
                   fontWeight: 700,
                 }}
@@ -1596,7 +1596,7 @@ export default function StoreCopilotPanel({
               style={{
                 padding: '7px 9px',
                 borderRadius: '8px',
-                border: '1px solid #cbd5e1',
+                border: 'none',
                 fontSize: '0.76rem',
                 fontWeight: 700,
               }}
@@ -1632,7 +1632,7 @@ export default function StoreCopilotPanel({
             style={{
               alignSelf: 'flex-end',
               background: '#ffffff',
-              border: '1px solid #e2e8f0',
+              border: 'none',
               borderRadius: '14px 14px 14px 4px',
               padding: '8px 12px',
               fontSize: '0.78rem',
@@ -1657,7 +1657,7 @@ export default function StoreCopilotPanel({
                   fontWeight: 800,
                   padding: '5px 10px',
                   borderRadius: '999px',
-                  border: '1px solid #fed7aa',
+                  border: 'none',
                   background: '#ffffff',
                   color: '#c75517',
                   cursor: 'pointer',

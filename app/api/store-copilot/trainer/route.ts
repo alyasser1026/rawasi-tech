@@ -1,3 +1,4 @@
+import { checkIpRateLimit } from '@/lib/api-rate-limit';
 /**
  * app/api/store-copilot/trainer/route.ts
  * نقطة النهاية المقيدة للإيجنت الخارجي:
@@ -44,29 +45,6 @@ const MAX_PENDING_PROPOSALS = 30;
 const VALID_SYNONYM_TYPES = new Set(['slang', 'brand', 'product', 'category']);
 const VALID_CAT_SET = new Set<string>(PRODUCT_CATEGORIES.map((c) => c.id));
 
-const rateGlobal = globalThis as typeof globalThis & {
-  __phiCopilotTrainerRateMap?: Map<string, number[]>;
-};
-
-function getRateMap(): Map<string, number[]> {
-  if (!rateGlobal.__phiCopilotTrainerRateMap) {
-    rateGlobal.__phiCopilotTrainerRateMap = new Map<string, number[]>();
-  }
-  return rateGlobal.__phiCopilotTrainerRateMap;
-}
-
-function checkRateLimit(key: string): boolean {
-  const now = Date.now();
-  const map = getRateMap();
-  const list = (map.get(key) || []).filter((ts) => now - ts < RATE_WINDOW_MS);
-  if (list.length >= RATE_MAX_REQUESTS) {
-    map.set(key, list);
-    return false;
-  }
-  list.push(now);
-  map.set(key, list);
-  return true;
-}
 
 function extractClientIp(req: Request): string {
   const xff = req.headers.get('x-forwarded-for');
@@ -199,7 +177,7 @@ export async function GET(req: Request) {
     return trainerJson({ ok: false, error: auth.error }, { status: auth.status });
   }
 
-  if (!checkRateLimit(`trainer_get:${extractClientIp(req)}`)) {
+  if (!(await checkIpRateLimit(req, 'trainer_get', RATE_MAX_REQUESTS, RATE_WINDOW_MS)).allowed) {
     return trainerJson(
       { ok: false, error: 'تم تجاوز الحد الأقصى لطلبات القراءة في الدقيقة.' },
       { status: 429 }
@@ -275,7 +253,7 @@ export async function POST(req: Request) {
     return trainerJson({ ok: false, error: auth.error }, { status: auth.status });
   }
 
-  if (!checkRateLimit(`trainer_post:${extractClientIp(req)}`)) {
+  if (!(await checkIpRateLimit(req, 'trainer_post', RATE_MAX_REQUESTS, RATE_WINDOW_MS)).allowed) {
     return trainerJson(
       { ok: false, error: 'تم تجاوز الحد الأقصى لمحاولات الإرسال في الدقيقة.' },
       { status: 429 }

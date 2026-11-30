@@ -1,11 +1,12 @@
 "use client";
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { supabase } from './supabase';
+import { useOptionalCompany } from './CompanyContext';
 import { hasModulePermission, isActivePlatformAdmin } from './profile-permissions';
 
 const PermissionsContext = createContext<any>(null);
 
-const profileCacheKey = (uid: string) => `phi_cached_profile_${uid}`;
+import { companyScopedProfile, companyProfileCacheKey as profileCacheKey } from './company-permission-client';
 
 function readCachedProfile(uid: string): any | null {
     if (typeof window === 'undefined') return null;
@@ -27,6 +28,8 @@ function writeCachedProfile(uid: string, profileData: any): void {
 }
 
 export const PermissionsProvider = ({ children }: { children: React.ReactNode }) => {
+    const companyContext=useOptionalCompany();
+    const activeCompanyId=companyContext?.activeCompanyId;
     const [permissions, setPermissions] = useState<any>(null);
     const [role, setRole] = useState<string>('client');
     const [loading, setLoading] = useState(true);
@@ -77,8 +80,10 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
                         .single();
 
                     if (!error && data && isMounted) {
-                        writeCachedProfile(currentUser.id, data);
-                        applyProfile(currentUser, data);
+                        const scoped = await companyScopedProfile(data);
+                        if (!isMounted) return;
+                        writeCachedProfile(currentUser.id, scoped);
+                        applyProfile(currentUser, scoped);
                     }
                 } else if (isMounted) {
                     setLoading(false);
@@ -108,7 +113,7 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
             isMounted = false;
             authListener.subscription.unsubscribe();
         };
-    }, []);
+    }, [activeCompanyId]);
 
     const can = (moduleName: string, actionName: string) => {
         if (profile?.is_active === false) return false;

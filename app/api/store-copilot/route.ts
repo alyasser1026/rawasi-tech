@@ -1,3 +1,4 @@
+import { checkIpRateLimit } from '@/lib/api-rate-limit';
 /**
  * app/api/store-copilot/route.ts
  * نقطة النهاية الرسمية لكوبايلوت متجر فاي تك الذكي:
@@ -85,37 +86,6 @@ const GROQ_MODELS = [
   'qwen/qwen3.8-27b',
 ].filter(Boolean);
 
-const rateGlobal = globalThis as typeof globalThis & {
-  __phiCopilotRateMap?: Map<string, number[]>;
-};
-
-function getRateMap(): Map<string, number[]> {
-  if (!rateGlobal.__phiCopilotRateMap) {
-    rateGlobal.__phiCopilotRateMap = new Map<string, number[]>();
-  }
-  return rateGlobal.__phiCopilotRateMap;
-}
-
-function checkRateLimit(key: string): boolean {
-  const map = getRateMap();
-  const now = Date.now();
-  const cutoff = now - RATE_WINDOW_MS;
-  const recent = (map.get(key) || []).filter((ts) => ts > cutoff);
-  if (recent.length >= RATE_MAX_REQUESTS) {
-    map.set(key, recent);
-    return false;
-  }
-  recent.push(now);
-  map.set(key, recent);
-
-  // تنظيف دوري للمفاتيح القديمة لمنع نمو الذاكرة
-  if (map.size > 2000) {
-    for (const [k, list] of map.entries()) {
-      if (list.every((ts) => ts <= cutoff)) map.delete(k);
-    }
-  }
-  return true;
-}
 
 function extractClientIp(req: Request): string {
   const xff = req.headers.get('x-forwarded-for') || '';
@@ -557,9 +527,8 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as CopilotRequestBody;
     const sessionId = normalizeSessionId(body.sessionId);
-    const rateKey = `${extractClientIp(req)}:${sessionId}`;
 
-    if (!checkRateLimit(rateKey)) {
+    if (!(await checkIpRateLimit(req, 'store-copilot', RATE_MAX_REQUESTS, RATE_WINDOW_MS)).allowed) {
       return NextResponse.json(
         {
           ok: false,

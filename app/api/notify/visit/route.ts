@@ -13,7 +13,7 @@ export const runtime = 'nodejs';
 export async function POST(req: NextRequest) {
   try {
     assertVisitorOrigin(req);
-    const rate = checkIpRateLimit(req, 'notify-visit', 20, 60_000);
+    const rate = await checkIpRateLimit(req, 'notify-visit', 20, 60_000);
     if (!rate.allowed) {
       return NextResponse.json({ ok: false, error: 'too many requests' }, { status: 429 });
     }

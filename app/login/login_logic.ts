@@ -1,4 +1,5 @@
 "use client";
+import { companyScopedProfile } from '@/lib/company-permission-client';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -54,7 +55,7 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { showToast } = useToast();
-  
+
   const [isSignUp, setIsSignUp] = useState(false);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -110,7 +111,7 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
               .select('id, role, is_admin, linked_partner_id, permissions')
               .eq('id', session.user.id)
               .maybeSingle();
-            target = getDestinationForUser(profile, portalParam);
+            target = getDestinationForUser(profile ? await companyScopedProfile(profile) : profile, portalParam);
             if (target === '/profile') {
               target = '/';
             }
@@ -132,7 +133,7 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
       if (emailField?.value && !email) setEmail(emailField.value);
       if (passField?.value && !password) setPassword(passField.value);
     };
-    
+
     const intervals = [100, 500, 1000, 2000].map(t => setTimeout(syncFields, t));
     return () => intervals.forEach(t => clearTimeout(t));
   }, [email, password]);
@@ -157,7 +158,8 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
   const emailRedirectTo = () => {
     const authOrigin = resolvePublicAuthOrigin(
       window.location.origin,
-      typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_SITE_URL : undefined
+      typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_SITE_URL : undefined,
+      typeof process !== 'undefined' && process.env.NODE_ENV === 'production'
     );
     return getAuthEmailRedirectTo(
       authOrigin,
@@ -195,11 +197,11 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitPending.current || resendPending.current) return;
-    
+
     if (!email.trim() || !password) {
       return showToast('الرجاء إدخال اسم المستخدم / البريد الإلكتروني وكلمة المرور', 'warning');
     }
-    
+
     if (isSignUp) {
       if (!fullName.trim()) return showToast('يرجى إدخال الاسم الكامل', 'warning');
       if (!phone.trim() || phone.replace(/\D/g, '').length < 8) return showToast('يرجى إدخال رقم الجوال بشكل صحيح', 'warning');
@@ -277,10 +279,10 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
           }
           return;
         }
-        
+
         showToast('تم إنشاء الحساب بنجاح! يمكنك تسجيل الدخول الآن.', 'success');
         setIsSignUp(false); setPhone(''); setPassword(''); setIsLoading(false);
-        
+
       } else {
         // 🔑 دعم تسجيل الدخول باسم المستخدم أو البريد الإلكتروني
         let loginEmail = email.trim();
@@ -307,7 +309,7 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
         if (error) throw error;
         if (!data.user || !data.session) throw new Error('لم تُنشأ جلسة تسجيل الدخول. يرجى المحاولة مرة أخرى.');
         setConfirmationEmail('');
-        
+
         // تسجيل حركة الدخول في سجل المراقبة
         if (data.session) {
           import('@/lib/audit').then(({ logCustomAuditEvent }) => {
@@ -327,7 +329,7 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
               .eq('id', data.user.id)
               .maybeSingle();
 
-            destination = getDestinationForUser(profile, portalParam);
+            destination = getDestinationForUser(profile ? await companyScopedProfile(profile) : profile, portalParam);
             if (destination === '/profile') {
               destination = '/Dashboard';
             }
@@ -348,7 +350,7 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
           email: resolvedEmail,
         });
         const deviceDetails = await collectClientDeviceDetails(false).catch(() => ({}));
-        
+
         router.refresh(); 
 
         // 🔔 إشعار فوري على تلغرام بتسجيل الدخول الناجح
@@ -362,7 +364,7 @@ export function useLoginLogic(options: UseLoginLogicOptions = {}) {
           deviceDetails,
           accessToken: data.session.access_token,
         });
-        
+
         if (shouldRedirectToPortal) {
           showToast('تم تسجيل الدخول بنجاح! جاري تحويلك لبوابة النظام...', 'success');
           setTimeout(() => {
