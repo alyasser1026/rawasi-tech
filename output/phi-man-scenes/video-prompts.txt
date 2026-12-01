@@ -1,0 +1,109 @@
+PHI MAN — FOUR CONSTRUCTION SCENES
+Execution prompts and reference map
+
+المراجع اكتملت. هذا الملف يحتوي برومبتات وخطة حركة؛ لا يحتوي فيديوهات مولَّدة.
+أرقام الصور المذكورة أدناه تخص ترتيب دفعة الصور الأربع عشرة، وليست أسماء image_0 أو image_13 القديمة.
+
+REFERENCE MAP
+
+Character identity for all scenes:
+C:/Users/mooya/Downloads/Gemini_Generated_Image_7r69wc7r69wc7r69.jpg
+Use this as an identity/action reference sheet, never as the opening video frame.
+
+Scene 1 — clean start (previous attachment #10):
+C:/Users/mooya/Downloads/WhatsApp Image 2026-11-30 at 6.48.17 AM (1).jpeg
+Overlay/end-state guide (previous attachment #3):
+C:/Users/mooya/Downloads/photo_2026-11-30_20-05-58.jpg
+
+Scene 2 — clean start (previous attachment #11):
+C:/Users/mooya/Downloads/WhatsApp Image 2026-11-30 at 6.48.17 AM (2).jpeg
+Overlay/end-state guide (previous attachment #9):
+C:/Users/mooya/Downloads/photo_2026-11-30_20-05-33.jpg
+The guide has an orange label reading «سوك». The original scene brief calls for «زاوية» there. This pack follows the brief: orange «زاوية», green «سوك», cyan «خط الوزرة».
+
+Scene 3 — clean start (latest attachment):
+C:/Users/mooya/AppData/Local/Temp/codex-clipboard-7bd15fd2-eb2d-4902-81e5-cf8e8fe04831.jpg
+Overlay/end-state guide (previous attachment #8):
+C:/Users/mooya/Downloads/photo_2026-11-30_20-05-40.jpg
+The clean and marked photographs show the same worker/site with a small pose/framing difference. Preserve the clean photograph's geometry; transfer only the intended architectural paths from the guide, rather than morphing the whole image into the marked version.
+
+Scene 4 — clean start, long roller pole version (previous attachment #14):
+C:/Users/mooya/Downloads/WhatsApp Image 2026-11-30 at 6.48.18 AM (2).jpeg
+Overlay/end-state guide (previous attachment #6):
+C:/Users/mooya/Downloads/photo_2026-11-30_20-05-47.jpg
+This is the chosen roller-pole reference pair. The separate scaffold photographs show a different action and must not be mixed into this shot.
+
+PREPARATION AND SHARED SETTINGS
+
+Target delivery: 9:16 vertical, 24 fps. Suggested duration: 6 seconds per scene.
+The originals are not native 9:16. Prepare the composition before animation, retaining the worker, his tool, the architectural corner/door edge and the relevant floor or ceiling junction. Do not stretch the image or silently remove important features with a centre crop. Scene 4 especially needs careful vertical reframing because its source is landscape.
+
+Prepare consistent first/end composites with a SINGLE Phi Man. The supplied clean photographs do not yet contain him; the marked guides do not contain him either. Keep his initial and final positions consistent in perspective, scale and lighting.
+
+CRAFT MOTION — PUTTY / SKIM-COAT BLADES, SCENES 1–3
+
+Replace generic repeated scraping with one readable craft cycle. The angle targets below are the user's approximate motion brief, measured between the flat metal blade and the wall plane, not between the forearm and the wall. They are not universal product specifications.
+
+For a six-second shot, start with the actual working blade already carrying a modest, even amount of compound along its working edge. Do not invent a second loading knife or a tool swap. Show one controlled spreading pass at approximately 30 degrees to the wall, a brief lift and reposition, then one smoothing / excess-removal pass at approximately 45–60 degrees with light, even pressure. Let the shoulder and elbow lead the stroke while the wrist makes small angle adjustments. Keep the working edge in actual contact with the wall during each pass; reduce camera drift so this contact is visible.
+
+On a conventional hand knife whose design permits it, place the index and middle fingers on the back of the metal blade to regulate pressure, with the remaining fingers supporting its actual grip. Preserve plausible fingers and hand anatomy. On the broad rectangular two-handed tool in scene 3, retain its existing grip/body design and both-hand hold; distribute pressure through that tool's actual support points rather than forcing fingers through the handle or changing the tool into a conventional knife.
+
+Leave a local, thin, continuous wet strip behind the spreading edge. During the smoothing pass, a small amount of excess collects visibly on the working blade rather than disappearing. Where passes meet, use a small overlap and gradually reduce pressure at the finishing edge. Finish each stroke by easing off pressure and progressively lifting the blade clear. Lift before repositioning; do not scrub rapidly back and forth while pressed flat against the wall. Allow only subtle flex consistent with the actual metal tool. No exaggerated rubber-like bending or sudden whole-wall transformation.
+
+Suggested motion timing, not a mandatory real-world work rate: 0.0–2.2 seconds spreading; 2.2–2.8 seconds lift/reposition; 2.8–4.8 seconds smoothing; 4.8–6.0 seconds gentle release and final hold. Keep the existing overlay/mascot cues independent. If the shot must also show loading and wiping the blade clean, allow a longer shot rather than speeding up the craft cycle. When cleaning is shown, wipe compound onto the existing hawk/pan, not onto the floor. Keep the blade free of dried lumps that would score the wet surface.
+
+Technical reference: USG's Sheetrock installation and finishing guide describes keeping the blade clean to avoid scratches and gives a 45-degree knife angle for its specified joint-finishing operation. It does not establish a universal 30 / 45–60-degree rule for all wall fillers or tool designs:
+https://www.usg.com/content/dam/USG_Marketing_Communications/united_states/product_promotional_materials/finished_assets/sheetrock-gypsum-panels-installation-guide-en-J371.pdf
+
+IDENTITY LOCK — append to each generation prompt:
+Use the supplied Phi Man action sheet as the exact identity reference. Keep his oversized dark construction helmet with orange rim and Phi symbol, glossy black digital face, expressive warm luminous eyes and mouth, black technical armour, orange circuit-like accents, orange cape, gloves, boots and tool belt. Preserve his stylised head-to-body proportions throughout. Show only one character. Keep his feet grounded with scene-matched contact shadows and lighting. Retain the real worker's face, clothing and tool. Keep architecture, openings, wall planes, bucket, rubble and background fixed in shape and location. Restrained camera motion; stable perspective and natural material textures.
+
+For precise Arabic lettering and timing, render the worker/mascot motion as the video plate and composite the scan, traced lines, arrows and labels afterward. Track architectural paths to the moving camera. Do not expect a video model's text rendering alone to guarantee exact Arabic spelling or label stability. If overlays are generated directly, the following are target instructions, not a guarantee of the result.
+
+SCENE 1 — WALL CORNER / THUMBS UP
+
+9:16 vertical cinematic construction-site shot based strictly on the supplied clean wall-corner photograph. Suggested duration 6 seconds, 24 fps. A very slow camera push-in, reaching approximately five percent by the end, with tiny natural handheld drift and restrained lens breathing. Reduce camera drift during blade contact. The worker in the orange safety vest remains standing beside the doorway, with his feet planted. Starting from his raised-arm pose, he makes one short, continuous upward compound-spreading pass, lifts the blade to reposition, then makes one controlled smoothing pass on the same accessible wall area, following the CRAFT MOTION specification. Keep the actual working blade, its grip and his identity/clothing consistent. Do not move the tool through the corner or across the doorway opening.
+
+Place one Phi Man in the available right foreground, clear of the worker, bucket, doorway and traced architectural edges. He begins by checking a small cyan holographic hand-held pad held in his left hand. He briefly looks from the pad to the work, nods once, then gives a calm, firm thumbs-up toward the viewer with his right hand. Keep the pad supported in his left hand throughout; his fingers, wrist and elbow articulate naturally. His cape makes only tiny movements appropriate to still indoor air. Maintain his reference-sheet appearance and stylised proportions.
+
+Overlay choreography: at 0.4 seconds, a thin orange scan band sweeps downward across the wall. Draw the orange vertical corner path top-to-bottom, then the green doorway-edge path, then the cyan wall-base path, following the marked guide and the actual perspective. A bright leading edge and restrained bloom reveal each path. After each path completes, its dark label box and arrow appear with a short, subtle scale overshoot: orange «زاوية», green «سوك», cyan «خط الوزرة». Keep the paths anchored to the site while the camera moves. Hold the completed annotation and thumbs-up at the end. Preserve the existing site lighting with gentle film grain. No additional captions or objects.
+
+SCENE 2 — DOOR EDGE / PAD INSPECTION
+
+9:16 vertical cinematic shot based strictly on the supplied clean photograph of the orange-vested worker at the doorway, with steps visible behind him. Suggested duration 6 seconds, 24 fps. Tiny handheld drift and a very small leftward camera move. Preserve the original layout and framing landmarks.
+
+The worker stands in front of the doorway, not on the stairs. He keeps his plaster hawk supported and nearly level in one hand. The other hand uses the existing knife for one short upward spreading pass, a clear lift/reposition, and one smoothing pass on the same side of the doorway edge, following the CRAFT MOTION specification. Begin with the knife already loaded so the six-second shot can show the finishing sequence without rushed loading. Preserve the natural reach of his arm and the placement of his feet. Keep the working edge on the actual wall plane; do not sweep it through the doorway or wrap the blade around the corner. The steps and dark opening behind him remain unchanged.
+
+One Phi Man stands in a clear foreground area without blocking the worker's hands or the foreground edge. He looks between the doorway edge and his cyan holographic pad, taps the interface once or twice with deliberate fingers, then raises his gaze to inspect the work. Keep the device supported in his other hand. Use subtle head movement, a grounded stance and minimal cape motion. Preserve his exact reference-sheet identity and stylised proportions.
+
+Overlay choreography: at 0.4 seconds, a quick orange scan passes across the frame. Reveal the green foreground door-edge path top-to-bottom; then reveal the orange background vertical path and the cyan wall-base path, anchored to their actual surfaces. Do not invent extra traced stair edges. Use the marked guide for placement while following this label convention: green «سوك», orange «زاوية», cyan «خط الوزرة». Each dark label box and its arrow pop in after its line completes, with an approximately 0.2-second restrained spring animation. Keep all labels readable and stable through the final hold. Natural site shadows and restrained film grain; no additional text.
+
+SCENE 3 — LOW WALL FINISHING / INSPECTION
+
+9:16 vertical cinematic shot starting from the supplied clean photograph of the white-capped worker in the yellow reflective vest. Suggested duration 6 seconds, 24 fps. A gentle low-angle camera float and an extremely slow push-in. Keep the wall corner, unfinished ground, material bucket and worker's proportions consistent with the clean photograph.
+
+The worker remains in his existing bent-knee, forward-leaning stance, with both feet on the ground. He is not kneeling on the floor. Preserve the broad rectangular tool and its two-handed hold exactly as shown in the source. He makes one short, smooth spreading pass across the reachable lower wall, clearly lifts/repositions, then makes one light smoothing pass over the same patch, following the CRAFT MOTION specification as appropriate to that tool's actual grip. Coordinate both hands to keep pressure even; do not replace the tool with a one-handed knife or force a conventional knife finger grip onto it. Allow tiny natural shoulder and wrist adjustments. Keep the bucket, its contents and surrounding rubble stationary, with only a local thin compound change on the worked patch.
+
+One Phi Man occupies a clear floor area toward the right without obscuring the worker, bucket or wall-base path. Compose the prepared frame to accommodate him at approximately adult standing height in the scene while retaining his stylised head-to-body proportions. He inspects the lower corner with a slight forward lean and a small weight shift. Holding his cyan holographic pad in his left hand, he makes a restrained downward indication with his right hand, then looks back to the pad. Maintain his exact reference identity and grounded feet. Keep cape movement subtle.
+
+Overlay choreography: at 0.3 seconds, a thin scan band sweeps through the scene. Reveal the orange wall-corner path, green foreground outer-edge path and cyan wall-base path, following the intended locations in the marked guide while preserving the geometry of the clean image. The cyan path follows the wall base in perspective; do not bend it around individual pieces of rubble or invent a new floor level. Dark label boxes and arrows appear as each path completes: «زاوية», «سوك», «خط الوزرة». Keep the annotation tracked and stable. A few faint dust motes may catch the existing light, without generating a dust cloud. End with a calm inspection hold. No extra text.
+
+SCENE 4 — CEILING / LONG ROLLER POLE
+
+9:16 vertical cinematic shot prepared from the chosen clean ceiling photograph showing the worker with a long red roller pole. Suggested duration 6 seconds, 24 fps. A very slow upward camera tilt with tiny handheld micro-movements, retaining both the worker and the wall-ceiling junction. Preserve the room's existing openings, ceiling boards, seams, wiring and lighting.
+
+The worker remains in his actual position on the floor and uses the long pole to make one short, steady roller stroke along the ceiling. His hands adjust minimally on the pole, with natural shoulder and elbow motion. Keep the pole straight and its length stable; the roller remains in plausible contact with the ceiling. Do not turn this into the separate scaffold-worker scene.
+
+One Phi Man stands grounded in a clear lower-right foreground area at approximately adult standing height in the scene, retaining his stylised head-to-body proportions. He looks upward toward the ceiling junction, glances at his cyan holographic pad, nods slightly and adjusts the pad in his hands. His orange cape drapes naturally with only tiny motion. Preserve his reference-sheet appearance.
+
+Overlay choreography: at 0.4 seconds, a wide but faint orange scan band passes across the upper image. Draw the yellow ceiling-perimeter guide along the paths and turns shown in the marked reference, followed by the orange back-right vertical corner path and the green left foreground outer-edge path, both drawing downward along the actual architecture. Dark label boxes and arrows appear crisply with a small scale overshoot: yellow «خط الشادو جاب», orange «زاوية», green «سوك». Treat the yellow path as a graphic annotation: do not generate or cut a physical recessed channel into the real ceiling. Maintain architectural tracking and readable Arabic during the camera tilt, with a completed final hold. Natural site lighting and restrained film grain; no extra captions.
+
+FINAL CHECKS
+
+1. Same Phi Man identity in every shot; no reference-sheet layout, duplicate characters or unrelated props.
+2. Worker motions match the selected originals: raised wall stroke, doorway edge, bent-knee float work, long-pole ceiling rolling.
+3. Arabic labels retain the exact approved spelling and colour convention.
+4. Lines remain attached to the architecture; labels and arrows do not drift.
+5. No transformation of the site into a finished room and no deformation of tools, limbs, buckets, doorways or ceiling.
+6. Confirm the selected paths remain visible in the final 9:16 composition before generating motion.
+7. Scenes 1–3 show a deliberate spread/lift/smooth/release cycle, believable blade contact and pressure, and compound collecting on the blade. No rapid rubbing, phantom loading, disappearing excess or changes to the photographed tool. Scene 4 retains its roller-pole action.

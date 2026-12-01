@@ -116,6 +116,7 @@ export const DEPARTMENTS: DepartmentDef[] = [
       'تقرير أداء أسبوعي وإسناد UTM للمبيعات',
     ],
     appRoutes: [
+      { label: 'قسم التسويق واستوديو الإنتاج', path: '/website-admin/marketing' },
       { label: 'لوحة المتجر والمحتوى', path: '/website-admin' },
       { label: 'المتجر العام', path: '/store' },
     ],

@@ -36,6 +36,7 @@ import {
 import Product4DSpinViewer from '../site/Product4DSpinViewer';
 import StoreCopilotAdminTab from './StoreCopilotAdminTab';
 import WebsiteVisitorsTab from './WebsiteVisitorsTab';
+import MarketingAdminTab from './MarketingAdminTab';
 
 const MAINTENANCE_CATEGORIES = PRODUCT_CATEGORIES.map((c) => ({
   id: c.id,
@@ -68,6 +69,7 @@ type Content = {
 };
 
 const TABS = [
+  { id: 'marketing', label: '📣 قسم التسويق' },
   { id: 'products', label: '📦 المنتجات والعروض' },
   { id: 'properties', label: '🏢 عروض العقارات' },
   { id: 'maintenance', label: '🛠️ التنفيذ والصيانة' },
@@ -2568,6 +2570,8 @@ export default function WebsiteAdminPage() {
               </div>
             </>
           )}
+
+          {tab === 'marketing' && <MarketingAdminTab />}
 
           {tab === 'visitors' && <WebsiteVisitorsTab onOnlineCountChange={setOnlineVisitorsCount} />}
 
