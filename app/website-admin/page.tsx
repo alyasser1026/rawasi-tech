@@ -264,6 +264,14 @@ const RECOMMENDATIONS: {
 
 export default function WebsiteAdminPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('products');
+  useEffect(() => {
+    try {
+      const qTab = new URLSearchParams(window.location.search).get('tab');
+      if (qTab && TABS.some((t) => t.id === qTab)) {
+        setTab(qTab as (typeof TABS)[number]['id']);
+      }
+    } catch {}
+  }, []);
   const [onlineVisitorsCount, setOnlineVisitorsCount] = useState(0);
   const [c, setC] = useState<Content>(defaults());
   const [loading, setLoading] = useState(true);
@@ -791,6 +799,9 @@ export default function WebsiteAdminPage() {
           </p>
         </div>
         <div className="wa-actions">
+          <Link href="/website-admin/marketing" className="wa-btn">
+            📣 استوديو التسويق ↗
+          </Link>
           <Link href="/" target="_blank" className="wa-btn">
             الرئيسية ↗
           </Link>
@@ -2811,7 +2822,7 @@ const CSS = `
   --ok: #15803d;
   --bad: #dc2626;
   padding: 20px;
-  max-width: 1140px;
+  max-width: 1280px;
   margin: 0 auto;
   color: var(--ink);
   font-family: inherit;
@@ -2834,10 +2845,10 @@ html[data-mode="dark"] .wa{
 .wa-btn:disabled{opacity:.5;cursor:not-allowed}.wa-primary{background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:0 6px 16px -6px rgba(199,85,23,.45)}.wa-danger{color:var(--bad);border-color:rgba(220,38,38,.28);background:rgba(220,38,38,.05);align-self:end}
 .wa-alert{padding:11px 15px;border-radius:12px;background:var(--card);border:1px solid var(--line);margin:10px 0;font-size:13.5px;font-weight:700}
 .wa-err{border-color:var(--bad);color:var(--bad);background:rgba(220,38,38,.06)}.wa-ok{border-color:var(--ok);color:var(--ok);background:rgba(21,128,61,.06)}
-.wa-tabs{display:flex;gap:6px;overflow-x:auto;border-bottom:1px solid var(--line);margin:14px 0 18px;padding-bottom:2px}
-.wa-tabs button{background:none;border:0;border-bottom:2.5px solid transparent;padding:10px 14px;color:var(--mut);cursor:pointer;font:inherit;white-space:nowrap;font-size:13.5px;font-weight:700;border-radius:10px 10px 0 0;transition:color .15s,background .15s}
-.wa-tabs button:hover{color:var(--ink);background:rgba(249,115,22,.06)}
-.wa-tabs button.on{color:var(--acc);border-bottom-color:var(--acc);font-weight:900;background:rgba(249,115,22,.08)}
+.wa-tabs{display:flex;flex-wrap:wrap;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px;margin:14px 0 18px;box-shadow:0 4px 18px -10px rgba(15,23,42,0.08)}
+.wa-tabs button{background:none;border:0;padding:8px 13px;color:var(--mut);cursor:pointer;font:inherit;white-space:nowrap;font-size:13px;font-weight:800;border-radius:10px;transition:color .15s,background .15s,box-shadow .15s}
+.wa-tabs button:hover{color:var(--ink);background:rgba(249,115,22,.08)}
+.wa-tabs button.on{color:#fff;background:var(--acc);font-weight:900;box-shadow:0 4px 12px -4px rgba(199,85,23,.4)}
 .wa-panel{display:grid;gap:14px}.wa-muted{color:var(--mut)}
 .wa-score{display:flex;gap:18px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
 .wa-score h2{margin:0 0 4px;font-size:18px}.wa-score p{margin:0}
@@ -2887,5 +2898,5 @@ html[data-mode="dark"] .wa{
 .pw-4d-btn{min-height:32px;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:12px;font-weight:800;cursor:pointer}
 .pw-4d-btn.is-active{background:var(--acc);border-color:var(--acc);color:#fff}
 .pw-4d-slider{flex:1;min-width:80px;accent-color:var(--acc)}
-@media(max-width:760px){.wa{padding:14px}}
+@media(max-width:768px){.wa{padding:14px}.wa-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}.wa-tabs::-webkit-scrollbar{display:none}.wa-tabs button{min-height:44px;display:inline-flex;align-items:center}}
 `;

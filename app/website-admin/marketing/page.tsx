@@ -7,9 +7,9 @@ export default function WebsiteAdminMarketingPage() {
   return (
     <main
       dir="rtl"
-      className="min-h-screen bg-[var(--surface-page,#0b0f17)] px-4 py-6 sm:px-6 lg:px-10"
+      className="phi-marketing marketing-page"
     >
-      <div className="mx-auto max-w-[1440px]">
+      <div className="marketing-page-inner">
         <MarketingStudioWorkspace isFullPage={true} />
       </div>
     </main>

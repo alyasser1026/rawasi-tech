@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import './marketing-studio.css';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -192,6 +193,252 @@ async function authHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+const SCOPED_CSS = `
+.mkt-root {
+  color: var(--text-primary, #16202e);
+  font-family: var(--font-ar, 'Cairo', system-ui, sans-serif);
+}
+.mkt-tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+.mkt-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  padding: 20px;
+  background: var(--surface-card, linear-gradient(180deg, #fffdf8 0%, #fff8ed 58%, #f9efdf 100%));
+  box-shadow: var(--shadow-ambient, 0 18px 40px -14px rgba(15, 23, 42, 0.1), 0 8px 20px -8px rgba(249, 115, 22, 0.08));
+  color: var(--text-primary, #16202e);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.mkt-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  background: var(--specular-beam-soft, linear-gradient(90deg, transparent 5%, rgba(255,255,255,0.9) 50%, transparent 95%));
+  pointer-events: none;
+}
+.mkt-subcard {
+  border-radius: 16px;
+  padding: 14px;
+  background: var(--surface-subcard, linear-gradient(180deg, #fcf1df 0%, #f4e5d0 100%));
+  color: var(--text-primary, #16202e);
+}
+.mkt-well {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 14px;
+  background: var(--surface-sunken, #fff5e7);
+  box-shadow: var(--shadow-sunken, inset 0 2px 5px rgba(106, 66, 36, 0.11));
+  color: var(--text-primary, #16202e);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none;
+  box-sizing: border-box;
+  transition: box-shadow 0.18s ease;
+}
+.mkt-well::placeholder {
+  color: var(--text-muted, #6b5848);
+  opacity: 0.85;
+}
+.mkt-well:focus {
+  box-shadow: var(--shadow-sunken, inset 0 2px 5px rgba(106, 66, 36, 0.11)), 0 0 0 2.5px var(--accent-glow, rgba(249, 115, 22, 0.35));
+}
+.mkt-well option {
+  background: var(--surface-flat, #fff8ed);
+  color: var(--text-primary, #16202e);
+}
+.mkt-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 14px;
+  min-height: 42px;
+  padding: 9px 16px;
+  background: var(--accent-gradient, linear-gradient(180deg, #fb923c 0%, #f97316 55%, #d9460f 100%));
+  color: var(--action-ink, #ffffff);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  box-shadow: 0 8px 20px -6px var(--accent-glow, rgba(249, 115, 22, 0.4));
+  cursor: pointer;
+  text-decoration: none;
+  transition: filter 0.16s ease, transform 0.14s ease;
+}
+.mkt-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.mkt-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.mkt-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 14px;
+  min-height: 42px;
+  padding: 8px 14px;
+  background: var(--surface-subcard, linear-gradient(180deg, #fcf1df 0%, #f4e5d0 100%));
+  color: var(--text-primary, #16202e);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  transition: filter 0.16s ease, transform 0.14s ease;
+}
+.mkt-btn-ghost:hover:not(:disabled) {
+  filter: brightness(0.97);
+  transform: translateY(-1px);
+}
+.mkt-btn-ghost:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.mkt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 13px;
+  min-height: 34px;
+  background: var(--surface-sunken, #fff5e7);
+  box-shadow: var(--shadow-sunken, inset 0 1px 3px rgba(106, 66, 36, 0.1));
+  color: var(--text-secondary, #201913);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.mkt-chip.is-on {
+  background: var(--accent-gradient, linear-gradient(180deg, #fb923c 0%, #f97316 55%, #d9460f 100%));
+  box-shadow: 0 6px 14px -4px var(--accent-glow, rgba(249, 115, 22, 0.35));
+  color: #ffffff;
+}
+.mkt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  background: var(--accent-soft-bg, rgba(249, 115, 22, 0.13));
+  color: var(--accent-ink, #9a3412);
+}
+.mkt-pill-info {
+  background: rgba(14, 165, 233, 0.13);
+  color: var(--status-info, #075985);
+}
+.mkt-pill-ok {
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--status-positive, #065f46);
+}
+.mkt-pill-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--status-warning, #854d0e);
+}
+.mkt-pill-bad {
+  background: rgba(244, 63, 94, 0.15);
+  color: var(--status-negative, #9f1239);
+}
+.mkt-pill-muted {
+  background: var(--surface-sunken, #fff5e7);
+  color: var(--text-secondary, #201913);
+}
+.mkt-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary, #201913);
+}
+.mkt-muted {
+  color: var(--text-muted, #524236);
+}
+.mkt-accent-text {
+  color: var(--accent-ink, #9a3412);
+}
+.mkt-pos-text {
+  color: var(--status-positive, #065f46);
+}
+.mkt-info-text {
+  color: var(--status-info, #075985);
+}
+.mkt-warn-text {
+  color: var(--status-warning, #854d0e);
+}
+.mkt-bad-text {
+  color: var(--status-negative, #9f1239);
+}
+.mkt-scene-item {
+  border-radius: 16px;
+  padding: 12px;
+  background: var(--surface-subcard, linear-gradient(180deg, #fcf1df 0%, #f4e5d0 100%));
+  color: var(--text-primary, #16202e);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.mkt-scene-item.is-active {
+  box-shadow: 0 0 0 2.5px var(--accent-main, #f97316), var(--shadow-ambient, 0 12px 28px -10px rgba(249,115,22,0.2));
+}
+.mkt-media-frame {
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface-sunken, #fff5e7);
+  box-shadow: var(--shadow-sunken, inset 0 2px 5px rgba(106, 66, 36, 0.1));
+}
+.mkt-wizard-opt {
+  border: 0;
+  border-radius: 16px;
+  padding: 14px;
+  text-align: right;
+  background: var(--surface-subcard, linear-gradient(180deg, #fcf1df 0%, #f4e5d0 100%));
+  color: var(--text-primary, #16202e);
+  cursor: pointer;
+  transition: box-shadow 0.16s ease, transform 0.14s ease;
+}
+.mkt-wizard-opt.is-active {
+  box-shadow: 0 0 0 2.5px var(--accent-main, #f97316), 0 10px 24px -8px var(--accent-glow, rgba(249,115,22,0.28));
+}
+.mkt-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  padding: 6px;
+  min-width: 32px;
+  min-height: 32px;
+  background: var(--surface-sunken, #fff5e7);
+  color: var(--text-secondary, #201913);
+  cursor: pointer;
+}
+.mkt-icon-btn:hover {
+  filter: brightness(0.95);
+}
+@media (max-width: 800px) {
+  .mkt-btn-primary, .mkt-btn-ghost, .mkt-chip, .mkt-well {
+    min-height: 44px;
+  }
+}
+`;
+
 export default function MarketingStudioWorkspace({
   isFullPage = false,
 }: {
@@ -214,7 +461,6 @@ export default function MarketingStudioWorkspace({
   const [studioSubTab, setStudioSubTab] = useState<'storyboard' | 'script' | 'qc'>('storyboard');
   const [busyKey, setBusyKey] = useState<string>('');
 
-  // Create campaign form
   const [showNewCampaign, setShowNewCampaign] = useState(false);
   const [newCamp, setNewCamp] = useState({
     name: '',
@@ -230,7 +476,6 @@ export default function MarketingStudioWorkspace({
     claims_verified: false,
   });
 
-  // Create project wizard
   const [showNewProject, setShowNewProject] = useState(false);
   const [newProj, setNewProj] = useState({
     title: '',
@@ -248,7 +493,6 @@ export default function MarketingStudioWorkspace({
     video_platform: 'veo_3',
   });
 
-  // Create identity asset form
   const [newAsset, setNewAsset] = useState({
     asset_code: 'C01',
     kind: 'character' as 'character' | 'product' | 'environment' | 'voice',
@@ -330,10 +574,7 @@ export default function MarketingStudioWorkspace({
   );
 
   const campaignProjects = useMemo(
-    () =>
-      selectedCampaign
-        ? projects.filter((p) => p.campaign_id === selectedCampaign.id)
-        : projects,
+    () => (selectedCampaign ? projects.filter((p) => p.campaign_id === selectedCampaign.id) : projects),
     [projects, selectedCampaign]
   );
 
@@ -365,7 +606,6 @@ export default function MarketingStudioWorkspace({
     }
   };
 
-  // --- Campaign CRUD ---
   const createCampaign = async () => {
     if (!newCamp.name.trim()) return notify('err', 'اكتب اسم الحملة أولاً');
     setBusyKey('create-campaign');
@@ -433,7 +673,6 @@ export default function MarketingStudioWorkspace({
     }
   };
 
-  // --- Project CRUD ---
   const createProject = async () => {
     if (!selectedCampaign) return notify('err', 'أنشئ حملة أولاً ثم أضف مشروع فيديو بداخلها');
     if (!newProj.title.trim()) return notify('err', 'اكتب عنوان مشروع الفيديو');
@@ -480,7 +719,6 @@ export default function MarketingStudioWorkspace({
     }
   };
 
-  // --- Scenes CRUD & Reorder ---
   const addScene = async () => {
     if (!selectedProject) return;
     setBusyKey('add-scene');
@@ -563,7 +801,6 @@ export default function MarketingStudioWorkspace({
     });
   };
 
-  // --- Telegram Storage Upload ---
   const uploadToTelegram = async (
     file: File,
     opts: {
@@ -630,7 +867,6 @@ export default function MarketingStudioWorkspace({
     await saveScene({ ...selectedScene, [field]: uploaded.url, status: nextStatus });
   };
 
-  // --- AI Generation Actions ---
   const runAiScriptBreakdown = async () => {
     if (!selectedProject) return;
     setBusyKey('ai-script');
@@ -776,7 +1012,6 @@ export default function MarketingStudioWorkspace({
     }
   };
 
-  // --- Identity Asset CRUD ---
   const createIdentityAsset = async () => {
     if (!newAsset.name.trim()) return notify('err', 'اكتب اسم المرجع (مثل: فاي مان)');
     setBusyKey('create-asset');
@@ -840,55 +1075,50 @@ export default function MarketingStudioWorkspace({
     notify('ok', 'تم تصدير حزمة الإنتاج الكاملة (T01 + T02 + T03/T05)');
   };
 
-  // Shared Borderless Glossy surfaces (Zero 1px solid borders)
-  const cardCls =
-    'rounded-[22px] p-5 specular-top transition-all bg-[var(--surface-card,rgba(255,255,255,0.04))] shadow-[var(--shadow-ambient,0_12px_36px_rgba(0,0,0,0.28))]';
-  const subCardCls =
-    'rounded-[16px] p-4 bg-[var(--surface-subcard,rgba(255,255,255,0.03))]';
-  const inputCls =
-    'w-full rounded-[14px] px-3.5 py-2.5 text-sm min-h-[44px] sunken-well bg-black/20 text-[var(--text-primary,#f8fafc)] placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-amber-400/50';
-  const btnPrimary =
-    'inline-flex items-center justify-center gap-2 rounded-[14px] px-4 py-2.5 min-h-[44px] text-sm font-bold text-slate-950 bg-gradient-to-l from-amber-400 to-orange-500 shadow-[0_8px_24px_rgba(245,158,11,0.28)] hover:brightness-105 active:scale-[0.98] transition cursor-pointer disabled:opacity-50';
-  const btnGhost =
-    'inline-flex items-center justify-center gap-2 rounded-[14px] px-3.5 py-2 min-h-[44px] text-xs font-semibold bg-white/6 hover:bg-white/12 text-[var(--text-primary,#f8fafc)] transition cursor-pointer disabled:opacity-50';
-
   const activeCampaignsCount = campaigns.filter((c) => c.status === 'active').length;
   const totalBudget = campaigns.reduce((s, c) => s + Number(c.planned_budget || 0), 0);
 
   return (
-    <div dir="rtl" className="space-y-6 font-[Cairo,sans-serif] text-[var(--text-primary,#f8fafc)]">
+    <div dir="rtl" className="mkt-root phi-marketing marketing-workspace">
+      <style>{SCOPED_CSS}</style>
+
       {/* Header Bar */}
-      <div className={cardCls}>
+      <div className="mkt-card">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400/25 to-orange-500/25 text-amber-400">
-                <Megaphone className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="text-xl font-extrabold tracking-tight">
-                  قسم التسويق واستوديو الإنتاج التفاعلي (PHI Media OS)
-                </h2>
-                <p className="text-xs text-slate-400">
-                  إدارة الحملات • معالج A01–A04 وB01–B11 • Start/End Keyframes • توليد AI • تخزين عبر ستوريدج تيليجرام
-                </p>
-              </div>
+          <div className="flex items-center gap-3">
+            <span
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+              style={{
+                background: 'var(--accent-soft-bg, rgba(249,115,22,0.13))',
+                color: 'var(--accent-ink, #9a3412)',
+              }}
+            >
+              <Megaphone className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-xl font-extrabold tracking-tight">
+                قسم التسويق واستوديو الإنتاج التفاعلي{' '}
+                <span lang="en" dir="ltr" className="inline-block whitespace-nowrap">(PHI Media OS)</span>
+              </h2>
+              <p className="mkt-muted text-xs">
+                إدارة الحملات • معالج A01–A04 وB01–B11 • Start/End Keyframes • توليد AI • تخزين عبر ستوريدج تيليجرام
+              </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button onClick={() => void loadAll()} className={btnGhost} disabled={loading}>
+            <button onClick={() => void loadAll()} className="mkt-btn-ghost" disabled={loading}>
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               تحديث
             </button>
             {!isFullPage && (
-              <Link href="/website-admin/marketing" className={btnPrimary}>
+              <Link href="/website-admin/marketing" className="mkt-btn-primary">
                 <ExternalLink className="h-4 w-4" />
                 فتح الاستوديو بملء الشاشة
               </Link>
             )}
             {isFullPage && (
-              <Link href="/website-admin" className={btnGhost}>
+              <Link href="/website-admin?tab=marketing" className="mkt-btn-ghost">
                 العودة لإدارة الموقع
               </Link>
             )}
@@ -897,27 +1127,27 @@ export default function MarketingStudioWorkspace({
 
         {/* KPI Strip */}
         <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <div className={subCardCls}>
-            <div className="text-xs text-slate-400">إجمالي الحملات</div>
-            <div className="mt-1 text-2xl font-black tabular-nums text-amber-400">{campaigns.length}</div>
-            <div className="text-[11px] text-emerald-400">نشطة الآن: {activeCampaignsCount}</div>
+          <div className="mkt-subcard">
+            <div className="mkt-muted text-xs font-bold">إجمالي الحملات</div>
+            <div className="mkt-tnum mkt-accent-text mt-1 text-2xl font-black">{campaigns.length}</div>
+            <div className="mkt-pos-text text-xs font-bold">نشطة الآن: {activeCampaignsCount}</div>
           </div>
-          <div className={subCardCls}>
-            <div className="text-xs text-slate-400">مشاريع الفيديو</div>
-            <div className="mt-1 text-2xl font-black tabular-nums text-cyan-400">{projects.length}</div>
-            <div className="text-[11px] text-slate-400">مشاهد المشروع الحالي: {scenes.length}</div>
+          <div className="mkt-subcard">
+            <div className="mkt-muted text-xs font-bold">مشاريع الفيديو</div>
+            <div className="mkt-tnum mkt-info-text mt-1 text-2xl font-black">{projects.length}</div>
+            <div className="mkt-muted text-xs">مشاهد المشروع الحالي: {scenes.length}</div>
           </div>
-          <div className={subCardCls}>
-            <div className="text-xs text-slate-400">مكتبة الهوية (C/P/E/V)</div>
-            <div className="mt-1 text-2xl font-black tabular-nums text-violet-400">{identityAssets.length}</div>
-            <div className="text-[11px] text-slate-400">مراجع محفوظة في تيليجرام</div>
+          <div className="mkt-subcard">
+            <div className="mkt-muted text-xs font-bold">مكتبة الهوية (C/P/E/V)</div>
+            <div className="mkt-tnum mt-1 text-2xl font-black">{identityAssets.length}</div>
+            <div className="mkt-muted text-xs">مراجع محفوظة في تيليجرام</div>
           </div>
-          <div className={subCardCls}>
-            <div className="text-xs text-slate-400">إجمالي الميزانيات المخططة</div>
-            <div className="mt-1 text-2xl font-black tabular-nums text-emerald-400">
+          <div className="mkt-subcard">
+            <div className="mkt-muted text-xs font-bold">إجمالي الميزانيات المخططة</div>
+            <div className="mkt-tnum mkt-pos-text mt-1 text-2xl font-black">
               {totalBudget.toLocaleString('en-US')} ر.س
             </div>
-            <div className="text-[11px] text-slate-400">تخزين الوسائط: Telegram Storage</div>
+            <div className="mkt-muted text-xs">تخزين الوسائط: Telegram Storage</div>
           </div>
         </div>
 
@@ -929,16 +1159,11 @@ export default function MarketingStudioWorkspace({
             { id: 'identity' as const, label: 'مكتبة الهوية والمراجع (C/P/E/V)', icon: UserCheck },
           ].map((t) => {
             const Icon = t.icon;
-            const active = section === t.id;
             return (
               <button
                 key={t.id}
                 onClick={() => setSection(t.id)}
-                className={
-                  active
-                    ? btnPrimary
-                    : btnGhost
-                }
+                className={section === t.id ? 'mkt-btn-primary' : 'mkt-btn-ghost'}
               >
                 <Icon className="h-4 w-4" />
                 {t.label}
@@ -951,11 +1176,17 @@ export default function MarketingStudioWorkspace({
       {/* Toast */}
       {toastMsg && (
         <div
-          className={`rounded-2xl px-4 py-3 text-sm font-semibold shadow-lg ${
-            toastMsg.type === 'ok'
-              ? 'bg-emerald-500/20 text-emerald-200'
-              : 'bg-rose-500/20 text-rose-200'
-          }`}
+          className="mkt-card py-3 text-sm font-bold"
+          style={{
+            background:
+              toastMsg.type === 'ok'
+                ? 'var(--status-positive-soft, rgba(16,185,129,0.16))'
+                : 'var(--status-negative-soft, rgba(244,63,94,0.16))',
+            color:
+              toastMsg.type === 'ok'
+                ? 'var(--status-positive, #065f46)'
+                : 'var(--status-negative, #9f1239)',
+          }}
         >
           {toastMsg.text}
         </div>
@@ -963,12 +1194,18 @@ export default function MarketingStudioWorkspace({
 
       {/* Migration Warning */}
       {migrationMissing && (
-        <div className="rounded-[20px] bg-amber-500/15 p-4 text-sm text-amber-200">
-          <div className="flex items-center gap-2 font-bold">
-            <AlertTriangle className="h-5 w-5 text-amber-400" />
+        <div
+          className="mkt-card text-sm"
+          style={{
+            background: 'var(--status-warning-soft, rgba(245,158,11,0.14))',
+            color: 'var(--status-warning, #854d0e)',
+          }}
+        >
+          <div className="flex items-center gap-2 font-extrabold">
+            <AlertTriangle className="h-5 w-5" />
             جداول قسم التسويق غير مفعّلة في قاعدة البيانات بعد
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-amber-100/90">
+          <p className="mt-1 text-xs font-semibold leading-relaxed">
             شغّل ملف الهجرة <code>supabase/migrations/20261201000000_marketing_studio.sql</code> في Supabase SQL Editor، ثم اضغط «تحديث» لتبدأ الحفظ الفوري في الباك إند.
           </p>
         </div>
@@ -978,68 +1215,68 @@ export default function MarketingStudioWorkspace({
       {/* TAB 1: CAMPAIGNS HUB                                               */}
       {/* ================================================================== */}
       {section === 'campaigns' && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-lg font-bold">الحملات التسويقية المحفوظة</h3>
-            <button onClick={() => setShowNewCampaign((v) => !v)} className={btnPrimary}>
+            <h3 className="text-lg font-extrabold">الحملات التسويقية المحفوظة</h3>
+            <button onClick={() => setShowNewCampaign((v) => !v)} className="mkt-btn-primary">
               <Plus className="h-4 w-4" />
               حملة تسويقية جديدة
             </button>
           </div>
 
           {showNewCampaign && (
-            <div className={cardCls}>
-              <h4 className="mb-4 text-base font-bold text-amber-400">إنشاء حملة جديدة</h4>
+            <div className="mkt-card">
+              <h4 className="mkt-accent-text mb-4 text-base font-extrabold">إنشاء حملة جديدة</h4>
               <div className="grid gap-3 md:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">اسم الحملة *</label>
+                  <label className="mkt-label">اسم الحملة *</label>
                   <input
-                    className={inputCls}
+                    className="mkt-well"
                     placeholder="مثال: حملة إطلاق تشطيبات الرياض Q4"
                     value={newCamp.name}
                     onChange={(e) => setNewCamp({ ...newCamp, name: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">الهدف التسويقي</label>
+                  <label className="mkt-label">الهدف التسويقي</label>
                   <input
-                    className={inputCls}
+                    className="mkt-well"
                     placeholder="زيادة طلبات التشطيب / تعريف بالعلامة"
                     value={newCamp.objective}
                     onChange={(e) => setNewCamp({ ...newCamp, objective: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">الجمهور المستهدف</label>
+                  <label className="mkt-label">الجمهور المستهدف</label>
                   <input
-                    className={inputCls}
+                    className="mkt-well"
                     placeholder="ملاك الفلل بالرياض والمنصورة"
                     value={newCamp.target_audience}
                     onChange={(e) => setNewCamp({ ...newCamp, target_audience: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">utm_source</label>
+                  <label className="mkt-label">utm_source</label>
                   <input
-                    className={inputCls}
+                    className="mkt-well"
                     value={newCamp.utm_source}
                     onChange={(e) => setNewCamp({ ...newCamp, utm_source: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">utm_campaign</label>
+                  <label className="mkt-label">utm_campaign</label>
                   <input
-                    className={inputCls}
+                    className="mkt-well"
                     placeholder="riyadh_finishing_q4"
                     value={newCamp.utm_campaign}
                     onChange={(e) => setNewCamp({ ...newCamp, utm_campaign: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">الميزانية المخططة (ر.س)</label>
+                  <label className="mkt-label">الميزانية المخططة (ر.س)</label>
                   <input
                     type="number"
-                    className={`${inputCls} tabular-nums`}
+                    className="mkt-well mkt-tnum"
                     value={newCamp.planned_budget}
                     onChange={(e) => setNewCamp({ ...newCamp, planned_budget: Number(e.target.value) })}
                   />
@@ -1047,7 +1284,7 @@ export default function MarketingStudioWorkspace({
               </div>
 
               <div className="mt-4">
-                <label className="mb-2 block text-xs text-slate-300">منصات النشر المستهدفة</label>
+                <label className="mkt-label">منصات النشر المستهدفة</label>
                 <div className="flex flex-wrap gap-2">
                   {SOCIAL_PLATFORMS.map((pl) => {
                     const active = newCamp.platforms.includes(pl);
@@ -1063,9 +1300,7 @@ export default function MarketingStudioWorkspace({
                               : [...newCamp.platforms, pl],
                           })
                         }
-                        className={`rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                          active ? 'bg-amber-400 text-slate-950' : 'bg-white/8 text-slate-300 hover:bg-white/14'
-                        }`}
+                        className={`mkt-chip ${active ? 'is-on' : ''}`}
                       >
                         {pl}
                       </button>
@@ -1075,7 +1310,7 @@ export default function MarketingStudioWorkspace({
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
                   <input
                     type="checkbox"
                     checked={newCamp.claims_verified}
@@ -1084,13 +1319,13 @@ export default function MarketingStudioWorkspace({
                   تمت مطابقة الأسعار والادعاءات الفنية مع بيانات فاي تك المعتمدة (عقد الربط #6)
                 </label>
                 <div className="flex gap-2">
-                  <button onClick={() => setShowNewCampaign(false)} className={btnGhost}>
+                  <button onClick={() => setShowNewCampaign(false)} className="mkt-btn-ghost">
                     إلغاء
                   </button>
                   <button
                     onClick={() => void createCampaign()}
                     disabled={busyKey === 'create-campaign'}
-                    className={btnPrimary}
+                    className="mkt-btn-primary"
                   >
                     <Save className="h-4 w-4" />
                     حفظ الحملة
@@ -1100,34 +1335,31 @@ export default function MarketingStudioWorkspace({
             </div>
           )}
 
-          {/* Campaigns Grid */}
           <div className="grid gap-4 md:grid-cols-2">
             {campaigns.map((camp) => {
               const utmLink = buildUtmUrl(camp.landing_url, camp);
               return (
-                <div key={camp.id} className={cardCls}>
+                <div key={camp.id} className="mkt-card">
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 tabular-nums">
-                          {camp.code}
-                        </span>
-                        <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-slate-200">
+                        <span className="mkt-pill mkt-tnum">{camp.code}</span>
+                        <span className="mkt-pill mkt-pill-muted">
                           {CAMPAIGN_STATUS_LABELS[camp.status] || camp.status}
                         </span>
                         {camp.claims_verified && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] text-emerald-300">
+                          <span className="mkt-pill mkt-pill-ok">
                             <ShieldCheck className="h-3.5 w-3.5" />
                             ادعاءات موثقة
                           </span>
                         )}
                       </div>
                       <h4 className="mt-2 text-base font-extrabold">{camp.name}</h4>
-                      <p className="mt-0.5 text-xs text-slate-400">{camp.objective || 'بدون وصف هدف'}</p>
+                      <p className="mkt-muted mt-0.5 text-xs">{camp.objective || 'بدون وصف هدف'}</p>
                     </div>
                     <button
                       onClick={() => void deleteCampaign(camp.id)}
-                      className="rounded-xl p-2 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                      className="mkt-icon-btn mkt-bad-text"
                       title="حذف الحملة"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -1136,37 +1368,37 @@ export default function MarketingStudioWorkspace({
 
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {(camp.platforms || []).map((pl) => (
-                      <span key={pl} className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[11px] text-cyan-200">
+                      <span key={pl} className="mkt-pill mkt-pill-info">
                         {pl}
                       </span>
                     ))}
                   </div>
 
                   <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                    <div className={subCardCls}>
-                      <div className="text-[11px] text-slate-400">الفيديوهات</div>
-                      <div className="text-lg font-black tabular-nums">{camp.projects_count || 0}</div>
+                    <div className="mkt-subcard">
+                      <div className="mkt-muted text-xs font-bold">الفيديوهات</div>
+                      <div className="mkt-tnum text-lg font-black">{camp.projects_count || 0}</div>
                     </div>
-                    <div className={subCardCls}>
-                      <div className="text-[11px] text-slate-400">الوسائط</div>
-                      <div className="text-lg font-black tabular-nums">{camp.media_count || 0}</div>
+                    <div className="mkt-subcard">
+                      <div className="mkt-muted text-xs font-bold">الوسائط</div>
+                      <div className="mkt-tnum text-lg font-black">{camp.media_count || 0}</div>
                     </div>
-                    <div className={subCardCls}>
-                      <div className="text-[11px] text-slate-400">الميزانية</div>
-                      <div className="text-sm font-black tabular-nums text-emerald-300">
+                    <div className="mkt-subcard">
+                      <div className="mkt-muted text-xs font-bold">الميزانية</div>
+                      <div className="mkt-tnum mkt-pos-text text-sm font-black">
                         {Number(camp.planned_budget || 0).toLocaleString('en-US')} {camp.currency}
                       </div>
                     </div>
                   </div>
 
-                  {/* UTM Preview */}
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-black/25 px-3 py-2 text-[11px] text-slate-300">
+                  <div className="mkt-well mt-3 flex items-center justify-between gap-2 text-xs">
                     <span className="truncate" dir="ltr">
                       {utmLink}
                     </span>
                     <button
                       onClick={() => void copyText(utmLink, 'رابط UTM')}
-                      className="shrink-0 rounded-lg bg-white/10 px-2 py-1 text-amber-300 hover:bg-white/20 cursor-pointer"
+                      className="mkt-icon-btn mkt-accent-text shrink-0"
+                      title="نسخ رابط UTM"
                     >
                       <Copy className="h-3.5 w-3.5" />
                     </button>
@@ -1174,7 +1406,7 @@ export default function MarketingStudioWorkspace({
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <select
-                      className="rounded-xl bg-black/30 px-3 py-2 text-xs text-slate-200 outline-none"
+                      className="mkt-well max-w-[160px]"
                       value={camp.status}
                       onChange={(e) => void updateCampaign(camp.id, { status: e.target.value as CampaignRow['status'] })}
                     >
@@ -1191,7 +1423,7 @@ export default function MarketingStudioWorkspace({
                         if (firstProj) setSelectedProjectId(firstProj.id);
                         setSection('studio');
                       }}
-                      className={btnPrimary}
+                      className="mkt-btn-primary"
                     >
                       <Clapperboard className="h-4 w-4" />
                       فتح مشاريع الفيديو ({camp.projects_count || 0})
@@ -1201,7 +1433,7 @@ export default function MarketingStudioWorkspace({
               );
             })}
             {!loading && campaigns.length === 0 && (
-              <div className={`${cardCls} md:col-span-2 text-center text-sm text-slate-400`}>
+              <div className="mkt-card md:col-span-2 text-center text-sm font-semibold mkt-muted">
                 لا توجد حملات مسجلة بعد — اضغط «حملة تسويقية جديدة» للبدء.
               </div>
             )}
@@ -1213,15 +1445,14 @@ export default function MarketingStudioWorkspace({
       {/* TAB 2: INTERACTIVE VIDEO & SCENE PRODUCTION STUDIO                 */}
       {/* ================================================================== */}
       {section === 'studio' && (
-        <div className="space-y-5">
-          {/* Campaign & Project Selector Bar */}
-          <div className={cardCls}>
+        <div className="space-y-4">
+          <div className="mkt-card">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="grid flex-1 gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs text-slate-400">الحملة النشطة</label>
+                  <label className="mkt-label">الحملة النشطة</label>
                   <select
-                    className={inputCls}
+                    className="mkt-well"
                     value={selectedCampaign?.id || ''}
                     onChange={(e) => {
                       const cid = e.target.value;
@@ -1238,9 +1469,9 @@ export default function MarketingStudioWorkspace({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-400">مشروع الفيديو / الحلقة</label>
+                  <label className="mkt-label">مشروع الفيديو / الحلقة</label>
                   <select
-                    className={inputCls}
+                    className="mkt-well"
                     value={selectedProject?.id || ''}
                     onChange={(e) => setSelectedProjectId(e.target.value)}
                   >
@@ -1253,35 +1484,34 @@ export default function MarketingStudioWorkspace({
                   </select>
                 </div>
               </div>
-              <button onClick={() => setShowNewProject((v) => !v)} className={btnPrimary}>
+              <button onClick={() => setShowNewProject((v) => !v)} className="mkt-btn-primary">
                 <Plus className="h-4 w-4" />
                 مشروع فيديو جديد (معالج A+B)
               </button>
             </div>
           </div>
 
-          {/* Interactive A+B Production Wizard */}
           {showNewProject && (
-            <div className={cardCls}>
-              <h4 className="mb-4 flex items-center gap-2 text-base font-bold text-amber-400">
+            <div className="mkt-card">
+              <h4 className="mkt-accent-text mb-4 flex items-center gap-2 text-base font-extrabold">
                 <Wand2 className="h-5 w-5" />
                 معالج إنشاء مشروع فيديو (MEDIA PRODUCTION MASTER — AR)
               </h4>
 
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">عنوان الفيديو / الحلقة *</label>
+                  <label className="mkt-label">عنوان الفيديو / الحلقة *</label>
                   <input
-                    className={inputCls}
+                    className="mkt-well"
                     placeholder="مثال: ريل تعليمي — فرد المعجون بفاي مان"
                     value={newProj.title}
                     onChange={(e) => setNewProj({ ...newProj, title: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">الهدف والموجز السريع</label>
+                  <label className="mkt-label">الهدف والموجز السريع</label>
                   <input
-                    className={inputCls}
+                    className="mkt-well"
                     placeholder="شرح خطوات تأسيس الدهان بـ 3 سكاكين معجون وإبراز جودة فاي تك"
                     value={newProj.goal}
                     onChange={(e) => setNewProj({ ...newProj, goal: e.target.value })}
@@ -1289,9 +1519,8 @@ export default function MarketingStudioWorkspace({
                 </div>
               </div>
 
-              {/* Step A: Source Path */}
               <div className="mt-4">
-                <label className="mb-2 block text-xs font-bold text-amber-300">1) اختر مصدر المادة (A01–A04)</label>
+                <label className="mkt-label">1) اختر مصدر المادة (A01–A04)</label>
                 <div className="grid gap-2.5 md:grid-cols-2">
                   {SOURCE_PATHS.map((sp) => {
                     const active = newProj.source_path === sp.id;
@@ -1300,25 +1529,18 @@ export default function MarketingStudioWorkspace({
                         key={sp.id}
                         type="button"
                         onClick={() => setNewProj({ ...newProj, source_path: sp.id })}
-                        className={`rounded-2xl p-3.5 text-right transition cursor-pointer ${
-                          active
-                            ? 'bg-amber-400/20 ring-2 ring-amber-400 text-white'
-                            : 'bg-white/5 hover:bg-white/10 text-slate-300'
-                        }`}
+                        className={`mkt-wizard-opt ${active ? 'is-active' : ''}`}
                       >
-                        <div className="text-sm font-bold">{sp.title}</div>
-                        <div className="mt-1 text-[11px] text-slate-300/90">{sp.description}</div>
+                        <div className="text-sm font-extrabold">{sp.title}</div>
+                        <div className="mkt-muted mt-1 text-xs">{sp.description}</div>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Step B: Output Types (Multi-select) */}
               <div className="mt-4">
-                <label className="mb-2 block text-xs font-bold text-cyan-300">
-                  2) اختر نوع أو أكثر للناتج (B01–B11)
-                </label>
+                <label className="mkt-label">2) اختر نوع أو أكثر للناتج (B01–B11)</label>
                 <div className="flex flex-wrap gap-2">
                   {OUTPUT_TYPES.map((ot) => {
                     const active = newProj.output_types.includes(ot.id);
@@ -1336,9 +1558,7 @@ export default function MarketingStudioWorkspace({
                             aspect_ratio: ot.defaultAspectRatio,
                           });
                         }}
-                        className={`rounded-xl px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-                          active ? 'bg-cyan-400 text-slate-950' : 'bg-white/7 text-slate-300 hover:bg-white/14'
-                        }`}
+                        className={`mkt-chip ${active ? 'is-on' : ''}`}
                         title={ot.description}
                       >
                         {ot.id} · {ot.shortTitle}
@@ -1348,12 +1568,11 @@ export default function MarketingStudioWorkspace({
                 </div>
               </div>
 
-              {/* Step C: Image & Video Generation Platforms + Technical Settings */}
               <div className="mt-4 grid gap-3 md:grid-cols-4">
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">منصة توليد الصور</label>
+                  <label className="mkt-label">منصة توليد الصور</label>
                   <select
-                    className={inputCls}
+                    className="mkt-well"
                     value={newProj.image_platform}
                     onChange={(e) => setNewProj({ ...newProj, image_platform: e.target.value })}
                   >
@@ -1365,9 +1584,9 @@ export default function MarketingStudioWorkspace({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">منصة توليد الفيديو</label>
+                  <label className="mkt-label">منصة توليد الفيديو</label>
                   <select
-                    className={inputCls}
+                    className="mkt-well"
                     value={newProj.video_platform}
                     onChange={(e) => setNewProj({ ...newProj, video_platform: e.target.value })}
                   >
@@ -1379,9 +1598,9 @@ export default function MarketingStudioWorkspace({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">نسبة الكادر</label>
+                  <label className="mkt-label">نسبة الكادر</label>
                   <select
-                    className={inputCls}
+                    className="mkt-well"
                     value={newProj.aspect_ratio}
                     onChange={(e) => setNewProj({ ...newProj, aspect_ratio: e.target.value })}
                   >
@@ -1392,19 +1611,18 @@ export default function MarketingStudioWorkspace({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-300">المدة المستهدفة (ثانية)</label>
+                  <label className="mkt-label">المدة المستهدفة (ثانية)</label>
                   <input
                     type="number"
-                    className={`${inputCls} tabular-nums`}
+                    className="mkt-well mkt-tnum"
                     value={newProj.duration_sec}
                     onChange={(e) => setNewProj({ ...newProj, duration_sec: Number(e.target.value) })}
                   />
                 </div>
               </div>
 
-              {/* Live Auto-Computed Plan Preview */}
-              <div className={`mt-4 ${subCardCls}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-300">
+              <div className="mkt-subcard mt-4">
+                <div className="mkt-pos-text flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
                   <span>المهارات المفعّلة تلقائياً ({wizardPlan.skills.length}):</span>
                   <span>
                     {wizardPlan.requiresStartEnd
@@ -1416,7 +1634,7 @@ export default function MarketingStudioWorkspace({
                   {wizardPlan.skills.map((sk) => (
                     <span
                       key={sk}
-                      className="rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] text-emerald-200"
+                      className="mkt-pill mkt-pill-ok"
                       title={SKILLS_CATALOG[sk]?.summary}
                     >
                       {sk}: {SKILLS_CATALOG[sk]?.title}
@@ -1426,13 +1644,13 @@ export default function MarketingStudioWorkspace({
               </div>
 
               <div className="mt-4 flex justify-end gap-2">
-                <button onClick={() => setShowNewProject(false)} className={btnGhost}>
+                <button onClick={() => setShowNewProject(false)} className="mkt-btn-ghost">
                   إلغاء
                 </button>
                 <button
                   onClick={() => void createProject()}
                   disabled={busyKey === 'create-project'}
-                  className={btnPrimary}
+                  className="mkt-btn-primary"
                 >
                   <Save className="h-4 w-4" />
                   إنشاء المشروع وفتح الاستوديو
@@ -1441,23 +1659,19 @@ export default function MarketingStudioWorkspace({
             </div>
           )}
 
-          {/* Active Project Workspace */}
           {selectedProject && (
             <div className="space-y-4">
-              {/* Project Action Strip */}
-              <div className={cardCls}>
+              <div className="mkt-card">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-bold text-amber-300">
-                        {selectedProject.source_path}
-                      </span>
+                      <span className="mkt-pill">{selectedProject.source_path}</span>
                       {(selectedProject.output_types || []).map((b) => (
-                        <span key={b} className="rounded-full bg-cyan-400/20 px-2.5 py-0.5 text-xs font-bold text-cyan-200">
+                        <span key={b} className="mkt-pill mkt-pill-info">
                           {b}
                         </span>
                       ))}
-                      <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs tabular-nums">
+                      <span className="mkt-pill mkt-pill-muted mkt-tnum">
                         {selectedProject.aspect_ratio} · {selectedProject.fps}fps · {selectedProject.duration_sec}ث
                       </span>
                     </div>
@@ -1468,21 +1682,20 @@ export default function MarketingStudioWorkspace({
                     <button
                       onClick={() => void runAiScriptBreakdown()}
                       disabled={busyKey === 'ai-script'}
-                      className={btnPrimary}
+                      className="mkt-btn-primary"
                     >
                       <Sparkles className="h-4 w-4" />
                       {busyKey === 'ai-script'
                         ? 'جاري توليد الاسكربت والمشاهد...'
                         : 'توليد الاسكربت والمشاهد بالـ AI'}
                     </button>
-                    <button onClick={exportProductionPack} className={btnGhost}>
+                    <button onClick={exportProductionPack} className="mkt-btn-ghost">
                       <Download className="h-4 w-4" />
                       تصدير حزمة الإنتاج (MD)
                     </button>
                   </div>
                 </div>
 
-                {/* Sub-tabs inside Project */}
                 <div className="mt-4 flex flex-wrap gap-2">
                   {[
                     { id: 'storyboard' as const, label: `المشاهد والفريمات (${scenes.length})`, icon: Film },
@@ -1494,7 +1707,7 @@ export default function MarketingStudioWorkspace({
                       <button
                         key={st.id}
                         onClick={() => setStudioSubTab(st.id)}
-                        className={studioSubTab === st.id ? btnPrimary : btnGhost}
+                        className={studioSubTab === st.id ? 'mkt-btn-primary' : 'mkt-btn-ghost'}
                       >
                         <Icon className="h-4 w-4" />
                         {st.label}
@@ -1504,24 +1717,23 @@ export default function MarketingStudioWorkspace({
                 </div>
               </div>
 
-              {/* SUB-TAB A: INTERACTIVE STORYBOARD & SCENE EDITOR */}
+              {/* SUB-TAB A: INTERACTIVE STORYBOARD */}
               {studioSubTab === 'storyboard' && (
                 <div className="grid gap-4 lg:grid-cols-12">
-                  {/* Scenes Rail */}
-                  <div className={`${cardCls} lg:col-span-4 space-y-3`}>
+                  <div className="mkt-card lg:col-span-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-bold">قائمة المشاهد (Storyboard)</h4>
+                      <h4 className="text-sm font-extrabold">قائمة المشاهد (Storyboard)</h4>
                       <button
                         onClick={() => void addScene()}
                         disabled={busyKey === 'add-scene'}
-                        className={btnGhost}
+                        className="mkt-btn-ghost"
                       >
                         <Plus className="h-4 w-4" />
                         مشهد
                       </button>
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {scenes.map((sc, idx) => {
                         const active = selectedScene?.id === sc.id;
                         const staleEnd = isEndKeyframeStale(sc);
@@ -1529,37 +1741,23 @@ export default function MarketingStudioWorkspace({
                           <div
                             key={sc.id}
                             onClick={() => setSelectedSceneId(sc.id)}
-                            className={`rounded-2xl p-3 transition cursor-pointer ${
-                              active
-                                ? 'bg-amber-400/18 ring-2 ring-amber-400/70'
-                                : 'bg-white/4 hover:bg-white/8'
-                            }`}
+                            className={`mkt-scene-item ${active ? 'is-active' : ''}`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="rounded-lg bg-black/30 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-300">
-                                  #{idx + 1}
-                                </span>
-                                <span className="truncate text-xs font-bold">{sc.title}</span>
+                                <span className="mkt-pill mkt-tnum">#{idx + 1}</span>
+                                <span className="truncate text-xs font-extrabold">{sc.title}</span>
                               </div>
                               <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  onClick={() => void moveScene(idx, -1)}
-                                  className="rounded-lg p-1 hover:bg-white/10 cursor-pointer"
-                                  title="أعلى"
-                                >
+                                <button onClick={() => void moveScene(idx, -1)} className="mkt-icon-btn" title="أعلى">
                                   <ArrowUp className="h-3.5 w-3.5" />
                                 </button>
-                                <button
-                                  onClick={() => void moveScene(idx, 1)}
-                                  className="rounded-lg p-1 hover:bg-white/10 cursor-pointer"
-                                  title="أسفل"
-                                >
+                                <button onClick={() => void moveScene(idx, 1)} className="mkt-icon-btn" title="أسفل">
                                   <ArrowDown className="h-3.5 w-3.5" />
                                 </button>
                                 <button
                                   onClick={() => void deleteScene(sc.id)}
-                                  className="rounded-lg p-1 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                                  className="mkt-icon-btn mkt-bad-text"
                                   title="حذف"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -1567,72 +1765,57 @@ export default function MarketingStudioWorkspace({
                               </div>
                             </div>
 
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
-                              <span className="rounded-full bg-white/10 px-2 py-0.5">
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              <span className="mkt-pill mkt-pill-muted">
                                 {SCENE_STATUS_LABELS[sc.status] || sc.status}
                               </span>
-                              <span className="rounded-full bg-black/25 px-2 py-0.5 tabular-nums">
-                                {sc.duration_sec}ث
-                              </span>
+                              <span className="mkt-pill mkt-pill-muted mkt-tnum">{sc.duration_sec}ث</span>
                               {sc.start_keyframe_url && (
-                                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-emerald-300">
-                                  START v{sc.start_version || 1}
-                                </span>
+                                <span className="mkt-pill mkt-pill-ok mkt-tnum">START v{sc.start_version || 1}</span>
                               )}
                               {sc.end_keyframe_url && (
-                                <span
-                                  className={`rounded-full px-2 py-0.5 ${
-                                    staleEnd
-                                      ? 'bg-rose-500/25 text-rose-200'
-                                      : 'bg-cyan-500/20 text-cyan-200'
-                                  }`}
-                                >
+                                <span className={`mkt-pill ${staleEnd ? 'mkt-pill-bad' : 'mkt-pill-info'}`}>
                                   {staleEnd ? '⚠️ END يحتاج تحديث' : 'END ✓'}
                                 </span>
                               )}
-                              {sc.video_clip_url && (
-                                <span className="rounded-full bg-violet-500/25 px-2 py-0.5 text-violet-200">
-                                  🎬 فيديو
-                                </span>
-                              )}
+                              {sc.video_clip_url && <span className="mkt-pill mkt-pill-ok">🎬 فيديو</span>}
                             </div>
                           </div>
                         );
                       })}
                       {scenes.length === 0 && (
-                        <div className="rounded-2xl bg-black/20 p-4 text-center text-xs text-slate-400">
+                        <div className="mkt-subcard text-center text-xs font-semibold mkt-muted">
                           اضغط «توليد الاسكربت والمشاهد بالـ AI» أو أضف مشهداً يدوياً للبدء.
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Selected Scene Editor */}
-                  <div className={`${cardCls} lg:col-span-8`}>
+                  <div className="mkt-card lg:col-span-8">
                     {!selectedScene ? (
-                      <div className="py-12 text-center text-sm text-slate-400">
+                      <div className="mkt-muted py-12 text-center text-sm font-semibold">
                         اختر مشهداً من القائمة أو أضف مشهداً جديداً لتجهيزه.
                       </div>
                     ) : (
                       <div className="space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <span className="text-xs font-bold text-amber-300">{selectedScene.scene_code}</span>
+                            <span className="mkt-accent-text text-xs font-extrabold">{selectedScene.scene_code}</span>
                             <h4 className="text-base font-extrabold">{selectedScene.title}</h4>
                           </div>
                           <div className="flex flex-wrap gap-2">
                             <button
                               onClick={() => void runAiScenePrompts()}
                               disabled={busyKey === 'ai-prompts'}
-                              className={btnGhost}
+                              className="mkt-btn-ghost"
                             >
-                              <Sparkles className="h-4 w-4 text-amber-400" />
+                              <Sparkles className="mkt-accent-text h-4 w-4" />
                               {busyKey === 'ai-prompts' ? 'جاري الصياغة...' : 'توليد برومبتات T03/T04/T05'}
                             </button>
                             <button
                               onClick={() => void saveScene(selectedScene)}
                               disabled={busyKey === `save-scene-${selectedScene.id}`}
-                              className={btnPrimary}
+                              className="mkt-btn-primary"
                             >
                               <Save className="h-4 w-4" />
                               حفظ المشهد
@@ -1640,7 +1823,6 @@ export default function MarketingStudioWorkspace({
                           </div>
                         </div>
 
-                        {/* Scene 4 inner tabs */}
                         <div className="flex flex-wrap gap-2">
                           {[
                             { id: 'script' as const, label: 'السيناريو والصنعة (T02)', icon: Layers },
@@ -1653,7 +1835,7 @@ export default function MarketingStudioWorkspace({
                               <button
                                 key={tb.id}
                                 onClick={() => setSceneTab(tb.id)}
-                                className={sceneTab === tb.id ? btnPrimary : btnGhost}
+                                className={sceneTab === tb.id ? 'mkt-btn-primary' : 'mkt-btn-ghost'}
                               >
                                 <Icon className="h-4 w-4" />
                                 {tb.label}
@@ -1662,14 +1844,13 @@ export default function MarketingStudioWorkspace({
                           })}
                         </div>
 
-                        {/* Scene Tab 1: Script & Craft */}
                         {sceneTab === 'script' && (
                           <div className="space-y-3">
                             <div className="grid gap-3 md:grid-cols-3">
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">عنوان المشهد</label>
+                                <label className="mkt-label">عنوان المشهد</label>
                                 <input
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.title}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1679,10 +1860,10 @@ export default function MarketingStudioWorkspace({
                                 />
                               </div>
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">المدة (ثانية)</label>
+                                <label className="mkt-label">المدة (ثانية)</label>
                                 <input
                                   type="number"
-                                  className={`${inputCls} tabular-nums`}
+                                  className="mkt-well mkt-tnum"
                                   value={selectedScene.duration_sec}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1696,9 +1877,9 @@ export default function MarketingStudioWorkspace({
                                 />
                               </div>
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">حالة المشهد</label>
+                                <label className="mkt-label">حالة المشهد</label>
                                 <select
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.status}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1715,11 +1896,8 @@ export default function MarketingStudioWorkspace({
                               </div>
                             </div>
 
-                            {/* Identity Refs Picker */}
                             <div>
-                              <label className="mb-1.5 block text-xs text-slate-400">
-                                مراجع الهوية المربوطة بالمشهد (C/P/E/V)
-                              </label>
+                              <label className="mkt-label">مراجع الهوية المربوطة بالمشهد (C/P/E/V)</label>
                               <div className="flex flex-wrap gap-1.5">
                                 {identityAssets.map((a) => {
                                   const active = (selectedScene.identity_refs || []).includes(a.asset_code);
@@ -1738,16 +1916,14 @@ export default function MarketingStudioWorkspace({
                                           )
                                         );
                                       }}
-                                      className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer ${
-                                        active ? 'bg-violet-400 text-slate-950' : 'bg-white/8 text-slate-300'
-                                      }`}
+                                      className={`mkt-chip ${active ? 'is-on' : ''}`}
                                     >
                                       {a.asset_code} · {a.name}
                                     </button>
                                   );
                                 })}
                                 {identityAssets.length === 0 && (
-                                  <span className="text-xs text-slate-500">
+                                  <span className="mkt-muted text-xs">
                                     أضف مراجعك (مثل C01 فاي مان) في تبويب «مكتبة الهوية» لربطها هنا.
                                   </span>
                                 )}
@@ -1756,10 +1932,10 @@ export default function MarketingStudioWorkspace({
 
                             <div className="grid gap-3 md:grid-cols-2">
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">حالة البداية (START)</label>
+                                <label className="mkt-label">حالة البداية (START)</label>
                                 <textarea
                                   rows={2}
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.start_state}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1771,10 +1947,10 @@ export default function MarketingStudioWorkspace({
                                 />
                               </div>
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">حالة النهاية (END)</label>
+                                <label className="mkt-label">حالة النهاية (END)</label>
                                 <textarea
                                   rows={2}
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.end_state}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1786,12 +1962,10 @@ export default function MarketingStudioWorkspace({
                                 />
                               </div>
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">
-                                  فعل الشخصية / حركة الصنعة (القبضة، التلامس، المادة — S21)
-                                </label>
+                                <label className="mkt-label">فعل الشخصية / حركة الصنعة (القبضة، التلامس — S21)</label>
                                 <textarea
                                   rows={2}
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.action_craft}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1803,10 +1977,10 @@ export default function MarketingStudioWorkspace({
                                 />
                               </div>
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">حركة الكاميرا والإضاءة (S11)</label>
+                                <label className="mkt-label">حركة الكاميرا والإضاءة (S11)</label>
                                 <textarea
                                   rows={2}
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.camera_motion}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1818,10 +1992,10 @@ export default function MarketingStudioWorkspace({
                                 />
                               </div>
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">المؤثرات والنص العربي (S10)</label>
+                                <label className="mkt-label">المؤثرات والنص العربي (S10)</label>
                                 <textarea
                                   rows={2}
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.vfx_arabic_text}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1833,10 +2007,10 @@ export default function MarketingStudioWorkspace({
                                 />
                               </div>
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">الثوابت وشروط القبول</label>
+                                <label className="mkt-label">الثوابت وشروط القبول</label>
                                 <textarea
                                   rows={2}
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.keep_constants}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1851,20 +2025,25 @@ export default function MarketingStudioWorkspace({
                           </div>
                         )}
 
-                        {/* Scene Tab 2: Images & Start/End Keyframes (Telegram Storage) */}
                         {sceneTab === 'keyframes' && (
                           <div className="space-y-4">
                             {isEndKeyframeStale(selectedScene) && (
-                              <div className="rounded-2xl bg-rose-500/20 p-3 text-xs font-semibold text-rose-200">
+                              <div
+                                className="mkt-subcard text-xs font-bold"
+                                style={{
+                                  background: 'var(--status-negative-soft, rgba(244,63,94,0.14))',
+                                  color: 'var(--status-negative, #9f1239)',
+                                }}
+                              >
                                 ⚠️ تنبيه قاعدة التبعية (A01): تم تعديل Start Keyframe إلى النسخة v{selectedScene.start_version} بعد إنشاء End Keyframe (المبني على v{selectedScene.end_based_on_start_version}). يلزم إعادة فحص أو تحديث فريم النهاية.
                               </div>
                             )}
 
                             <div className="grid gap-3 md:grid-cols-2">
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">منصة توليد الصور لهذا المشهد</label>
+                                <label className="mkt-label">منصة توليد الصور لهذا المشهد</label>
                                 <select
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.image_platform || selectedProject.image_platform}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1882,27 +2061,26 @@ export default function MarketingStudioWorkspace({
                                 </select>
                               </div>
                               <div className="flex items-end">
-                                <div className="text-[11px] text-slate-400">
+                                <div className="mkt-muted text-xs font-semibold">
                                   كل الصور والفريمات المولّدة أو المرفوعة تُحفظ تلقائياً في <b>ستوريدج تيليجرام</b> وتُعرض مباشرة هنا.
                                 </div>
                               </div>
                             </div>
 
-                            {/* Prompt T03 & T04 */}
                             <div className="grid gap-3 md:grid-cols-2">
                               <div>
-                                <div className="mb-1 flex items-center justify-between text-xs text-slate-300">
+                                <div className="mb-1 flex items-center justify-between text-xs font-bold">
                                   <span>برومبت صورة الأساس (T03)</span>
                                   <button
                                     onClick={() => void copyText(selectedScene.prompt_base_image, 'برومبت T03')}
-                                    className="text-amber-300 hover:underline cursor-pointer"
+                                    className="mkt-accent-text cursor-pointer"
                                   >
                                     نسخ
                                   </button>
                                 </div>
                                 <textarea
                                   rows={3}
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.prompt_base_image}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1914,18 +2092,18 @@ export default function MarketingStudioWorkspace({
                                 />
                               </div>
                               <div>
-                                <div className="mb-1 flex items-center justify-between text-xs text-slate-300">
+                                <div className="mb-1 flex items-center justify-between text-xs font-bold">
                                   <span>برومبت START → END (T04)</span>
                                   <button
                                     onClick={() => void copyText(selectedScene.prompt_start_end, 'برومبت T04')}
-                                    className="text-amber-300 hover:underline cursor-pointer"
+                                    className="mkt-accent-text cursor-pointer"
                                   >
                                     نسخ
                                   </button>
                                 </div>
                                 <textarea
                                   rows={3}
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.prompt_start_end}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -1938,7 +2116,6 @@ export default function MarketingStudioWorkspace({
                               </div>
                             </div>
 
-                            {/* 3 Keyframe Slots: Base, START, END */}
                             <div className="grid gap-3 md:grid-cols-3">
                               {(
                                 [
@@ -1949,29 +2126,25 @@ export default function MarketingStudioWorkspace({
                               ).map((slot) => {
                                 const imgUrl = selectedScene[slot.key];
                                 return (
-                                  <div key={slot.key} className={`${subCardCls} flex flex-col justify-between gap-2.5`}>
-                                    <div className="text-xs font-bold text-amber-300">{slot.label}</div>
-                                    <div className="flex aspect-[9/12] items-center justify-center overflow-hidden rounded-xl bg-black/35">
+                                  <div key={slot.key} className="mkt-subcard flex flex-col justify-between gap-2.5">
+                                    <div className="mkt-accent-text text-xs font-extrabold">{slot.label}</div>
+                                    <div className="mkt-media-frame flex aspect-[9/12] items-center justify-center">
                                       {imgUrl ? (
-                                        <img
-                                          src={imgUrl}
-                                          alt={slot.label}
-                                          className="h-full w-full object-cover"
-                                        />
+                                        <img src={imgUrl} alt={slot.label} className="h-full w-full object-cover" />
                                       ) : (
-                                        <span className="text-[11px] text-slate-500">لا توجد صورة بعد</span>
+                                        <span className="mkt-muted text-xs font-semibold">لا توجد صورة بعد</span>
                                       )}
                                     </div>
                                     <div className="flex flex-col gap-1.5">
                                       <button
                                         onClick={() => void runAiImage(slot.key)}
                                         disabled={busyKey === `ai-img-${slot.key}`}
-                                        className={btnPrimary}
+                                        className="mkt-btn-primary w-full"
                                       >
                                         <Sparkles className="h-3.5 w-3.5" />
                                         {busyKey === `ai-img-${slot.key}` ? 'جاري التوليد...' : 'توليد بـ Gemini'}
                                       </button>
-                                      <label className={`${btnGhost} w-full`}>
+                                      <label className="mkt-btn-ghost w-full">
                                         <Upload className="h-3.5 w-3.5" />
                                         رفع لستوريدج تيليجرام
                                         <input
@@ -1989,14 +2162,13 @@ export default function MarketingStudioWorkspace({
                           </div>
                         )}
 
-                        {/* Scene Tab 3: Video Motion & Platform Adapter */}
                         {sceneTab === 'video' && (
                           <div className="space-y-4">
                             <div className="grid gap-3 md:grid-cols-2">
                               <div>
-                                <label className="mb-1 block text-xs text-slate-400">منصة تحريك/توليد الفيديو (S20)</label>
+                                <label className="mkt-label">منصة تحريك/توليد الفيديو (S20)</label>
                                 <select
-                                  className={inputCls}
+                                  className="mkt-well"
                                   value={selectedScene.video_platform || selectedProject.video_platform}
                                   onChange={(e) =>
                                     setScenes((prev) =>
@@ -2019,30 +2191,30 @@ export default function MarketingStudioWorkspace({
                                   selectedScene.video_platform || selectedProject.video_platform
                                 );
                                 return cap ? (
-                                  <div className={`${subCardCls} text-xs`}>
-                                    <div className="font-bold text-cyan-300">
+                                  <div className="mkt-subcard text-xs">
+                                    <div className="mkt-info-text font-extrabold">
                                       قدرات المنصة: {cap.supportsStartEnd ? '✅ يدعم Start+End' : '⚠️ لا يدعم Start+End'} · حتى {cap.maxDurationSec}ث
                                     </div>
-                                    <div className="mt-1 text-[11px] text-slate-400">{cap.notes}</div>
+                                    <div className="mkt-muted mt-1 text-xs">{cap.notes}</div>
                                   </div>
                                 ) : null;
                               })()}
                             </div>
 
                             <div>
-                              <div className="mb-1 flex items-center justify-between text-xs text-slate-300">
+                              <div className="mb-1 flex items-center justify-between text-xs font-bold">
                                 <span>برومبت الحركة (T05 — S08)</span>
                                 <button
                                   onClick={() => void runVideoAdapterCheck()}
                                   disabled={busyKey === 'ai-video'}
-                                  className="text-amber-300 hover:underline cursor-pointer"
+                                  className="mkt-accent-text cursor-pointer"
                                 >
                                   فحص S20 + نسخ T05 وتسجيل محاولة T08
                                 </button>
                               </div>
                               <textarea
                                 rows={5}
-                                className={inputCls}
+                                className="mkt-well"
                                 value={selectedScene.prompt_motion}
                                 onChange={(e) =>
                                   setScenes((prev) =>
@@ -2055,11 +2227,11 @@ export default function MarketingStudioWorkspace({
                             </div>
 
                             <div className="grid gap-3 md:grid-cols-2">
-                              <div className={subCardCls}>
-                                <div className="mb-2 text-xs font-bold text-violet-300">
+                              <div className="mkt-subcard">
+                                <div className="mb-2 text-xs font-extrabold">
                                   رفع مقطع الفيديو إلى ستوريدج تيليجرام (≤ 20 MB)
                                 </div>
-                                <label className={`${btnPrimary} w-full`}>
+                                <label className="mkt-btn-primary w-full">
                                   <Upload className="h-4 w-4" />
                                   {busyKey === 'upload-video_clip_url' ? 'جاري الرفع...' : 'رفع فيديو MP4 لتيليجرام'}
                                   <input
@@ -2078,12 +2250,12 @@ export default function MarketingStudioWorkspace({
                                 )}
                               </div>
 
-                              <div className={subCardCls}>
-                                <div className="mb-2 text-xs font-bold text-slate-300">
+                              <div className="mkt-subcard">
+                                <div className="mb-2 text-xs font-extrabold">
                                   رابط أرشيف خارجي (للفيديوهات الأكبر من 20 MB)
                                 </div>
                                 <input
-                                  className={inputCls}
+                                  className="mkt-well"
                                   placeholder="https://drive.google.com/..."
                                   value={selectedScene.external_video_url}
                                   onChange={(e) =>
@@ -2099,16 +2271,13 @@ export default function MarketingStudioWorkspace({
                           </div>
                         )}
 
-                        {/* Scene Tab 4: Voiceover (ElevenLabs + Telegram Storage) */}
                         {sceneTab === 'audio' && (
                           <div className="space-y-3">
                             <div>
-                              <label className="mb-1 block text-xs text-slate-400">
-                                نص التعليق الصوتي أو الحوار للمشهد (S12)
-                              </label>
+                              <label className="mkt-label">نص التعليق الصوتي أو الحوار للمشهد (S12)</label>
                               <textarea
                                 rows={3}
-                                className={inputCls}
+                                className="mkt-well"
                                 placeholder="اكتب جملة التعليق الصوتي لهذا المشهد باللهجة المطلوبة..."
                                 value={selectedScene.audio_notes}
                                 onChange={(e) =>
@@ -2124,14 +2293,14 @@ export default function MarketingStudioWorkspace({
                               <button
                                 onClick={() => void runAiVoiceover()}
                                 disabled={busyKey === 'ai-voice'}
-                                className={btnPrimary}
+                                className="mkt-btn-primary"
                               >
                                 <Mic className="h-4 w-4" />
                                 {busyKey === 'ai-voice'
                                   ? 'جاري التوليد والحفظ...'
                                   : 'توليد صوت عربي بـ ElevenLabs → تيليجرام'}
                               </button>
-                              <label className={btnGhost}>
+                              <label className="mkt-btn-ghost">
                                 <Upload className="h-4 w-4" />
                                 رفع ملف صوتي لتيليجرام
                                 <input
@@ -2155,13 +2324,13 @@ export default function MarketingStudioWorkspace({
 
               {/* SUB-TAB B: FULL PROJECT SCRIPT & VOICEOVER */}
               {studioSubTab === 'script' && (
-                <div className={`${cardCls} space-y-4`}>
+                <div className="mkt-card space-y-4">
                   <div className="grid gap-4 md:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-amber-300">الاسكربت الكامل للمشروع</label>
+                      <label className="mkt-label">الاسكربت الكامل للمشروع</label>
                       <textarea
                         rows={10}
-                        className={inputCls}
+                        className="mkt-well"
                         value={selectedProject.script_text}
                         onChange={(e) =>
                           setProjects((prev) =>
@@ -2171,10 +2340,10 @@ export default function MarketingStudioWorkspace({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-cyan-300">نص التعليق الصوتي (Voiceover)</label>
+                      <label className="mkt-label">نص التعليق الصوتي (Voiceover)</label>
                       <textarea
                         rows={10}
-                        className={inputCls}
+                        className="mkt-well"
                         value={selectedProject.voiceover_text}
                         onChange={(e) =>
                           setProjects((prev) =>
@@ -2194,7 +2363,7 @@ export default function MarketingStudioWorkspace({
                           voiceover_text: selectedProject.voiceover_text,
                         })
                       }
-                      className={btnPrimary}
+                      className="mkt-btn-primary"
                     >
                       <Save className="h-4 w-4" />
                       حفظ الاسكربت والتعليق
@@ -2203,26 +2372,29 @@ export default function MarketingStudioWorkspace({
                 </div>
               )}
 
-              {/* SUB-TAB C: QUALITY GATES G00-G07 & 16-ITEM ACCEPTANCE CHECKLIST */}
+              {/* SUB-TAB C: QUALITY GATES & 16-ITEM CHECKLIST */}
               {studioSubTab === 'qc' && (
                 <div className="grid gap-4 md:grid-cols-2">
-                  <div className={`${cardCls} space-y-3`}>
-                    <h4 className="text-sm font-bold text-amber-300">بوابات الفحص المرحلية (G00–G07)</h4>
+                  <div className="mkt-card space-y-3">
+                    <h4 className="mkt-accent-text text-sm font-extrabold">بوابات الفحص المرحلية (G00–G07)</h4>
                     {QUALITY_GATES.map((g) => {
                       const val = selectedProject.gates_state?.[g.id] || 'pending';
                       return (
-                        <div key={g.id} className={`${subCardCls} flex items-center justify-between gap-3`}>
+                        <div key={g.id} className="mkt-subcard flex items-center justify-between gap-3">
                           <div>
-                            <div className="text-xs font-bold">
+                            <div className="text-xs font-extrabold">
                               {g.id} — {g.title}
                             </div>
-                            <div className="text-[11px] text-slate-400">{g.description}</div>
+                            <div className="mkt-muted text-xs">{g.description}</div>
                           </div>
                           <select
-                            className="rounded-xl bg-black/30 px-2.5 py-1.5 text-xs outline-none"
+                            className="mkt-well max-w-[135px]"
                             value={val}
                             onChange={(e) => {
-                              const next = { ...(selectedProject.gates_state || {}), [g.id]: e.target.value as GateStatus };
+                              const next = {
+                                ...(selectedProject.gates_state || {}),
+                                [g.id]: e.target.value as GateStatus,
+                              };
                               setProjects((prev) =>
                                 prev.map((p) => (p.id === selectedProject.id ? { ...p, gates_state: next } : p))
                               );
@@ -2239,16 +2411,16 @@ export default function MarketingStudioWorkspace({
                     })}
                   </div>
 
-                  <div className={`${cardCls} space-y-2.5`}>
-                    <h4 className="text-sm font-bold text-emerald-300">قائمة القبول النهائي (T10 — 16 بنداً)</h4>
+                  <div className="mkt-card space-y-2.5">
+                    <h4 className="mkt-pos-text text-sm font-extrabold">قائمة القبول النهائي (T10 — 16 بنداً)</h4>
                     <div className="max-h-[540px] space-y-2 overflow-y-auto pl-1">
                       {ACCEPTANCE_ITEMS.map((item) => {
                         const val = selectedProject.acceptance_checklist?.[item.id] || 'needs_fix';
                         return (
-                          <div key={item.id} className={`${subCardCls} flex items-center justify-between gap-2 py-2.5`}>
-                            <span className="text-xs">{item.label}</span>
+                          <div key={item.id} className="mkt-subcard flex items-center justify-between gap-2 py-2.5">
+                            <span className="text-xs font-semibold">{item.label}</span>
                             <select
-                              className="shrink-0 rounded-lg bg-black/30 px-2 py-1 text-[11px] outline-none"
+                              className="mkt-well max-w-[125px]"
                               value={val}
                               onChange={(e) => {
                                 const next = {
@@ -2274,14 +2446,14 @@ export default function MarketingStudioWorkspace({
 
                     {runs.length > 0 && (
                       <div className="pt-3">
-                        <h5 className="mb-2 text-xs font-bold text-slate-300">آخر عمليات التوليد المسجلة (T08)</h5>
-                        <div className="space-y-1 text-[11px] text-slate-400">
+                        <h5 className="mb-2 text-xs font-extrabold">آخر عمليات التوليد المسجلة (T08)</h5>
+                        <div className="space-y-1.5 text-xs">
                           {runs.slice(0, 6).map((r) => (
-                            <div key={r.id} className="flex items-center justify-between rounded-lg bg-black/20 px-2.5 py-1.5">
-                              <span>
+                            <div key={r.id} className="mkt-subcard flex items-center justify-between py-2">
+                              <span className="font-semibold">
                                 {r.run_kind} · {r.provider} ({r.status})
                               </span>
-                              <span className="tabular-nums">{r.created_at.slice(0, 16).replace('T', ' ')}</span>
+                              <span className="mkt-tnum mkt-muted">{r.created_at.slice(0, 16).replace('T', ' ')}</span>
                             </div>
                           ))}
                         </div>
@@ -2299,16 +2471,16 @@ export default function MarketingStudioWorkspace({
       {/* TAB 3: IDENTITY LIBRARY (C/P/E/V) + TELEGRAM STORAGE               */}
       {/* ================================================================== */}
       {section === 'identity' && (
-        <div className="space-y-5">
-          <div className={cardCls}>
-            <h3 className="mb-3 text-base font-bold text-violet-300">
+        <div className="space-y-4">
+          <div className="mkt-card">
+            <h3 className="mkt-accent-text mb-3 text-base font-extrabold">
               إضافة مرجع جديد إلى مكتبة الهوية والاستمرارية (S03 / T07)
             </h3>
             <div className="grid gap-3 md:grid-cols-4">
               <div>
-                <label className="mb-1 block text-xs text-slate-400">النوع</label>
+                <label className="mkt-label">النوع</label>
                 <select
-                  className={inputCls}
+                  className="mkt-well"
                   value={newAsset.kind}
                   onChange={(e) => {
                     const k = e.target.value as IdentityAssetRow['kind'];
@@ -2324,35 +2496,35 @@ export default function MarketingStudioWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">الكود الثابت</label>
+                <label className="mkt-label">الكود الثابت</label>
                 <input
-                  className={inputCls}
+                  className="mkt-well"
                   value={newAsset.asset_code}
                   onChange={(e) => setNewAsset({ ...newAsset, asset_code: e.target.value })}
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="mb-1 block text-xs text-slate-400">الاسم *</label>
+                <label className="mkt-label">الاسم *</label>
                 <input
-                  className={inputCls}
+                  className="mkt-well"
                   placeholder="مثال: فاي مان (المرجع الحالي) / فاي الصغير / سكينة معجون عريضة"
                   value={newAsset.name}
                   onChange={(e) => setNewAsset({ ...newAsset, name: e.target.value })}
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="mb-1 block text-xs text-slate-400">الثوابت (لا تتغير بين المشاهد)</label>
+                <label className="mkt-label">الثوابت (لا تتغير بين المشاهد)</label>
                 <input
-                  className={inputCls}
+                  className="mkt-well"
                   placeholder="برتقالي #FF6800، أسود فحمي #1E1E1E، خوذة فاي مان..."
                   value={newAsset.fixed_traits}
                   onChange={(e) => setNewAsset({ ...newAsset, fixed_traits: e.target.value })}
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="mb-1 block text-xs text-slate-400">المسموح بتغييره</label>
+                <label className="mkt-label">المسموح بتغييره</label>
                 <input
-                  className={inputCls}
+                  className="mkt-well"
                   placeholder="الإيماءة، الإضاءة المحيطة، زاوية الكاميرا"
                   value={newAsset.allowed_changes}
                   onChange={(e) => setNewAsset({ ...newAsset, allowed_changes: e.target.value })}
@@ -2363,7 +2535,7 @@ export default function MarketingStudioWorkspace({
               <button
                 onClick={() => void createIdentityAsset()}
                 disabled={busyKey === 'create-asset'}
-                className={btnPrimary}
+                className="mkt-btn-primary"
               >
                 <Plus className="h-4 w-4" />
                 إضافة للمكتبة
@@ -2373,26 +2545,26 @@ export default function MarketingStudioWorkspace({
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {identityAssets.map((a) => (
-              <div key={a.id} className={cardCls}>
+              <div key={a.id} className="mkt-card">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-full bg-violet-400/20 px-2.5 py-0.5 text-xs font-bold text-violet-200">
+                  <span className="mkt-pill">
                     {a.asset_code} · {KIND_LABELS[a.kind]}
                   </span>
-                  <span className="text-[11px] tabular-nums text-slate-400">v{a.version}</span>
+                  <span className="mkt-tnum mkt-muted text-xs font-bold">v{a.version}</span>
                 </div>
-                <h4 className="mt-2 text-base font-bold">{a.name}</h4>
-                {a.fixed_traits && <p className="mt-1 text-xs text-slate-300">الثوابت: {a.fixed_traits}</p>}
-                {a.allowed_changes && <p className="mt-0.5 text-[11px] text-slate-400">المسموح: {a.allowed_changes}</p>}
+                <h4 className="mt-2 text-base font-extrabold">{a.name}</h4>
+                {a.fixed_traits && <p className="mt-1 text-xs font-semibold">الثوابت: {a.fixed_traits}</p>}
+                {a.allowed_changes && <p className="mkt-muted mt-0.5 text-xs">المسموح: {a.allowed_changes}</p>}
 
-                <div className="mt-3 flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-black/30">
+                <div className="mkt-media-frame mt-3 flex aspect-video items-center justify-center">
                   {a.media_url ? (
                     <img src={a.media_url} alt={a.name} className="h-full w-full object-cover" />
                   ) : (
-                    <span className="text-xs text-slate-500">لم تُرفع صورة مرجعية بعد</span>
+                    <span className="mkt-muted text-xs font-semibold">لم تُرفع صورة مرجعية بعد</span>
                   )}
                 </div>
 
-                <label className={`${btnGhost} mt-3 w-full`}>
+                <label className="mkt-btn-ghost mt-3 w-full">
                   <Upload className="h-4 w-4" />
                   رفع مرجع إلى ستوريدج تيليجرام
                   <input
