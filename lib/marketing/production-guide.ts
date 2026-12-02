@@ -1,7 +1,7 @@
 /**
  * lib/marketing/production-guide.ts
  * المحرك البرمجي النقي للدليل الجامع لمهارات ومعايير إنتاج الصور والفيديو والمونتاج
- * (MEDIA PRODUCTION MASTER — AR v1.0)
+ * (MEDIA PRODUCTION MASTER — AR v1.1)
  *
  * وحدة TypeScript نقية خالية من استيرادات المتصفح أو Node لسهولة الاختبار وإعادة الاستخدام.
  */
@@ -16,6 +16,137 @@ export type SkillId =
   | 'S15' | 'S16' | 'S17' | 'S18' | 'S19' | 'S20' | 'S21';
 export type GateId = 'G00' | 'G01' | 'G02' | 'G03' | 'G04' | 'G05' | 'G06' | 'G07';
 export type GateStatus = 'pending' | 'passed' | 'needs_fix' | 'na';
+export type BrandProfileId = 'BP-PHI01' | 'CUSTOM';
+export type AudienceSegmentId = 'AUD-01' | 'AUD-02' | 'AUD-03' | 'AUD-04';
+export type ContentGoalId = 'GOAL-01' | 'GOAL-02' | 'GOAL-03' | 'GOAL-04' | 'GOAL-05';
+
+export interface BrandProfileDef {
+  id: BrandProfileId;
+  name: string;
+  nameEn: string;
+  summary: string;
+  domains: string[];
+  markets: string[];
+  palette: {
+    primary: string;
+    charcoal: string;
+    darkSurface: string;
+    light: string;
+  };
+  identityNote: string;
+}
+
+export interface AudienceSegmentDef {
+  id: AudienceSegmentId;
+  title: string;
+  potentialNeed: string;
+  suitableContent: string;
+  recommendedCta: string;
+  note: string;
+}
+
+export interface ContentGoalDef {
+  id: ContentGoalId;
+  title: string;
+  description: string;
+}
+
+export const DEFAULT_COLOR_PALETTE =
+  'برتقالي فاي تك #FF6800 | أسود فحمي #1E1E1E | سطح داكن #0D0D0D | أبيض نقي #FFFFFF';
+
+export const DEFAULT_LIGHTING_STYLE =
+  'إضاءة موقع طبيعية متزنة تبرز ملمس المواد والتفاصيل الهندسية بدقة BT.709 بدون تلوين كاذب للمنتج';
+
+export const SCENE_TRANSITIONS: string[] = [
+  'قطع مباشر (Hard Cut)',
+  'تلاشي ناعم (Crossfade)',
+  'ربط حركة (Match Cut)',
+  'مسح بحركة الكاميرا/العنصر (Whip/Wipe)',
+  'تهدئة ختامية (Fade Out)',
+];
+
+export const BRAND_PROFILES: Record<BrandProfileId, BrandProfileDef> = {
+  'BP-PHI01': {
+    id: 'BP-PHI01',
+    name: 'فاي تك للمقاولات والتوريدات',
+    nameEn: 'PHI TECH / PhiTech — CONTRACTING & TRADING',
+    summary:
+      'كيان يجمع أعمال المقاولات والتشطيبات وتوريد مواد البناء، مع المتجر الإلكتروني وحلول المنازل الذكية والأمان والصيانة، ويقدم العلاقة بين جودة شغل الموقع وتوفير المواد واستخدام التقنية ومتابعة العميل.',
+    domains: [
+      'المقاولات والتشطيبات المتكاملة (دهانات، بلاط، أساسات، عزل)',
+      'توريد مواد البناء ومنتجات التشطيب والمتجر الإلكتروني والتوصيل',
+      'السمارت هوم والأمان (الأقفال الذكية، كاميرات المراقبة، أجهزة الإنذار)',
+      'الصيانة والمتابعة (ترجع شروط الضمان أو السعر أو المدة لمرجعها الفعلي)',
+    ],
+    markets: ['الرياض', 'المنصورة / الدقهلية', 'القاهرة'],
+    palette: {
+      primary: '#FF6800',
+      charcoal: '#1E1E1E',
+      darkSurface: '#0D0D0D',
+      light: '#FFFFFF',
+    },
+    identityNote:
+      'فاي مان وفاي الصغير وسوبر فاي معرفات منفصلة لا تُدمج صفاتها تلقائياً، ولا يُعاد تلوين مرجع أحدث دون طلب صريح.',
+  },
+  CUSTOM: {
+    id: 'CUSTOM',
+    name: 'علامة تجارية أخرى / مخصصة',
+    nameEn: 'CUSTOM BRAND PROFILE',
+    summary: 'ملف منشأة مخصص يُحدد اسمه وجمهوره وهويته ورسالته وفق بطاقة المشروع الحالية.',
+    domains: ['حسب مجال المشروع المحدد في بطاقة T01'],
+    markets: ['حسب النطاق الجغرافي الفعلي للمشروع'],
+    palette: {
+      primary: '#FF6800',
+      charcoal: '#1E1E1E',
+      darkSurface: '#0D0D0D',
+      light: '#FFFFFF',
+    },
+    identityNote: 'ثبّت مراجع C/P/E/V المرفقة للمشروع الحالي والتزم بالحقائق المعتمدة فقط.',
+  },
+};
+
+export const AUDIENCE_SEGMENTS: AudienceSegmentDef[] = [
+  {
+    id: 'AUD-01',
+    title: 'AUD-01 — صاحب وحدة أو منزل يحتاج تشطيباً أو تجديداً',
+    potentialNeed: 'فهم مراحل الشغل، جودة التنفيذ، ضبط التكلفة، واختيار المواد والتنسيق بينها.',
+    suitableContent: 'شرح صنعة، مراحل تنفيذ حقيقية، تفاصيل جودة، وخدمة واضحة مرتبطة باحتياجه.',
+    recommendedCta: 'استفسار عن الخدمة أو طلب مناقشة المشروع وفق وسيلة التواصل المتاحة.',
+    note: 'شريحة تنظيمية مقترحة للتخطيط التحريري وليست نتائج دراسة سوق.',
+  },
+  {
+    id: 'AUD-02',
+    title: 'AUD-02 — مقاول أو مهندس أو فريق تنفيذ يحتاج مواد ومنتجات',
+    potentialNeed: 'معلومات منتج دقيقة، وملاءمة المادة للاستخدام، وتوفرها وسعرها وشروط توريدها الفعلية.',
+    suitableContent: 'عرض منتج أو طريقة استخدام موثقة أو مقارنة محددة المعايير أو شرح توريد.',
+    recommendedCta: 'طلب منتج أو عرض توريد بحسب ما تسمح به بيانات العرض الفعلية.',
+    note: 'شريحة تنظيمية مقترحة للتخطيط التحريري وليست نتائج دراسة سوق.',
+  },
+  {
+    id: 'AUD-03',
+    title: 'AUD-03 — صاحب منزل أو محل يحتاج حلولاً ذكية أو أنظمة أمان',
+    potentialNeed: 'فهم وظيفة القفل أو الكاميرا أو الإنذار، وكيفية استخدام النظام وملاءمته لاحتياجه.',
+    suitableContent: 'سيناريو استخدام واضح، وعرض الموديل الفعلي، وشرح ميزة مثبتة دون مبالغة.',
+    recommendedCta: 'استفسار عن الحل أو المنتج أو الخدمة المتاحة.',
+    note: 'شريحة تنظيمية مقترحة للتخطيط التحريري وليست نتائج دراسة سوق.',
+  },
+  {
+    id: 'AUD-04',
+    title: 'AUD-04 — عميل يحتاج صيانة أو متابعة للمكان أو التجهيزات',
+    potentialNeed: 'فهم المشكلة والخدمة المطلوبة والخطوة التالية ونطاق المسؤولية.',
+    suitableContent: 'شرح مشكلة وحالة موثقة وخدمة محددة، مع فصل العرض التوضيحي عن الحالة الواقعية.',
+    recommendedCta: 'تقديم طلب صيانة أو استفسار وفق المسار المتاح.',
+    note: 'شريحة تنظيمية مقترحة للتخطيط التحريري وليست نتائج دراسة سوق.',
+  },
+];
+
+export const CONTENT_GOALS: ContentGoalDef[] = [
+  { id: 'GOAL-01', title: 'GOAL-01 — التعريف والوعي', description: 'توضيح من هي المنشأة ومجالاتها وفي أي سوق تستهدف القطعة الجمهور.' },
+  { id: 'GOAL-02', title: 'GOAL-02 — بناء الثقة', description: 'إظهار أدوات وعمل ومادة واقعية أو شرح دقيق مع وضوح ما تثبته اللقطة فعلاً.' },
+  { id: 'GOAL-03', title: 'GOAL-03 — التعليم وتسهيل القرار', description: 'مساعدة المشاهد على فهم خطوة صنعة أو خاصية منتج أو فرق بين خيارات محددة.' },
+  { id: 'GOAL-04', title: 'GOAL-04 — الاستفسار أو الطلب', description: 'توجيه المهتم إلى فعل واضح مرتبط بالخدمة أو المنتج والعرض الفعلي.' },
+  { id: 'GOAL-05', title: 'GOAL-05 — المتابعة والصيانة', description: 'توضيح الخدمة المتاحة والخطوة التالية للعميل الذي لديه احتياج قائم.' },
+];
 
 export interface SourcePathDef {
   id: SourcePathId;
@@ -384,9 +515,24 @@ export function isEndKeyframeStale(scene: {
   return sv > 0 && sv !== ev;
 }
 
-export function getPlatformCapability(kind: 'image' | 'video', id: string): PlatformCapability | null {
-  const list = kind === 'image' ? IMAGE_PLATFORMS : VIDEO_PLATFORMS;
-  return list.find((p) => p.id === id) || null;
+export function getPlatformCapability(
+  kind: 'image' | 'video',
+  id: string,
+  customPlatforms: PlatformCapability[] = []
+): PlatformCapability | null {
+  const base = kind === 'image' ? IMAGE_PLATFORMS : VIDEO_PLATFORMS;
+  const extra = (customPlatforms || []).filter((p) => p.kind === kind);
+  return extra.find((p) => p.id === id) || base.find((p) => p.id === id) || null;
+}
+
+export function mergePlatformCatalog(
+  kind: 'image' | 'video',
+  customPlatforms: PlatformCapability[] = []
+): PlatformCapability[] {
+  const base = kind === 'image' ? IMAGE_PLATFORMS : VIDEO_PLATFORMS;
+  const extra = (customPlatforms || []).filter((p) => p.kind === kind);
+  const seen = new Set(base.map((p) => p.id));
+  return [...base, ...extra.filter((p) => !seen.has(p.id))];
 }
 
 export function buildUtmUrl(
@@ -406,6 +552,131 @@ export function buildUtmUrl(
   }
 }
 
+export interface ProjectV11Meta {
+  brand_profile_id: BrandProfileId;
+  custom_brand_name?: string;
+  audience_segment: AudienceSegmentId;
+  target_market: string;
+  customer_need: string;
+  service_product: string;
+  primary_goal: ContentGoalId;
+  single_message: string;
+  evidence_source: string;
+  cta_action: string;
+  kpi_metric: string;
+  color_palette: string;
+  lighting_style: string;
+  agent_master_prompt: string;
+  custom_rules: string;
+  custom_platforms: PlatformCapability[];
+}
+
+export interface SceneV11Meta {
+  splits: Array<{ from_sec: number; to_sec: number; label: string }>;
+  color_lighting: string;
+  transition_note: string;
+  prompt_editing_t06: string;
+}
+
+const isObj = (v: unknown): v is Record<string, any> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+
+export function extractProjectMeta(episodeLog?: unknown): ProjectV11Meta {
+  const raw = isObj(episodeLog) ? episodeLog : {};
+  const customPlatforms: PlatformCapability[] = Array.isArray(raw.custom_platforms)
+    ? raw.custom_platforms
+        .filter((p: any) => p && typeof p.id === 'string' && typeof p.name === 'string')
+        .map((p: any) => ({
+          id: String(p.id),
+          name: String(p.name),
+          kind: p.kind === 'image' ? 'image' : 'video',
+          supportsStartEnd: Boolean(p.supportsStartEnd),
+          maxDurationSec: Number(p.maxDurationSec || 10) || 10,
+          aspectRatios: Array.isArray(p.aspectRatios) ? p.aspectRatios.map(String) : ['9:16', '16:9'],
+          apiIntegrated: Boolean(p.apiIntegrated),
+          providerKey: String(p.providerKey || 'EXTERNAL'),
+          notes: String(p.notes || 'منصة/موديل مضاف يدوياً'),
+        }))
+    : [];
+
+  return {
+    brand_profile_id: raw.brand_profile_id === 'CUSTOM' ? 'CUSTOM' : 'BP-PHI01',
+    custom_brand_name: typeof raw.custom_brand_name === 'string' ? raw.custom_brand_name : '',
+    audience_segment: (['AUD-01', 'AUD-02', 'AUD-03', 'AUD-04'].includes(raw.audience_segment)
+      ? raw.audience_segment
+      : 'AUD-01') as AudienceSegmentId,
+    target_market: typeof raw.target_market === 'string' && raw.target_market.trim() ? raw.target_market : 'الرياض',
+    customer_need: typeof raw.customer_need === 'string' ? raw.customer_need : '',
+    service_product: typeof raw.service_product === 'string' ? raw.service_product : '',
+    primary_goal: (['GOAL-01', 'GOAL-02', 'GOAL-03', 'GOAL-04', 'GOAL-05'].includes(raw.primary_goal)
+      ? raw.primary_goal
+      : 'GOAL-02') as ContentGoalId,
+    single_message: typeof raw.single_message === 'string' ? raw.single_message : '',
+    evidence_source: typeof raw.evidence_source === 'string' ? raw.evidence_source : '',
+    cta_action: typeof raw.cta_action === 'string' ? raw.cta_action : '',
+    kpi_metric: typeof raw.kpi_metric === 'string' ? raw.kpi_metric : '',
+    color_palette:
+      typeof raw.color_palette === 'string' && raw.color_palette.trim()
+        ? raw.color_palette
+        : DEFAULT_COLOR_PALETTE,
+    lighting_style:
+      typeof raw.lighting_style === 'string' && raw.lighting_style.trim()
+        ? raw.lighting_style
+        : DEFAULT_LIGHTING_STYLE,
+    agent_master_prompt: typeof raw.agent_master_prompt === 'string' ? raw.agent_master_prompt : '',
+    custom_rules: typeof raw.custom_rules === 'string' ? raw.custom_rules : '',
+    custom_platforms: customPlatforms,
+  };
+}
+
+export function mergeProjectMeta(
+  existingEpisodeLog: unknown,
+  patch: Partial<ProjectV11Meta>
+): Record<string, unknown> {
+  const base = isObj(existingEpisodeLog) ? { ...existingEpisodeLog } : {};
+  const merged = { ...extractProjectMeta(base), ...patch };
+  return { ...base, ...merged };
+}
+
+export function extractSceneMeta(timingSplits?: unknown): SceneV11Meta {
+  if (Array.isArray(timingSplits)) {
+    return {
+      splits: timingSplits as SceneV11Meta['splits'],
+      color_lighting: '',
+      transition_note: SCENE_TRANSITIONS[0],
+      prompt_editing_t06: '',
+    };
+  }
+  const raw = isObj(timingSplits) ? timingSplits : {};
+  return {
+    splits: Array.isArray(raw.splits) ? raw.splits : [],
+    color_lighting: typeof raw.color_lighting === 'string' ? raw.color_lighting : '',
+    transition_note:
+      typeof raw.transition_note === 'string' && raw.transition_note.trim()
+        ? raw.transition_note
+        : SCENE_TRANSITIONS[0],
+    prompt_editing_t06: typeof raw.prompt_editing_t06 === 'string' ? raw.prompt_editing_t06 : '',
+  };
+}
+
+export function mergeSceneMeta(
+  existingTimingSplits: unknown,
+  patch: Partial<SceneV11Meta>
+): Record<string, unknown> {
+  const current = extractSceneMeta(existingTimingSplits);
+  return {
+    ...current,
+    ...patch,
+  };
+}
+
+export function extractHexColors(colorPaletteText?: string): string[] {
+  const text = colorPaletteText || DEFAULT_COLOR_PALETTE;
+  const matches = text.match(/#(?:[0-9A-Fa-f]{6})/g) || [];
+  const unique = Array.from(new Set(matches.map((m) => m.toUpperCase())));
+  return unique.length > 0 ? unique : ['#FF6800', '#1E1E1E', '#0D0D0D', '#FFFFFF'];
+}
+
 export interface PromptSceneInput {
   scene_code?: string;
   title?: string;
@@ -421,13 +692,27 @@ export interface PromptSceneInput {
   keep_constants?: string;
   acceptance_criteria?: string;
   start_version?: number;
+  timing_splits?: unknown;
 }
 
 export interface PromptProjectInput {
+  code?: string;
   title?: string;
+  goal?: string;
   aspect_ratio?: string;
+  resolution?: string;
+  fps?: number;
+  duration_sec?: number;
   source_path?: SourcePathId;
+  output_types?: Array<OutputTypeId | string>;
+  active_skills?: Array<SkillId | string>;
+  target_platforms?: string[];
+  image_platform?: string;
+  video_platform?: string;
   dialect?: string;
+  has_voiceover?: boolean;
+  has_music?: boolean;
+  episode_log?: unknown;
 }
 
 export interface PromptIdentityInput {
@@ -435,6 +720,9 @@ export interface PromptIdentityInput {
   name: string;
   kind: string;
   fixed_traits?: string;
+  allowed_changes?: string;
+  media_url?: string;
+  external_url?: string;
 }
 
 function formatIdentityBlock(refs: string[] | undefined, assets: PromptIdentityInput[]): string {
@@ -457,13 +745,18 @@ export function buildBaseImagePrompt(
 ): string {
   const ratio = project.aspect_ratio || '9:16';
   const refs = formatIdentityBlock(scene.identity_refs, identityAssets);
+  const pMeta = extractProjectMeta(project.episode_log);
+  const sMeta = extractSceneMeta(scene.timing_splits);
+  const colorLighting = sMeta.color_lighting || `${pMeta.color_palette} | ${pMeta.lighting_style}`;
   return [
-    `كوّن لقطة بنسبة ${ratio} اعتماداً على المراجع الفعلية: [${refs}].`,
+    `[T03 — صورة الأساس | ${pMeta.brand_profile_id}] كوّن لقطة بنسبة ${ratio} اعتماداً على المراجع الفعلية: [${refs}].`,
     `المشهد: ${scene.scene_code || 'SC01'} — ${scene.title || 'بدون عنوان'} (${scene.goal || 'توضيح الرسالة'}).`,
     `حالة البداية والوضعية والقبضة: ${scene.start_state || 'وضعية ابتدائية واضحة ومتزنة مع قبضة صحيحة للأداة'}.`,
-    `الكاميرا والمنظور والإضاءة: ${scene.camera_motion || 'كادر ثابت متزن بإضاءة طبيعية واضحة'}.`,
+    `الكاميرا والمنظور: ${scene.camera_motion || 'كادر ثابت متزن بإضاءة طبيعية واضحة'}.`,
+    `الألوان والإضاءة (S11): ${colorLighting}.`,
     scene.vfx_arabic_text ? `مساحة النص والعناصر البصرية التي يجب إبقاؤها ظاهرة: ${scene.vfx_arabic_text}.` : '',
     `الثوابت التي يلزم الحفاظ عليها: ${scene.keep_constants || 'الهوية، الزي، الأداة، المنظور، والبيئة المرجعية'}.`,
+    pMeta.custom_rules ? `قواعد مستحدثة ملزمة: ${pMeta.custom_rules}.` : '',
     `ملاحظة مسار: تنتج هذه المرحلة صورة أساس، ثم يُجهز منها START وEND حسب الخطة.`,
   ]
     .filter(Boolean)
@@ -477,14 +770,17 @@ export function buildStartEndPrompt(
   identityAssets: PromptIdentityInput[] = []
 ): string {
   const refs = formatIdentityBlock(scene.identity_refs, identityAssets);
+  const pMeta = extractProjectMeta(project.episode_log);
+  const sMeta = extractSceneMeta(scene.timing_splits);
   return [
     `[T04 — زوج الفريمات START → END] (${project.aspect_ratio || '9:16'} | المدة: ${scene.duration_sec || 6} ثانية)`,
     `مراجع الهوية الثابتة: ${refs}`,
     `START (v${Math.max(1, Number(scene.start_version || 1))}): ${scene.start_state || 'الوضع الابتدائي للكادر والأداة والمادة'}.`,
     `END (مبني على نفس START والمراجع): ${scene.end_state || 'الحالة النهائية القابلة للوصول خلال المدة المحددة'}.`,
-    `الفعل والتغير المسموح بينهما: ${scene.action_craft || 'تقدم الفعل العملي مع ثبات اليد والقبضة وأثر المادة'}.`,
-    `حركة الكاميرا المفسّرة للمنظور: ${scene.camera_motion || 'حركة كاميرا خفيفة ومتصلة'}.`,
+    `الفعل والتغير المسموح بينهما (S21): ${scene.action_craft || 'تقدم الفعل العملي مع ثبات اليد والقبضة وأثر المادة'}.`,
+    `الكاميرا والألوان والإضاءة: ${scene.camera_motion || 'حركة كاميرا خفيفة ومتصلة'} | ${sMeta.color_lighting || pMeta.lighting_style}.`,
     `الثوابت بين البداية والنهاية: ${scene.keep_constants || 'نفس الشخصية والملابس والإضاءة والمكان والأداة'}.`,
+    `تنبيه استمرارية: لا تُغلق الحالة النهائية بتحول مستحيل خلال المدة أو تغيّر عشوائي للون/الهوية.`,
   ].join('\n');
 }
 
@@ -498,12 +794,16 @@ export function buildMotionPrompt(
   const t1 = Math.round(dur / 3);
   const t2 = Math.round((dur * 2) / 3);
   const refs = formatIdentityBlock(scene.identity_refs, identityAssets);
+  const pMeta = extractProjectMeta(project.episode_log);
+  const sMeta = extractSceneMeta(scene.timing_splits);
   return [
     `ابدأ من START (v${Math.max(1, Number(scene.start_version || 1))}) واصل بسلاسة إلى END خلال ${dur} ثوانٍ (${project.aspect_ratio || '9:16'}).`,
     `[0–${t1}ث]: بداية الفعل — ${scene.start_state || 'الوضعية الابتدائية وتلامس الأداة/العنصر'}.`,
     `[${t1}–${t2}ث]: تطور الحركة والصنعة — ${scene.action_craft || 'تنفيذ الفعل بواقعية وتدرج طبيعي للمادة'}.`,
     `[${t2}–${dur}ث]: إنهاء الفعل والوصول للحالة النهائية — ${scene.end_state || 'الاستقرار على كادر النهاية'}.`,
     `الكاميرا: ${scene.camera_motion || 'حركة مستقلة هادئة لا تحجب التفاصيل'}.`,
+    `الإضاءة واللون: ${sMeta.color_lighting || `${pMeta.color_palette} · ${pMeta.lighting_style}`}.`,
+    `الانتقال المقترح لنهاية اللقطة: ${sMeta.transition_note || SCENE_TRANSITIONS[0]}.`,
     `ثوابت الهوية والمكان: ${refs} | ${scene.keep_constants || 'حفظ الهوية والأداة والمنظور'}.`,
     scene.vfx_arabic_text ? `مؤثرات ونصوص تُضاف لاحقاً في المونتاج: ${scene.vfx_arabic_text}.` : '',
     scene.audio_notes ? `الصوت: ${scene.audio_notes}.` : '',
@@ -513,10 +813,140 @@ export function buildMotionPrompt(
     .join('\n');
 }
 
-/** تصدير حزمة الإنتاج الكاملة (T01 + T02 + T10) بصيغة Markdown */
+/** القالب T06 — برومبت المونتاج والمؤثرات والتتبع والنصوص العربية (S09 + S10 + S11) */
+export function buildEditingVfxPrompt(
+  scene: PromptSceneInput,
+  project: PromptProjectInput,
+  identityAssets: PromptIdentityInput[] = []
+): string {
+  const pMeta = extractProjectMeta(project.episode_log);
+  const sMeta = extractSceneMeta(scene.timing_splits);
+  const dur = Math.max(2, Number(scene.duration_sec || 6));
+  const refs = formatIdentityBlock(scene.identity_refs, identityAssets);
+  return [
+    `[T06 — مونتاج ومؤثرات عربية | ${scene.scene_code || 'SC01'}] (${project.aspect_ratio || '9:16'} | ${project.fps || 24}fps | المدة: ${dur}ث)`,
+    `النطاق والربط: قص متسق مع ${sMeta.transition_note || SCENE_TRANSITIONS[0]} دون الكتابة فوق الأصل.`,
+    `التتبع والنص العربي والمؤثرات (S10): ${scene.vfx_arabic_text || 'إضافة عنوان توضيحي عربي مقروء داخل منطقة الأمان السفلية/العليا مع ظل خفيف والتزام الخط العربي الصحيح من اليمين لليسار'}.`,
+    `مطابقة اللون والإضاءة (S11): ${sMeta.color_lighting || `${pMeta.color_palette} | ${pMeta.lighting_style}`} — الحفاظ على لون المنتج/المادة الحقيقي بدون تلوين كاذب.`,
+    `الصوت والمزج (S12/S13): ${scene.audio_notes || (project.has_voiceover ? 'تعليق صوتي واضح مع خفض الموسيقى أثناء الكلام (Ducking)' : 'صوت موقعي طبيعي نقي بدون تشويه')}.`,
+    `الثوابت الواجب حمايتها (S03): ${refs} | ${scene.keep_constants || 'عدم طمس الأداة أو المنتج أو تشويه المنظور'}.`,
+    `تحقق القبول: تطابق النص العربي بصرياً، ثبات الأسهم على الموضع المتتبع، وعدم خروج العناصر عن منطقة أمان ${
+      (project.target_platforms || []).join(' / ') || 'المنصة المستهدفة'
+    }.`,
+  ].join('\n');
+}
+
+/** القسم 15 + القسم 00 + T01 — برومبت التشغيل الشامل الجاهز للتسليم لأي إيجنت */
+export function buildAgentMasterPrompt(params: {
+  campaignName?: string;
+  campaign?: {
+    objective?: string;
+    target_audience?: string;
+    landing_url?: string;
+    utm_source?: string;
+    utm_medium?: string;
+    utm_campaign?: string;
+    claims_verified?: boolean;
+  } | null;
+  project: PromptProjectInput;
+  scenes: PromptSceneInput[];
+  identityAssets?: PromptIdentityInput[];
+}): string {
+  const { campaignName, campaign, project, scenes, identityAssets = [] } = params;
+  const meta = extractProjectMeta(project.episode_log);
+  const brand = BRAND_PROFILES[meta.brand_profile_id] || BRAND_PROFILES['BP-PHI01'];
+  const aud = AUDIENCE_SEGMENTS.find((a) => a.id === meta.audience_segment);
+  const goalDef = CONTENT_GOALS.find((g) => g.id === meta.primary_goal);
+  const sp = SOURCE_PATHS.find((s) => s.id === (project.source_path || 'A01')) || SOURCE_PATHS[0];
+  const imgPlat = getPlatformCapability('image', project.image_platform || 'gemini_image', meta.custom_platforms);
+  const vidPlat = getPlatformCapability('video', project.video_platform || 'veo_3', meta.custom_platforms);
+  const utm = campaign
+    ? buildUtmUrl(campaign.landing_url || 'https://www.phi-tech.org/store', {
+        utm_source: campaign.utm_source,
+        utm_medium: campaign.utm_medium,
+        utm_campaign: campaign.utm_campaign || project.code,
+      })
+    : '';
+
+  const sceneSummary = scenes.length
+    ? scenes
+        .map(
+          (sc, i) =>
+            `  ${i + 1}. ${sc.scene_code || `SC0${i + 1}`} — ${sc.title || 'مشهد'} (${sc.duration_sec || 6}ث) | مراجع: ${(sc.identity_refs || []).join('، ') || '—'} | الصنعة: ${sc.action_craft || '—'}`
+        )
+        .join('\n')
+    : '  - لم تُضف مشاهد بعد؛ التزم بتوليد البطاقات T02 أولاً.';
+
+  const idSummary = identityAssets.length
+    ? identityAssets
+        .map(
+          (a) =>
+            `  - ${a.asset_code} (${a.name} · ${a.kind}): الثوابت [${a.fixed_traits || '—'}]${a.media_url ? ` | مرجع: ${a.media_url}` : ''}`
+        )
+        .join('\n')
+    : '  - استخدم المراجع المرفقة في جدول الهوية بهذا الملف بدون دمج شخصيات مختلفة.';
+
+  return [
+    `أنت إيجنت إنتاج إعلامي وهندسي تنفّذ هذا المشروع بدقة وفق «الدليل الجامع MEDIA PRODUCTION MASTER — AR (الإصدار 1.1)».`,
+    ``,
+    `1) بطاقة المنشأة والجمهور والهدف (القسم 00):`,
+    `- ملف المنشأة: ${meta.brand_profile_id === 'CUSTOM' ? meta.custom_brand_name || 'علامة مخصصة' : `${brand.id} — ${brand.name} (${brand.nameEn})`}`,
+    `- الحملة / المشروع: ${campaignName || 'حملة فاي تك'} ← ${project.title || 'مشروع فيديو'}`,
+    `- الشريحة المستهدفة: ${aud ? aud.title : meta.audience_segment} (تصنيف تخطيطي تحريري) | السوق/المدينة: ${meta.target_market}`,
+    `- احتياج العميل: ${meta.customer_need || aud?.potentialNeed || project.goal || 'توضيح جودة التنفيذ وسهولة القرار'}`,
+    `- الخدمة / المنتج: ${meta.service_product || 'حسب مشاهد المشروع المرفقة'}`,
+    `- الهدف الأساسي: ${goalDef ? goalDef.title : meta.primary_goal}`,
+    `- الرسالة الواحدة: ${meta.single_message || project.goal || project.title || 'توضيح القيمة العملية بدقة'}`,
+    `- الدليل المعتمد: ${meta.evidence_source || (campaign?.claims_verified ? 'بيانات معتمدة داخل ملف الحملة' : 'التزم بما يظهر في اللقطات الفعلية فقط ولا تختلق أرقاماً أو أسعاراً أو ضمانات')}`,
+    meta.cta_action ? `- الفعل المطلوب (CTA): ${meta.cta_action}${utm ? ` | الرابط: ${utm}` : ''}` : utm ? `- رابط التتبع: ${utm}` : '',
+    meta.kpi_metric ? `- مؤشر القياس (KPI): ${meta.kpi_metric}` : '',
+    ``,
+    `2) المسار الهندسي والمواصفات التقنية (A + B + S + S20):`,
+    `- المصدر والنوع: ${sp.id} (${sp.shortTitle}) + ${(project.output_types || ['B01']).join(' + ')}`,
+    `- المهارات المفعّلة: ${(project.active_skills || sp.baseSkills).join(', ')}`,
+    `- الإعدادات: ${project.aspect_ratio || '9:16'} | ${project.resolution || '1080x1920'} | ${project.fps || 24}fps | المدة المستهدفة: ${project.duration_sec || 30}ث | اللهجة: ${project.dialect || 'عامية مصرية احترافية'}`,
+    `- المنصات: ${(project.target_platforms || []).join('، ') || 'Reels / TikTok / Shorts'}`,
+    `- أداة الصور: ${imgPlat?.name || project.image_platform || 'Gemini Image'} | أداة الفيديو: ${vidPlat?.name || project.video_platform || 'Veo 3'}`,
+    sp.requiresStartEndByDefault
+      ? `- قاعدة صارمة (A01): نفّذ بالترتيب: صورة أساس (T03) ← فريم بداية فعلي START (S05) ← فريم نهاية فعلي END مبني على نفس البداية والمراجع (S06/T04) ← فحص اتساقهما ← تحريك من زوج الفريمات (S08/T05) ← مونتاج ومؤثرات عربية وصوت (T06). أي تغيير في START يستوجب إعادة فحص END.`
+      : `- قاعدة المصدر (${sp.id}): احفظ الأصل بدون إعادة توليد غير لازمة، وطبّق START/END فقط على اللقطات أو الفروع التي تشترط ذلك.`,
+    ``,
+    `3) الهوية والألوان والإضاءة والمراجع (S03 + S11):`,
+    `- لوحة الألوان المعتمدة: ${meta.color_palette}`,
+    `- أسلوب الإضاءة واللون: ${meta.lighting_style}`,
+    `- تنبيه فاي تك: ${brand.identityNote}`,
+    `- مراجع الهوية:`,
+    idSummary,
+    ``,
+    `4) القواعد والتحديثات المستحدثة:`,
+    meta.custom_rules?.trim()
+      ? meta.custom_rules.trim()
+      : `- لا تقصّ العناصر عن مناطق أمان الموبايل، وتأكد بصرياً من صحة كل نص عربي واتجاه القبضة وتلامس الأدوات قبل اعتماد اللقطة.`,
+    ``,
+    `5) خريطة المشاهد المطلوب تنفيذها (${scenes.length}):`,
+    sceneSummary,
+    ``,
+    `6) قاعدة التسليم والنزاهة (البند 10 من القسم 15):`,
+    `- فرّق بوضوح بين الخطة، البرومبت، الفريم الثابت، اللقطة المولّدة، والملف النهائي المفحوص؛ لا تعلن أن لقطة فُحصت وهي لم تُشاهد فعلياً، والتزم بقائمة القبول الـ 16 (T10).`,
+  ]
+    .filter((line) => line !== undefined && line !== null && !(line === '' && false))
+    .join('\n');
+}
+
+/** تصدير حزمة الإنتاج الكاملة (القسم 15 + القسم 00 + T01 + T02 + T03..T06 + T10) بصيغة Markdown */
 export function buildProductionPackMarkdown(params: {
   campaignName: string;
+  campaign?: {
+    objective?: string;
+    target_audience?: string;
+    landing_url?: string;
+    utm_source?: string;
+    utm_medium?: string;
+    utm_campaign?: string;
+    claims_verified?: boolean;
+  } | null;
   project: {
+    code?: string;
     title: string;
     goal?: string;
     source_path: SourcePathId;
@@ -526,19 +956,28 @@ export function buildProductionPackMarkdown(params: {
     resolution?: string;
     fps?: number;
     duration_sec?: number;
+    dialect?: string;
+    has_voiceover?: boolean;
+    has_music?: boolean;
     target_platforms?: string[];
     image_platform?: string;
     video_platform?: string;
     script_text?: string;
     voiceover_text?: string;
+    episode_log?: unknown;
+    gates_state?: Record<string, GateStatus>;
+    acceptance_checklist?: Record<string, 'passed' | 'needs_fix' | 'na'>;
   };
   scenes: Array<
     PromptSceneInput & {
       base_image_url?: string;
       start_keyframe_url?: string;
+      start_version?: number;
       end_keyframe_url?: string;
+      end_guide_url?: string;
       video_clip_url?: string;
       voiceover_url?: string;
+      external_video_url?: string;
       prompt_base_image?: string;
       prompt_start_end?: string;
       prompt_motion?: string;
@@ -546,47 +985,150 @@ export function buildProductionPackMarkdown(params: {
   >;
   identityAssets?: PromptIdentityInput[];
 }): string {
-  const { campaignName, project, scenes, identityAssets = [] } = params;
+  const { campaignName, campaign, project, scenes, identityAssets = [] } = params;
+  const meta = extractProjectMeta(project.episode_log);
+  const brand = BRAND_PROFILES[meta.brand_profile_id] || BRAND_PROFILES['BP-PHI01'];
+  const aud = AUDIENCE_SEGMENTS.find((a) => a.id === meta.audience_segment);
+  const goalDef = CONTENT_GOALS.find((g) => g.id === meta.primary_goal);
+  const masterPrompt =
+    meta.agent_master_prompt?.trim() ||
+    buildAgentMasterPrompt({ campaignName, campaign, project, scenes, identityAssets });
+  const utmLink = campaign
+    ? buildUtmUrl(campaign.landing_url || 'https://www.phi-tech.org/store', {
+        utm_source: campaign.utm_source,
+        utm_medium: campaign.utm_medium,
+        utm_campaign: campaign.utm_campaign || project.code,
+      })
+    : '';
+
   const lines: string[] = [
     `# حزمة الإنتاج الكاملة — ${project.title}`,
-    `**الحملة:** ${campaignName}`,
-    `**المسار:** ${project.source_path} | **الأنواع:** ${(project.output_types || []).join(' + ')}`,
-    `**المهارات المفعّلة:** ${(project.active_skills || []).join(', ')}`,
-    `**الإعدادات:** ${project.aspect_ratio || '9:16'} | ${project.resolution || '1080x1920'} | ${project.fps || 24}fps | ${project.duration_sec || 30}s`,
-    `**المنصات:** ${(project.target_platforms || []).join('، ') || '—'}`,
-    `**أداة الصور:** ${project.image_platform || '—'} | **أداة الفيديو:** ${project.video_platform || '—'}`,
+    `> مرجع التشغيل: **MEDIA PRODUCTION MASTER — AR v1.1** | ملف المنشأة: **${meta.brand_profile_id}**`,
     '',
-    '## الاسكربت',
-    project.script_text || '_لم يُكتب بعد_',
+    '## 1. برومبت التشغيل الشامل للإيجنت (انسخه وأعطه للإيجنت مباشرة — القسم 15)',
+    '```text',
+    masterPrompt,
+    '```',
     '',
-    '## نص التعليق الصوتي',
-    project.voiceover_text || '_غير محدد_',
+    '## 2. بطاقة المنشأة والحملة والمشروع (T01 + القسم 00)',
+    `- **الحملة:** ${campaignName}${utmLink ? ` | **رابط UTM:** ${utmLink}` : ''}`,
+    `- **المنشأة:** ${meta.brand_profile_id === 'CUSTOM' ? meta.custom_brand_name || 'علامة مخصصة' : `${brand.name} (${brand.nameEn})`}`,
+    `- **الشريحة المستهدفة:** ${aud ? aud.title : meta.audience_segment} *(تقسيم تحريري للتخطيط)*`,
+    `- **السوق / المدينة:** ${meta.target_market} | **الاحتياج:** ${meta.customer_need || '—'}`,
+    `- **الخدمة / المنتج:** ${meta.service_product || '—'}`,
+    `- **الهدف الأساسي:** ${goalDef ? goalDef.title : meta.primary_goal}`,
+    `- **الرسالة الواحدة:** ${meta.single_message || project.goal || '—'}`,
+    `- **الدليل / المصدر:** ${meta.evidence_source || '—'} | **الفعل المطلوب (CTA):** ${meta.cta_action || '—'} | **KPI:** ${meta.kpi_metric || '—'}`,
+    `- **المسار:** ${project.source_path} | **الأنواع:** ${(project.output_types || []).join(' + ')}`,
+    `- **المهارات المفعّلة:** ${(project.active_skills || []).join(', ')}`,
+    `- **الإعدادات:** ${project.aspect_ratio || '9:16'} | ${project.resolution || '1080x1920'} | ${project.fps || 24}fps | ${project.duration_sec || 30}s | اللهجة: ${project.dialect || '—'}`,
+    `- **المنصات:** ${(project.target_platforms || []).join('، ') || '—'}`,
+    `- **أداة الصور:** ${project.image_platform || '—'} | **أداة الفيديو:** ${project.video_platform || '—'}`,
     '',
-    `## بطاقات المشاهد (${scenes.length})`,
+    '## 3. نظام الألوان والإضاءة ومكتبة الهوية (S03 + S11)',
+    `- **لوحة الألوان المعتمدة:** ${meta.color_palette}`,
+    `- **أسلوب الإضاءة واللون:** ${meta.lighting_style}`,
+    `- **قاعدة استمرارية العلامة:** ${brand.identityNote}`,
+    '',
   ];
 
+  if (identityAssets.length > 0) {
+    lines.push('| الكود | الاسم | النوع | الثوابت | المسموح بتغييره | الصورة / المرجع |');
+    lines.push('|---|---|---|---|---|---|');
+    identityAssets.forEach((a) => {
+      const refUrl = a.media_url || a.external_url || '—';
+      lines.push(
+        `| ${a.asset_code} | ${a.name} | ${a.kind} | ${a.fixed_traits || '—'} | ${a.allowed_changes || '—'} | ${refUrl} |`
+      );
+    });
+    identityAssets.forEach((a) => {
+      if (a.media_url) {
+        lines.push('', `![${a.asset_code} — ${a.name}](${a.media_url})`);
+      }
+    });
+  } else {
+    lines.push('_لم تُسجّل مراجع هوية في مكتبة المشروع بعد._');
+  }
+
+  if (meta.custom_rules.trim() || meta.custom_platforms.length > 0) {
+    lines.push('', '## 4. التحديثات والقواعد والمنصات المستحدثة (S20)');
+    if (meta.custom_rules.trim()) {
+      lines.push('### قواعد مستحدثة معتمدة', meta.custom_rules.trim());
+    }
+    if (meta.custom_platforms.length > 0) {
+      lines.push('', '### منصات/موديلات مضافة ديناميكياً');
+      meta.custom_platforms.forEach((p) => {
+        lines.push(
+          `- **${p.name}** (${p.kind === 'image' ? 'صور' : 'فيديو'}) · Start+End: ${p.supportsStartEnd ? 'نعم' : 'لا'} · ${p.notes}`
+        );
+      });
+    }
+  }
+
+  lines.push(
+    '',
+    '## 5. الاسكربت والتعليق الصوتي (S02 + S12)',
+    '### الاسكربت الكامل',
+    project.script_text || '_لم يُكتب بعد_',
+    '',
+    '### نص التعليق الصوتي (Voiceover)',
+    project.voiceover_text || '_غير محدد_',
+    '',
+    `## 6. بطاقات المشاهد التفصيلية والصور والبرومبتات (${scenes.length})`
+  );
+
   scenes.forEach((sc, idx) => {
+    const sMeta = extractSceneMeta(sc.timing_splits);
     lines.push(
       '',
       `### ${idx + 1}. ${sc.scene_code || `SC0${idx + 1}`} — ${sc.title || 'مشهد'} (${sc.duration_sec || 6}ث)`,
       `- **الهدف:** ${sc.goal || '—'}`,
       `- **مراجع الهوية:** ${(sc.identity_refs || []).join('، ') || '—'}`,
-      `- **البداية:** ${sc.start_state || '—'}`,
-      `- **الفعل / الصنعة:** ${sc.action_craft || '—'}`,
-      `- **النهاية:** ${sc.end_state || '—'}`,
+      `- **البداية (START):** ${sc.start_state || '—'}`,
+      `- **الفعل / الصنعة (S21):** ${sc.action_craft || '—'}`,
+      `- **النهاية (END):** ${sc.end_state || '—'}`,
       `- **الكاميرا:** ${sc.camera_motion || '—'}`,
-      `- **المؤثرات / النص العربي:** ${sc.vfx_arabic_text || '—'}`,
-      `- **الأصول:** Base=${sc.base_image_url || '—'} | START=${sc.start_keyframe_url || '—'} | END=${sc.end_keyframe_url || '—'} | Video=${sc.video_clip_url || '—'} | Audio=${sc.voiceover_url || '—'}`,
+      `- **الألوان والإضاءة (S11):** ${sMeta.color_lighting || meta.color_palette}`,
+      `- **الانتقال:** ${sMeta.transition_note || SCENE_TRANSITIONS[0]}`,
+      `- **المؤثرات / النص العربي (S10):** ${sc.vfx_arabic_text || '—'}`,
+      `- **ملاحظات الصوت:** ${sc.audio_notes || '—'}`,
+      `- **الثوابت:** ${sc.keep_constants || '—'}`,
+      `- **شروط القبول:** ${sc.acceptance_criteria || '—'}`,
+      `- **الأصول:** Base=${sc.base_image_url || '—'} | START=${sc.start_keyframe_url || '—'} | END=${sc.end_keyframe_url || '—'} | Video=${sc.video_clip_url || sc.external_video_url || '—'} | Audio=${sc.voiceover_url || '—'}`,
+    );
+    if (sc.base_image_url) lines.push(`  - صورة الأساس: ![${sc.scene_code} Base](${sc.base_image_url})`);
+    if (sc.start_keyframe_url) lines.push(`  - فريم البداية START: ![${sc.scene_code} START](${sc.start_keyframe_url})`);
+    if (sc.end_keyframe_url) lines.push(`  - فريم النهاية END: ![${sc.scene_code} END](${sc.end_keyframe_url})`);
+    lines.push(
       '',
       '**برومبت الصورة الأساسية (T03):**',
-      '```',
+      '```text',
       sc.prompt_base_image || buildBaseImagePrompt(sc, project, identityAssets),
       '```',
-      '**برومبت الحركة (T05):**',
+      '**برومبت زوج الفريمات START → END (T04):**',
+      '```text',
+      sc.prompt_start_end || buildStartEndPrompt(sc, project, identityAssets),
       '```',
+      '**برومبت الحركة (T05):**',
+      '```text',
       sc.prompt_motion || buildMotionPrompt(sc, project, identityAssets),
+      '```',
+      '**برومبت المونتاج والمؤثرات العربية (T06):**',
+      '```text',
+      sMeta.prompt_editing_t06 || buildEditingVfxPrompt(sc, project, identityAssets),
       '```'
     );
+  });
+
+  lines.push('', '## 7. بوابات الجودة (G00–G07) وقائمة القبول النهائي (T10 — 16 بنداً)');
+  QUALITY_GATES.forEach((g) => {
+    const st = project.gates_state?.[g.id] || 'pending';
+    lines.push(`- **${g.id} — ${g.title}:** \`${st}\` (${g.description})`);
+  });
+  lines.push('');
+  ACCEPTANCE_ITEMS.forEach((it) => {
+    const st = project.acceptance_checklist?.[it.id] || 'needs_fix';
+    lines.push(`- [${st === 'passed' ? 'x' : ' '}] ${it.label} — \`${st}\``);
   });
 
   return lines.join('\n');

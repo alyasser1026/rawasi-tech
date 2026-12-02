@@ -116,6 +116,8 @@ export async function POST(req: Request) {
       voiceover_text: String(body?.voiceover_text || '').trim(),
       gates_state: gatesState,
       acceptance_checklist: {},
+      episode_log:
+        body?.episode_log && typeof body.episode_log === 'object' ? body.episode_log : {},
       status: VALID_STATUSES.has(body?.status) ? body.status : 'planning',
       created_by: auth.ctx.userId,
     })

@@ -75,7 +75,8 @@ export async function POST(req: Request) {
       end_state: String(item?.end_state || '').trim(),
       action_craft: String(item?.action_craft || '').trim(),
       camera_motion: String(item?.camera_motion || '').trim(),
-      timing_splits: Array.isArray(item?.timing_splits) ? item.timing_splits : [],
+      timing_splits:
+        item?.timing_splits && typeof item.timing_splits === 'object' ? item.timing_splits : [],
       vfx_arabic_text: String(item?.vfx_arabic_text || '').trim(),
       audio_notes: String(item?.audio_notes || '').trim(),
       keep_constants: String(item?.keep_constants || '').trim(),
@@ -140,7 +141,9 @@ export async function PATCH(req: Request) {
   if (body?.duration_sec !== undefined) patch.duration_sec = Number(body.duration_sec || 6) || 6;
   if (body?.sort_order !== undefined) patch.sort_order = Number(body.sort_order || 1) || 1;
   if (Array.isArray(body?.identity_refs)) patch.identity_refs = body.identity_refs.map(String);
-  if (Array.isArray(body?.timing_splits)) patch.timing_splits = body.timing_splits;
+  if (body?.timing_splits && typeof body.timing_splits === 'object') {
+    patch.timing_splits = body.timing_splits;
+  }
   if (body?.status && VALID_SCENE_STATUSES.has(body.status)) patch.status = body.status;
 
   // Enforce A01 Start -> End version dependency tracking

@@ -37,20 +37,36 @@ import {
 import { supabase } from '@/lib/supabase';
 import {
   ACCEPTANCE_ITEMS,
+  AUDIENCE_SEGMENTS,
+  BRAND_PROFILES,
+  buildAgentMasterPrompt,
+  buildEditingVfxPrompt,
   buildProductionPackMarkdown,
   buildUtmUrl,
   computeProductionPlan,
+  CONTENT_GOALS,
+  extractHexColors,
+  extractProjectMeta,
+  extractSceneMeta,
   getPlatformCapability,
   IMAGE_PLATFORMS,
   isEndKeyframeStale,
+  mergePlatformCatalog,
+  mergeProjectMeta,
+  mergeSceneMeta,
   OUTPUT_TYPES,
   QUALITY_GATES,
+  SCENE_TRANSITIONS,
   SKILLS_CATALOG,
   SOCIAL_PLATFORMS,
   SOURCE_PATHS,
   VIDEO_PLATFORMS,
+  type AudienceSegmentId,
+  type BrandProfileId,
+  type ContentGoalId,
   type GateStatus,
   type OutputTypeId,
+  type PlatformCapability,
   type SourcePathId,
 } from '@/lib/marketing/production-guide';
 
@@ -117,6 +133,7 @@ interface ProjectRow {
   captions_srt: string;
   gates_state: Record<string, GateStatus>;
   acceptance_checklist: Record<string, 'passed' | 'needs_fix' | 'na'>;
+  episode_log?: Record<string, unknown>;
   master_video_url: string;
   external_archive_url: string;
   status: string;
@@ -136,6 +153,7 @@ interface SceneRow {
   end_state: string;
   action_craft: string;
   camera_motion: string;
+  timing_splits?: unknown;
   vfx_arabic_text: string;
   audio_notes: string;
   keep_constants: string;
@@ -582,6 +600,86 @@ export default function MarketingStudioWorkspace({
     [scenes, selectedSceneId]
   );
 
+  const [globalStandards, setGlobalStandards] = useState<{
+    custom_platforms: PlatformCapability[];
+    custom_rules: string;
+  }>(() => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem('phi_marketing_custom_standards_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            custom_platforms: Array.isArray(parsed?.custom_platforms) ? parsed.custom_platforms : [],
+            custom_rules: typeof parsed?.custom_rules === 'string' ? parsed.custom_rules : '',
+          };
+        }
+      }
+    } catch {}
+    return { custom_platforms: [], custom_rules: '' };
+  });
+
+  const [newPlatformDraft, setNewPlatformDraft] = useState<{
+    name: string;
+    kind: 'image' | 'video';
+    supportsStartEnd: boolean;
+    maxDurationSec: number;
+    notes: string;
+  }>({
+    name: '',
+    kind: 'video',
+    supportsStartEnd: true,
+    maxDurationSec: 10,
+    notes: '',
+  });
+
+  const activeProjectMeta = useMemo(
+    () => extractProjectMeta(selectedProject?.episode_log),
+    [selectedProject?.episode_log]
+  );
+
+  const combinedCustomPlatforms = useMemo(() => {
+    const byId = new Map<string, PlatformCapability>();
+    for (const p of globalStandards.custom_platforms || []) byId.set(p.id, p);
+    for (const p of activeProjectMeta.custom_platforms || []) byId.set(p.id, p);
+    return Array.from(byId.values());
+  }, [globalStandards.custom_platforms, activeProjectMeta.custom_platforms]);
+
+  const allImagePlatforms = useMemo(
+    () => mergePlatformCatalog('image', combinedCustomPlatforms),
+    [combinedCustomPlatforms]
+  );
+  const allVideoPlatforms = useMemo(
+    () => mergePlatformCatalog('video', combinedCustomPlatforms),
+    [combinedCustomPlatforms]
+  );
+
+  const selectedSceneMeta = useMemo(
+    () => extractSceneMeta(selectedScene?.timing_splits),
+    [selectedScene?.timing_splits]
+  );
+
+  const editProjectMeta = (project: ProjectRow, patch: Parameters<typeof mergeProjectMeta>[1]) => {
+    editProject(project.id, {
+      episode_log: mergeProjectMeta(project.episode_log, patch),
+    });
+  };
+
+  const editSceneMeta = (scene: SceneRow, patch: Parameters<typeof mergeSceneMeta>[1]) => {
+    editScene(scene.id, {
+      timing_splits: mergeSceneMeta(scene.timing_splits, patch),
+    });
+  };
+
+  const saveGlobalStandards = (next: { custom_platforms: PlatformCapability[]; custom_rules: string }) => {
+    setGlobalStandards(next);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('phi_marketing_custom_standards_v1', JSON.stringify(next));
+      }
+    } catch {}
+  };
+
   const wizardPlan = useMemo(
     () =>
       computeProductionPlan(newProj.source_path, newProj.output_types, {
@@ -677,9 +775,18 @@ export default function MarketingStudioWorkspace({
     setSaveError('');
     setBusyKey('create-project');
     try {
+      const initialEpisodeLog = mergeProjectMeta(null, {
+        brand_profile_id: (newProj.brand_profile_id || 'BP-PHI01') as BrandProfileId,
+        audience_segment: (newProj.audience_segment || 'AUD-01') as AudienceSegmentId,
+        target_market: newProj.target_market || 'الرياض',
+        primary_goal: (newProj.primary_goal || 'GOAL-02') as ContentGoalId,
+        color_palette: newProj.color_palette,
+        custom_platforms: globalStandards.custom_platforms,
+        custom_rules: globalStandards.custom_rules,
+      });
       const json = await marketingRequest<{ project: ProjectRow }>('/api/marketing/projects', {
         method: 'POST',
-        body: JSON.stringify({ ...newProj, campaign_id: selectedCampaign.id }),
+        body: JSON.stringify({ ...newProj, campaign_id: selectedCampaign.id, episode_log: initialEpisodeLog }),
       }, () => supabase.auth.getSession());
       if (!json.project?.id) throw new Error('لم يرجع الخادم تأكيدًا صالحًا لإنشاء المشروع');
       setProjects((prev) => [json.project, ...prev]);
@@ -897,7 +1004,13 @@ export default function MarketingStudioWorkspace({
       setProjects((prev) =>
         prev.map((p) =>
           p.id === selectedProject.id
-            ? { ...p, script_text: json.script_text, voiceover_text: json.voiceover_text, status: 'scripting' }
+            ? {
+                ...p,
+                script_text: json.script_text,
+                voiceover_text: json.voiceover_text,
+                ...(json.episode_log ? { episode_log: json.episode_log } : {}),
+                status: 'scripting',
+              }
             : p
         )
       );
@@ -1063,10 +1176,42 @@ export default function MarketingStudioWorkspace({
     }
   };
 
+  const runAiAgentPack = async () => {
+    if (!selectedProject) return;
+    setBusyKey('ai-agent-pack');
+    try {
+      const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
+      const res = await fetch('/api/marketing/ai/generate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          mode: 'agent_pack',
+          projectId: selectedProject.id,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'تعذّر توليد حزمة البرومبتات');
+      if (json.project) {
+        setProjects((prev) => prev.map((p) => (p.id === selectedProject.id ? { ...p, ...json.project } : p)));
+      }
+      if (Array.isArray(json.scenes)) {
+        setScenes(json.scenes);
+      } else {
+        await loadScenes(selectedProject.id);
+      }
+      notify('ok', `تم توليد حزمة برومبتات الإيجنت الشاملة والألوان (${json.model || 'AI'})`);
+    } catch (err: any) {
+      notify('err', err.message);
+    } finally {
+      setBusyKey('');
+    }
+  };
+
   const exportProductionPack = () => {
     if (!selectedProject) return;
     const md = buildProductionPackMarkdown({
       campaignName: selectedCampaign?.name || 'حملة فاي تك',
+      campaign: selectedCampaign,
       project: {
         ...selectedProject,
         active_skills: (selectedProject.active_skills || []) as any,
@@ -1078,10 +1223,45 @@ export default function MarketingStudioWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${selectedProject.code || 'PHI_PACK'}_production_pack.md`;
+    a.download = `${selectedProject.code || 'PHI_PACK'}_agent_pack.md`;
     a.click();
     URL.revokeObjectURL(url);
-    notify('ok', 'تم تصدير حزمة الإنتاج الكاملة (T01 + T02 + T03/T05)');
+    notify('ok', 'تم تحميل ملف الإيجنت الشامل (.MD) بالمشاهد والألوان والبرومبتات');
+  };
+
+  const exportProductionPackDocx = async () => {
+    if (!selectedProject) return;
+    setBusyKey('export-docx');
+    try {
+      const { buildProductionPackDocx, resolveBrowserImageAsPng } = await import('@/lib/marketing/docx-exporter');
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const bytes = await buildProductionPackDocx({
+        campaignName: selectedCampaign?.name || 'حملة فاي تك',
+        origin,
+        campaign: selectedCampaign,
+        project: {
+          ...selectedProject,
+          active_skills: (selectedProject.active_skills || []) as any,
+        },
+        scenes,
+        identityAssets,
+        resolveImage: (u) => resolveBrowserImageAsPng(u, origin),
+      });
+      const blob = new Blob([bytes.buffer as ArrayBuffer], {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${selectedProject.code || 'PHI_PACK'}_agent_pack.docx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify('ok', 'تم تحميل ملف الوورد (.DOCX) شاملاً الصور المدمجة والألوان والبرومبتات');
+    } catch (err: any) {
+      notify('err', err?.message || 'تعذّر تصدير ملف الوورد');
+    } finally {
+      setBusyKey('');
+    }
   };
 
   const activeCampaignsCount = campaigns.filter((c) => c.status === 'active').length;
@@ -1533,6 +1713,66 @@ export default function MarketingStudioWorkspace({
                 </div>
               </div>
 
+              <div className="mt-3 grid gap-3 md:grid-cols-4">
+                <div>
+                  <label className="mkt-label">ملف المنشأة (القسم 00)</label>
+                  <select
+                    className="mkt-well"
+                    value={newProj.brand_profile_id || 'BP-PHI01'}
+                    onChange={(e) =>
+                      setNewProj({ ...newProj, brand_profile_id: e.target.value as BrandProfileId })
+                    }
+                  >
+                    {Object.values(BRAND_PROFILES).map((bp) => (
+                      <option key={bp.id} value={bp.id}>
+                        {bp.id} — {bp.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mkt-label">الشريحة المستهدفة (تخطيط تحريري)</label>
+                  <select
+                    className="mkt-well"
+                    value={newProj.audience_segment || 'AUD-01'}
+                    onChange={(e) =>
+                      setNewProj({ ...newProj, audience_segment: e.target.value as AudienceSegmentId })
+                    }
+                  >
+                    {AUDIENCE_SEGMENTS.map((aud) => (
+                      <option key={aud.id} value={aud.id}>
+                        {aud.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mkt-label">الهدف الإعلامي (GOAL)</label>
+                  <select
+                    className="mkt-well"
+                    value={newProj.primary_goal || 'GOAL-02'}
+                    onChange={(e) =>
+                      setNewProj({ ...newProj, primary_goal: e.target.value as ContentGoalId })
+                    }
+                  >
+                    {CONTENT_GOALS.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mkt-label">السوق / المدينة</label>
+                  <input
+                    className="mkt-well"
+                    placeholder="الرياض / المنصورة / القاهرة"
+                    value={newProj.target_market || 'الرياض'}
+                    onChange={(e) => setNewProj({ ...newProj, target_market: e.target.value })}
+                  />
+                </div>
+              </div>
+
               <div className="mt-4">
                 <label className="mkt-label">1) اختر مصدر المادة (A01–A04)</label>
                 <div className="grid gap-2.5 md:grid-cols-2">
@@ -1590,7 +1830,7 @@ export default function MarketingStudioWorkspace({
                     value={newProj.image_platform}
                     onChange={(e) => setNewProj({ ...newProj, image_platform: e.target.value })}
                   >
-                    {IMAGE_PLATFORMS.map((pl) => (
+                    {allImagePlatforms.map((pl) => (
                       <option key={pl.id} value={pl.id}>
                         {pl.name}
                       </option>
@@ -1604,7 +1844,7 @@ export default function MarketingStudioWorkspace({
                     value={newProj.video_platform}
                     onChange={(e) => setNewProj({ ...newProj, video_platform: e.target.value })}
                   >
-                    {VIDEO_PLATFORMS.map((pl) => (
+                    {allVideoPlatforms.map((pl) => (
                       <option key={pl.id} value={pl.id}>
                         {pl.name}
                       </option>
@@ -1711,9 +1951,29 @@ export default function MarketingStudioWorkspace({
                         ? 'جاري توليد الاسكربت والمشاهد...'
                         : 'توليد الاسكربت والمشاهد بالـ AI'}
                     </button>
+                    <button
+                      onClick={() => void runAiAgentPack()}
+                      disabled={busyKey === 'ai-agent-pack'}
+                      className="mkt-btn-ghost"
+                    >
+                      <Wand2 className="mkt-accent-text h-4 w-4" />
+                      {busyKey === 'ai-agent-pack'
+                        ? 'جاري صياغة برومبتات الإيجنت...'
+                        : 'توليد حزمة برومبتات الإيجنت الشاملة (AI)'}
+                    </button>
                     <button onClick={exportProductionPack} className="mkt-btn-ghost">
                       <Download className="h-4 w-4" />
-                      تصدير حزمة الإنتاج (MD)
+                      تحميل ملف الإيجنت (.MD)
+                    </button>
+                    <button
+                      onClick={() => void exportProductionPackDocx()}
+                      disabled={busyKey === 'export-docx'}
+                      className="mkt-btn-ghost"
+                    >
+                      <Download className="mkt-info-text h-4 w-4" />
+                      {busyKey === 'export-docx'
+                        ? 'جاري تضمين الصور وبناء الوورد...'
+                        : 'تحميل ملف وورد بالصور (.DOCX)'}
                     </button>
                   </div>
                 </div>
@@ -1721,7 +1981,8 @@ export default function MarketingStudioWorkspace({
                 <div className="mt-4 flex flex-wrap gap-2">
                   {[
                     { id: 'storyboard' as const, label: `المشاهد والفريمات (${scenes.length})`, icon: Film },
-                    { id: 'script' as const, label: 'الاسكربت والتعليق وإعدادات المنصات', icon: Layers },
+                    { id: 'script' as const, label: 'الاسكربت والهوية وبرومبت الإيجنت', icon: Layers },
+                    { id: 'standards' as const, label: 'التحديثات والمنصات المستحدثة', icon: Wand2 },
                     { id: 'qc' as const, label: 'بوابات G00–G07 وقائمة القبول (16)', icon: CheckCircle2 },
                   ].map((st) => {
                     const Icon = st.icon;
@@ -2005,6 +2266,33 @@ export default function MarketingStudioWorkspace({
                                   }
                                 />
                               </div>
+                              <div>
+                                <label className="mkt-label">الألوان والإضاءة للمشهد (S11)</label>
+                                <input
+                                  className="mkt-well"
+                                  placeholder="مثال: برتقالي #FF6800، إضاءة موقع نهارية متزنة"
+                                  value={selectedSceneMeta.color_lighting || activeProjectMeta.color_palette}
+                                  onChange={(e) =>
+                                    editSceneMeta(selectedScene, { color_lighting: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <label className="mkt-label">الانتقال للمشهد التالي</label>
+                                <select
+                                  className="mkt-well"
+                                  value={selectedSceneMeta.transition_note}
+                                  onChange={(e) =>
+                                    editSceneMeta(selectedScene, { transition_note: e.target.value })
+                                  }
+                                >
+                                  {SCENE_TRANSITIONS.map((tr) => (
+                                    <option key={tr} value={tr}>
+                                      {tr}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
                             </div>
                           </div>
                         )}
@@ -2033,7 +2321,7 @@ export default function MarketingStudioWorkspace({
                                     editScene(selectedScene.id, { image_platform: e.target.value })
                                   }
                                 >
-                                  {IMAGE_PLATFORMS.map((pl) => (
+                                  {allImagePlatforms.map((pl) => (
                                     <option key={pl.id} value={pl.id}>
                                       {pl.name}
                                     </option>
@@ -2146,7 +2434,7 @@ export default function MarketingStudioWorkspace({
                                     editScene(selectedScene.id, { video_platform: e.target.value })
                                   }
                                 >
-                                  {VIDEO_PLATFORMS.map((pl) => (
+                                  {allVideoPlatforms.map((pl) => (
                                     <option key={pl.id} value={pl.id}>
                                       {pl.name}
                                     </option>
@@ -2156,7 +2444,8 @@ export default function MarketingStudioWorkspace({
                               {(() => {
                                 const cap = getPlatformCapability(
                                   'video',
-                                  selectedScene.video_platform || selectedProject.video_platform
+                                  selectedScene.video_platform || selectedProject.video_platform,
+                                  combinedCustomPlatforms
                                 );
                                 return cap ? (
                                   <div className="mkt-subcard text-xs">
@@ -2186,6 +2475,35 @@ export default function MarketingStudioWorkspace({
                                 value={selectedScene.prompt_motion}
                                 onChange={(e) =>
                                   editScene(selectedScene.id, { prompt_motion: e.target.value })
+                                }
+                              />
+                            </div>
+
+                            <div>
+                              <div className="mb-1 flex items-center justify-between text-xs font-bold">
+                                <span>برومبت المونتاج والمؤثرات العربية واللون (T06 — S09/S10/S11)</span>
+                                <button
+                                  onClick={() =>
+                                    void copyText(
+                                      selectedSceneMeta.prompt_editing_t06 ||
+                                        buildEditingVfxPrompt(selectedScene, selectedProject, identityAssets),
+                                      'برومبت T06'
+                                    )
+                                  }
+                                  className="mkt-accent-text cursor-pointer"
+                                >
+                                  نسخ
+                                </button>
+                              </div>
+                              <textarea
+                                rows={4}
+                                className="mkt-well"
+                                value={
+                                  selectedSceneMeta.prompt_editing_t06 ||
+                                  buildEditingVfxPrompt(selectedScene, selectedProject, identityAssets)
+                                }
+                                onChange={(e) =>
+                                  editSceneMeta(selectedScene, { prompt_editing_t06: e.target.value })
                                 }
                               />
                             </div>
@@ -2278,47 +2596,463 @@ export default function MarketingStudioWorkspace({
                 </div>
               )}
 
-              {/* SUB-TAB B: FULL PROJECT SCRIPT & VOICEOVER */}
+              {/* SUB-TAB B: FULL PROJECT SCRIPT, V1.1 BRAND & MASTER AGENT PROMPT */}
               {studioSubTab === 'script' && (
-                <div className="mkt-card space-y-4">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div>
-                      <label className="mkt-label">الاسكربت الكامل للمشروع</label>
-                      <textarea
-                        rows={10}
-                        className="mkt-well"
-                        value={selectedProject.script_text}
-                        onChange={(e) =>
-                          editProject(selectedProject.id, { script_text: e.target.value })
-                        }
-                      />
+                <div className="space-y-4">
+                  <div className="mkt-card space-y-4">
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div>
+                        <label className="mkt-label">الاسكربت الكامل للمشروع</label>
+                        <textarea
+                          rows={10}
+                          className="mkt-well"
+                          value={selectedProject.script_text}
+                          onChange={(e) =>
+                            editProject(selectedProject.id, { script_text: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="mkt-label">نص التعليق الصوتي (Voiceover)</label>
+                        <textarea
+                          rows={10}
+                          className="mkt-well"
+                          value={selectedProject.voiceover_text}
+                          onChange={(e) =>
+                            editProject(selectedProject.id, { voiceover_text: e.target.value })
+                          }
+                        />
+                      </div>
                     </div>
+                    <div className="flex justify-end">
+                      <button
+                        onClick={() =>
+                          void updateProject(selectedProject.id, {
+                            script_text: selectedProject.script_text,
+                            voiceover_text: selectedProject.voiceover_text,
+                            episode_log: selectedProject.episode_log,
+                          })
+                        }
+                        className="mkt-btn-primary"
+                        disabled={busyKey === `save-project-${selectedProject.id}`}
+                      >
+                        <Save className="h-4 w-4" />
+                        {busyKey === `save-project-${selectedProject.id}` ? 'جاري الحفظ…' : 'حفظ الاسكربت والتعليق'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* v1.1 Brand, Audience, Color Bible & Ready-to-Execute Agent Master Prompt */}
+                  <div className="mkt-card space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="mkt-accent-text text-base font-extrabold">
+                          بطاقة المنشأة والألوان وبرومبت تشغيل الإيجنت الشامل (القسم 00 + القسم 15)
+                        </h4>
+                        <p className="mkt-muted text-xs">
+                          تُدمج هذه البطاقة تلقائياً في ملف الوورد (.DOCX) وملف الماركدوان (.MD) ليسهل تسليمها مباشرة لأي إيجنت تنفيذ.
+                        </p>
+                      </div>
+                      <button
+                        onClick={() =>
+                          editProjectMeta(selectedProject, {
+                            agent_master_prompt: buildAgentMasterPrompt({
+                              campaignName: selectedCampaign?.name || 'حملة فاي تك',
+                              campaign: selectedCampaign,
+                              project: {
+                                ...selectedProject,
+                                active_skills: (selectedProject.active_skills || []) as any,
+                              },
+                              scenes,
+                              identityAssets,
+                            }),
+                          })
+                        }
+                        className="mkt-btn-ghost"
+                      >
+                        <RefreshCw className="h-4 w-4" />
+                        تحديث برومبت الإيجنت من البطاقة
+                      </button>
+                    </div>
+
+                    <div className="grid gap-3 md:grid-cols-3">
+                      <div>
+                        <label className="mkt-label">ملف المنشأة</label>
+                        <select
+                          className="mkt-well"
+                          value={activeProjectMeta.brand_profile_id}
+                          onChange={(e) =>
+                            editProjectMeta(selectedProject, {
+                              brand_profile_id: e.target.value as BrandProfileId,
+                            })
+                          }
+                        >
+                          {Object.values(BRAND_PROFILES).map((bp) => (
+                            <option key={bp.id} value={bp.id}>
+                              {bp.id} — {bp.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mkt-label">الشريحة المستهدفة (تقسيم تحريري)</label>
+                        <select
+                          className="mkt-well"
+                          value={activeProjectMeta.audience_segment}
+                          onChange={(e) =>
+                            editProjectMeta(selectedProject, {
+                              audience_segment: e.target.value as AudienceSegmentId,
+                            })
+                          }
+                        >
+                          {AUDIENCE_SEGMENTS.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mkt-label">الهدف الأساسي للمحتوى (GOAL)</label>
+                        <select
+                          className="mkt-well"
+                          value={activeProjectMeta.primary_goal}
+                          onChange={(e) =>
+                            editProjectMeta(selectedProject, {
+                              primary_goal: e.target.value as ContentGoalId,
+                            })
+                          }
+                        >
+                          {CONTENT_GOALS.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mkt-label">السوق / المدينة</label>
+                        <input
+                          className="mkt-well"
+                          value={activeProjectMeta.target_market}
+                          onChange={(e) =>
+                            editProjectMeta(selectedProject, { target_market: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="mkt-label">الخدمة أو المنتج المعروض</label>
+                        <input
+                          className="mkt-well"
+                          placeholder="مثال: تشطيب شقق / قفل ذكي / توريد مواد دهان"
+                          value={activeProjectMeta.service_product}
+                          onChange={(e) =>
+                            editProjectMeta(selectedProject, { service_product: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="mkt-label">الفعل المطلوب (CTA) ورابط العرض الموثق</label>
+                        <input
+                          className="mkt-well"
+                          placeholder="مثال: اطلب معاينة أو احجز عبر المتجر"
+                          value={activeProjectMeta.cta_action}
+                          onChange={(e) =>
+                            editProjectMeta(selectedProject, { cta_action: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="mkt-label">لوحة الألوان المعتمدة (Hex)</label>
+                        <input
+                          className="mkt-well"
+                          value={activeProjectMeta.color_palette}
+                          onChange={(e) =>
+                            editProjectMeta(selectedProject, { color_palette: e.target.value })
+                          }
+                        />
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {extractHexColors(activeProjectMeta.color_palette).map((hex) => (
+                            <span
+                              key={hex}
+                              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-extrabold shadow-sm"
+                              style={{
+                                background: hex,
+                                color:
+                                  hex === '#FFFFFF' || hex === '#FFF8ED' ? '#1E1E1E' : '#FFFFFF',
+                              }}
+                              dir="ltr"
+                            >
+                              {hex}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mkt-label">أسلوب الإضاءة واللون (S11)</label>
+                        <input
+                          className="mkt-well"
+                          value={activeProjectMeta.lighting_style}
+                          onChange={(e) =>
+                            editProjectMeta(selectedProject, { lighting_style: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+
                     <div>
-                      <label className="mkt-label">نص التعليق الصوتي (Voiceover)</label>
+                      <div className="mb-1 flex items-center justify-between text-xs font-extrabold">
+                        <span>برومبت تشغيل الإيجنت الشامل (جاهز للنسخ والتسليم المباشر — القسم 15)</span>
+                        <button
+                          onClick={() =>
+                            void copyText(
+                              activeProjectMeta.agent_master_prompt ||
+                                buildAgentMasterPrompt({
+                                  campaignName: selectedCampaign?.name || 'حملة فاي تك',
+                                  campaign: selectedCampaign,
+                                  project: {
+                                    ...selectedProject,
+                                    active_skills: (selectedProject.active_skills || []) as any,
+                                  },
+                                  scenes,
+                                  identityAssets,
+                                }),
+                              'برومبت تشغيل الإيجنت'
+                            )
+                          }
+                          className="mkt-accent-text cursor-pointer"
+                        >
+                          نسخ البرومبت الشامل
+                        </button>
+                      </div>
                       <textarea
-                        rows={10}
+                        rows={8}
                         className="mkt-well"
-                        value={selectedProject.voiceover_text}
+                        value={
+                          activeProjectMeta.agent_master_prompt ||
+                          buildAgentMasterPrompt({
+                            campaignName: selectedCampaign?.name || 'حملة فاي تك',
+                            campaign: selectedCampaign,
+                            project: {
+                              ...selectedProject,
+                              active_skills: (selectedProject.active_skills || []) as any,
+                            },
+                            scenes,
+                            identityAssets,
+                          })
+                        }
                         onChange={(e) =>
-                          editProject(selectedProject.id, { voiceover_text: e.target.value })
+                          editProjectMeta(selectedProject, { agent_master_prompt: e.target.value })
                         }
                       />
                     </div>
                   </div>
-                  <div className="flex justify-end">
-                    <button
-                      onClick={() =>
-                        void updateProject(selectedProject.id, {
-                          script_text: selectedProject.script_text,
-                          voiceover_text: selectedProject.voiceover_text,
-                        })
+                </div>
+              )}
+
+              {/* SUB-TAB B2: DYNAMIC UPDATES, NEW PLATFORMS & CUSTOM RULES */}
+              {studioSubTab === 'standards' && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="mkt-card space-y-3">
+                    <h4 className="mkt-accent-text text-sm font-extrabold">
+                      إضافة منصة / موديل AI مستحدث (صور أو فيديو)
+                    </h4>
+                    <p className="mkt-muted text-xs">
+                      أضف أي نموذج جديد يصدر (مثل Veo 4 أو Kling 3 أو Midjourney v8) ليظهر فوراً في قوائم المشروع ويُراعى في فحوصات S20 والبرومبتات.
+                    </p>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="mkt-label">اسم المنصة / الموديل *</label>
+                        <input
+                          className="mkt-well"
+                          placeholder="مثال: Veo 3.5 / Kling 2.5 Pro"
+                          value={newPlatformDraft.name}
+                          onChange={(e) =>
+                            setNewPlatformDraft({ ...newPlatformDraft, name: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="mkt-label">النوع</label>
+                        <select
+                          className="mkt-well"
+                          value={newPlatformDraft.kind}
+                          onChange={(e) =>
+                            setNewPlatformDraft({
+                              ...newPlatformDraft,
+                              kind: e.target.value as 'image' | 'video',
+                            })
+                          }
+                        >
+                          <option value="video">منصة فيديو / تحريك</option>
+                          <option value="image">منصة توليد صور</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mkt-label">أقصى مدة لقطة (ثانية)</label>
+                        <input
+                          type="number"
+                          className="mkt-well mkt-tnum"
+                          value={newPlatformDraft.maxDurationSec}
+                          onChange={(e) =>
+                            setNewPlatformDraft({
+                              ...newPlatformDraft,
+                              maxDurationSec: Number(e.target.value) || 10,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="flex items-end pb-2">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
+                          <input
+                            type="checkbox"
+                            checked={newPlatformDraft.supportsStartEnd}
+                            onChange={(e) =>
+                              setNewPlatformDraft({
+                                ...newPlatformDraft,
+                                supportsStartEnd: e.target.checked,
+                              })
+                            }
+                          />
+                          يدعم فريم بداية + نهاية (Start + End Keyframe)
+                        </label>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mkt-label">ملاحظات وإرشادات الاستخدام</label>
+                      <input
+                        className="mkt-well"
+                        placeholder="أفضل إعدادات نسبة كادر أو ملاحظات برومبت للموديل الجديد"
+                        value={newPlatformDraft.notes}
+                        onChange={(e) =>
+                          setNewPlatformDraft({ ...newPlatformDraft, notes: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        onClick={() => {
+                          if (!newPlatformDraft.name.trim()) {
+                            return notify('err', 'اكتب اسم المنصة أو الموديل أولاً');
+                          }
+                          const created: PlatformCapability = {
+                            id: `custom_${Date.now().toString(36)}`,
+                            name: newPlatformDraft.name.trim(),
+                            kind: newPlatformDraft.kind,
+                            supportsStartEnd: newPlatformDraft.supportsStartEnd,
+                            maxDurationSec: newPlatformDraft.maxDurationSec,
+                            aspectRatios: ['9:16', '16:9', '1:1'],
+                            apiIntegrated: false,
+                            providerKey: 'EXTERNAL',
+                            notes: newPlatformDraft.notes.trim() || 'موديل مستحدث مضاف من الاستوديو',
+                          };
+                          const nextGlobal = [...globalStandards.custom_platforms, created];
+                          saveGlobalStandards({
+                            ...globalStandards,
+                            custom_platforms: nextGlobal,
+                          });
+                          editProjectMeta(selectedProject, {
+                            custom_platforms: [...activeProjectMeta.custom_platforms, created],
+                          });
+                          setNewPlatformDraft({
+                            name: '',
+                            kind: 'video',
+                            supportsStartEnd: true,
+                            maxDurationSec: 10,
+                            notes: '',
+                          });
+                          notify('ok', `تمت إضافة المنصة المستحدثة "${created.name}"`);
+                        }}
+                        className="mkt-btn-primary"
+                      >
+                        <Plus className="h-4 w-4" />
+                        إضافة المنصة المستحدثة
+                      </button>
+                    </div>
+
+                    {combinedCustomPlatforms.length > 0 && (
+                      <div className="space-y-2 pt-2">
+                        <div className="text-xs font-extrabold">المنصات المستحدثة المفعّلة:</div>
+                        {combinedCustomPlatforms.map((cp) => (
+                          <div key={cp.id} className="mkt-subcard flex items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-extrabold">
+                                {cp.name} ({cp.kind === 'image' ? 'صور' : 'فيديو'})
+                              </div>
+                              <div className="mkt-muted text-xs">
+                                {cp.supportsStartEnd ? '✅ يدعم Start+End' : '⚠️ لا يدعم Start+End'} · {cp.notes}
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => {
+                                saveGlobalStandards({
+                                  ...globalStandards,
+                                  custom_platforms: globalStandards.custom_platforms.filter(
+                                    (x) => x.id !== cp.id
+                                  ),
+                                });
+                                editProjectMeta(selectedProject, {
+                                  custom_platforms: activeProjectMeta.custom_platforms.filter(
+                                    (x) => x.id !== cp.id
+                                  ),
+                                });
+                              }}
+                              className="mkt-icon-btn mkt-bad-text"
+                              title="حذف"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mkt-card space-y-3">
+                    <h4 className="mkt-pos-text text-sm font-extrabold">
+                      القواعد والمعايير المستحدثة للإنتاج والبرومبتات
+                    </h4>
+                    <p className="mkt-muted text-xs">
+                      أي قاعدة تكتبها هنا تُحقن تلقائياً داخل محرك Gemini للبرومبتات وفي ملفات الإيجنت (.MD و .DOCX).
+                    </p>
+                    <textarea
+                      rows={9}
+                      className="mkt-well"
+                      placeholder="مثال: 1) إبراز رقم المواصفة الهندسية أسفل اليمين بخط Cairo فقط. 2) عدم وضع شعار فاي تك فوق منطقة أزرار TikTok السفلية."
+                      value={activeProjectMeta.custom_rules}
+                      onChange={(e) =>
+                        editProjectMeta(selectedProject, { custom_rules: e.target.value })
                       }
-                      className="mkt-btn-primary"
-                      disabled={busyKey === `save-project-${selectedProject.id}`}
-                    >
-                      <Save className="h-4 w-4" />
-                      {busyKey === `save-project-${selectedProject.id}` ? 'جاري الحفظ…' : 'حفظ الاسكربت والتعليق'}
-                    </button>
+                    />
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <button
+                        onClick={() => {
+                          saveGlobalStandards({
+                            custom_platforms: combinedCustomPlatforms,
+                            custom_rules: activeProjectMeta.custom_rules,
+                          });
+                          notify('ok', 'تم حفظ القواعد والمنصات كافتراضي لجميع المشاريع القادمة');
+                        }}
+                        className="mkt-btn-ghost"
+                      >
+                        تعميم كافتراضي للمشاريع القادمة
+                      </button>
+                      <button
+                        onClick={() =>
+                          void updateProject(selectedProject.id, {
+                            episode_log: selectedProject.episode_log,
+                          })
+                        }
+                        disabled={busyKey === `save-project-${selectedProject.id}`}
+                        className="mkt-btn-primary"
+                      >
+                        <Save className="h-4 w-4" />
+                        حفظ التحديثات في المشروع
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

@@ -1,15 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import JSZip from 'jszip';
 import {
+  AUDIENCE_SEGMENTS,
+  BRAND_PROFILES,
+  buildAgentMasterPrompt,
   buildBaseImagePrompt,
+  buildEditingVfxPrompt,
   buildMotionPrompt,
   buildProductionPackMarkdown,
   buildStartEndPrompt,
   buildUtmUrl,
   computeProductionPlan,
+  CONTENT_GOALS,
   getPlatformCapability,
   isEndKeyframeStale,
+  mergeProjectMeta,
+  mergeSceneMeta,
 } from '../lib/marketing/production-guide.ts';
+import { buildProductionPackDocx } from '../lib/marketing/docx-exporter.ts';
 
 test('computeProductionPlan computes exact A+B skills and Start/End requirements', () => {
   // 1) A01 + B06 (Young Phi series) -> requiresStartEnd = true, includes S05, S06, S18
@@ -85,4 +94,146 @@ test('T03/T04/T05 prompt builders, UTM builder, S20 capabilities, and Markdown e
 
   assert.equal(getPlatformCapability('image', 'gemini_image')?.apiIntegrated, true);
   assert.equal(getPlatformCapability('video', 'kling_2')?.supportsStartEnd, true);
+});
+
+test('v1.1 BP-PHI01, AUD/GOAL metadata, T06, Master Agent Prompt, and DOCX with embedded images work end-to-end', async () => {
+  assert.equal(BRAND_PROFILES['BP-PHI01'].palette.primary, '#FF6800');
+  assert.equal(AUDIENCE_SEGMENTS.length, 4);
+  assert.equal(CONTENT_GOALS.length, 5);
+
+  const customPlatform = {
+    id: 'veo_4_test',
+    name: 'Veo 4 Custom',
+    kind: 'video',
+    supportsStartEnd: true,
+    maxDurationSec: 12,
+    aspectRatios: ['9:16'],
+    apiIntegrated: false,
+    providerKey: 'EXTERNAL',
+    notes: 'موديل مستحدث للاختبار',
+  };
+
+  assert.equal(getPlatformCapability('video', 'veo_4_test', [customPlatform])?.name, 'Veo 4 Custom');
+
+  const episodeLog = mergeProjectMeta(null, {
+    brand_profile_id: 'BP-PHI01',
+    audience_segment: 'AUD-01',
+    target_market: 'الرياض',
+    primary_goal: 'GOAL-03',
+    customer_need: 'فهم مراحل المعجون والتأسيس بدون هدر',
+    service_product: 'خدمة التشطيبات المتكاملة',
+    cta_action: 'اطلب معاينة فنية',
+    custom_rules: 'احفظ منطقة الأمان السفلية في Reels',
+    custom_platforms: [customPlatform],
+  });
+
+  const timingSplits = mergeSceneMeta(null, {
+    color_lighting: 'برتقالي #FF6800 مع إضاءة نهارية طبيعية',
+    transition_note: 'ربط حركة (Match Cut)',
+  });
+
+  const identity = [
+    {
+      asset_code: 'C01',
+      name: 'فاي مان',
+      kind: 'character',
+      fixed_traits: 'خوذة برتقالية #FF6800 وبدلة فحمية #1E1E1E',
+      media_url: '/api/marketing/media/mock-c01',
+    },
+  ];
+  const project = {
+    code: 'VID-PHI-101',
+    title: 'ريل تشطيب المعجون الهندسي',
+    goal: 'شرح فرد المعجون بزاوية 30 درجة',
+    source_path: 'A01',
+    output_types: ['B01', 'B08'],
+    active_skills: ['S01', 'S02', 'S03', 'S05', 'S06', 'S08', 'S11', 'S21'],
+    aspect_ratio: '9:16',
+    resolution: '1080x1920',
+    fps: 24,
+    duration_sec: 18,
+    image_platform: 'gemini_image',
+    video_platform: 'veo_4_test',
+    script_text: 'اسكربت تجريبي لشرح الصنعة',
+    voiceover_text: 'تعليق صوتي احترافي باللهجة المصرية',
+    episode_log: episodeLog,
+  };
+  const scene = {
+    scene_code: 'SC01_SH01',
+    title: 'فرد الطبقة الأولى',
+    goal: 'إبراز زاوية السكينة وتلامس المادة',
+    duration_sec: 6,
+    identity_refs: ['C01'],
+    start_state: 'فاي مان يمسك السكينة بكلتا اليدين',
+    action_craft: 'سحب متزن بزاوية 30 درجة على الحائط',
+    end_state: 'سطح أملس مستوٍ بالكامل',
+    camera_motion: 'حركة تتبع جانبية ناعمة',
+    vfx_arabic_text: 'زاوية الفرد الصحيحة 30°',
+    start_version: 1,
+    timing_splits: timingSplits,
+    base_image_url: '/api/marketing/media/mock-base',
+    start_keyframe_url: '/api/marketing/media/mock-start',
+    end_keyframe_url: '/api/marketing/media/mock-end',
+  };
+
+  const t06 = buildEditingVfxPrompt(scene, project, identity);
+  assert.match(t06, /\[T06/);
+  assert.match(t06, /Match Cut/);
+
+  const master = buildAgentMasterPrompt({
+    campaignName: 'حملة الرياض للتشطيبات',
+    project,
+    scenes: [scene],
+    identityAssets: identity,
+  });
+  assert.match(master, /BP-PHI01/);
+  assert.match(master, /AUD-01/);
+  assert.match(master, /GOAL-03/);
+  assert.match(master, /Veo 4 Custom/);
+  assert.match(master, /احفظ منطقة الأمان السفلية في Reels/);
+
+  const md = buildProductionPackMarkdown({
+    campaignName: 'حملة الرياض للتشطيبات',
+    project,
+    scenes: [scene],
+    identityAssets: identity,
+  });
+  assert.match(md, /MEDIA PRODUCTION MASTER — AR v1\.1/);
+  assert.match(md, /T06/);
+  assert.match(md, /!\[SC01_SH01 Base\]/);
+
+  // 1x1 transparent PNG bytes
+  const fakePng = new Uint8Array([
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1,
+    0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 11, 73, 68, 65, 84,
+    8, 215, 99, 96, 0, 2, 0, 0, 5, 0, 1, 226, 38, 5, 155, 0, 0, 0, 0, 73, 69,
+    78, 68, 174, 66, 96, 130,
+  ]);
+
+  const docxBytes = await buildProductionPackDocx({
+    campaignName: 'حملة الرياض للتشطيبات',
+    origin: 'https://www.phi-tech.org',
+    project,
+    scenes: [scene],
+    identityAssets: identity,
+    resolveImage: async () => ({
+      bytes: fakePng,
+      ext: 'png',
+      contentType: 'image/png',
+      widthPx: 720,
+      heightPx: 1280,
+    }),
+  });
+
+  const zip = await JSZip.loadAsync(docxBytes);
+  assert.ok(zip.file('[Content_Types].xml'));
+  assert.ok(zip.file('word/document.xml'));
+  assert.ok(zip.file('word/media/image1.png'));
+  const docEntry = zip.file('word/document.xml');
+  assert.ok(docEntry);
+  const docXml = await docEntry.async('string');
+  assert.match(docXml, /<w:drawing>/);
+  assert.match(docXml, /FF6800/);
+  assert.match(docXml, /ريل تشطيب المعجون الهندسي/);
+  assert.match(docXml, /T06/);
 });
