@@ -835,7 +835,16 @@ export default function WebsiteAdminPage() {
             role="tab"
             aria-selected={tab === t.id}
             className={tab === t.id ? 'on' : ''}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setTab(t.id);
+              // Keep the active department after a mobile tab is discarded/reloaded.
+              // Native history updates preserve the mounted form and Next's history state.
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('tab', t.id);
+                window.history.replaceState(window.history.state, '', url);
+              } catch { /* The selected tab still works when history is unavailable. */ }
+            }}
           >
             {t.label}
             {t.id === 'livechat' && totalUnreadChats > 0 ? ` (${totalUnreadChats})` : ''}

@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+import { useAuth } from '@/components/authGuard';
+import { useOptionalCompany } from '@/lib/CompanyContext';
+import { marketingDraftKey, acknowledgeDraft, type MarketingDraft } from '@/lib/marketing/workspace-draft';
+import { useWorkspaceDraft } from '@/lib/marketing/use-workspace-draft';
+import { marketingRequest } from '@/lib/marketing/client-request';
 import './marketing-studio.css';
 import Link from 'next/link';
 import {
@@ -444,70 +450,54 @@ export default function MarketingStudioWorkspace({
 }: {
   isFullPage?: boolean;
 }) {
-  const [section, setSection] = useState<'campaigns' | 'studio' | 'identity'>('campaigns');
+  const { user } = useAuth();
+  const company = useOptionalCompany();
+  const draft = useWorkspaceDraft(marketingDraftKey(user?.id, company?.activeCompanyId));
+  const draftField = <K extends keyof MarketingDraft,>(field: K) => [draft.value[field], (update: React.SetStateAction<MarketingDraft[K]>) => draft.setField(field, update)] as const;
+  const saveLocks = useRef(new Set<string>());
+  const listLoadSequence = useRef(0);
+  const sceneLoadSequence = useRef(0);
+  const [saveError, setSaveError] = useState('');
+  const [section, setSection] = draftField('section');
   const [loading, setLoading] = useState(true);
   const [migrationMissing, setMigrationMissing] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
   const [identityAssets, setIdentityAssets] = useState<IdentityAssetRow[]>([]);
-  const [projects, setProjects] = useState<ProjectRow[]>([]);
-  const [selectedCampaignId, setSelectedCampaignId] = useState<string>('');
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
-  const [scenes, setScenes] = useState<SceneRow[]>([]);
+  const [serverProjects, setProjects] = useState<ProjectRow[]>([]);
+  const [selectedCampaignId, setSelectedCampaignId] = draftField('selectedCampaignId');
+  const [selectedProjectId, setSelectedProjectId] = draftField('selectedProjectId');
+  const [serverScenes, setScenes] = useState<SceneRow[]>([]);
   const [runs, setRuns] = useState<GenerationRunRow[]>([]);
-  const [selectedSceneId, setSelectedSceneId] = useState<string>('');
-  const [sceneTab, setSceneTab] = useState<'script' | 'keyframes' | 'video' | 'audio'>('script');
-  const [studioSubTab, setStudioSubTab] = useState<'storyboard' | 'script' | 'qc'>('storyboard');
+  const [selectedSceneId, setSelectedSceneId] = draftField('selectedSceneId');
+  const [sceneTab, setSceneTab] = draftField('sceneTab');
+  const [studioSubTab, setStudioSubTab] = draftField('studioSubTab');
   const [busyKey, setBusyKey] = useState<string>('');
 
-  const [showNewCampaign, setShowNewCampaign] = useState(false);
-  const [newCamp, setNewCamp] = useState({
-    name: '',
-    objective: '',
-    target_audience: '',
-    platforms: ['Instagram Reels', 'TikTok'] as string[],
-    utm_source: 'meta',
-    utm_medium: 'paid_social',
-    utm_campaign: '',
-    landing_url: 'https://www.phi-tech.org/store',
-    planned_budget: 0,
-    currency: 'SAR',
-    claims_verified: false,
-  });
+  const [showNewCampaign, setShowNewCampaign] = draftField('showNewCampaign');
+  const [newCamp, setNewCamp] = draftField('newCamp');
 
-  const [showNewProject, setShowNewProject] = useState(false);
-  const [newProj, setNewProj] = useState({
-    title: '',
-    goal: '',
-    source_path: 'A01' as SourcePathId,
-    output_types: ['B01', 'B03'] as OutputTypeId[],
-    target_platforms: ['Instagram Reels', 'TikTok'] as string[],
-    aspect_ratio: '9:16',
-    fps: 24,
-    duration_sec: 30,
-    dialect: 'عامية مصرية احترافية',
-    has_voiceover: true,
-    has_music: true,
-    image_platform: 'gemini_image',
-    video_platform: 'veo_3',
-  });
+  const [showNewProject, setShowNewProject] = draftField('showNewProject');
+  const [newProj, setNewProj] = draftField('newProj');
 
-  const [newAsset, setNewAsset] = useState({
-    asset_code: 'C01',
-    kind: 'character' as 'character' | 'product' | 'environment' | 'voice',
-    name: '',
-    description: '',
-    fixed_traits: '',
-    allowed_changes: '',
-  });
+  const [newAsset, setNewAsset] = draftField('newAsset');
+
+  const projects = useMemo(() => serverProjects.map(p => ({ ...p, ...draft.value.projectEdits[p.id] } as ProjectRow)), [serverProjects, draft.value.projectEdits]);
+  const scenes = useMemo(() => serverScenes.map(s => ({ ...s, ...draft.value.sceneEdits[s.id] } as SceneRow)), [serverScenes, draft.value.sceneEdits]);
+  const editProject = (id: string, patch: Partial<ProjectRow>) => draft.setField('projectEdits', prev => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+  const editScene = (id: string, patch: Partial<SceneRow>) => draft.setField('sceneEdits', prev => ({ ...prev, [id]: { ...prev[id], ...patch } }));
 
   const notify = useCallback((type: 'ok' | 'err', text: string) => {
     setToastMsg({ type, text });
+    if (type === 'err') toast.error(text || 'تعذّر تنفيذ العملية', { duration: 8000 });
+    else toast.success(text);
     setTimeout(() => setToastMsg((cur) => (cur?.text === text ? null : cur)), 5000);
   }, []);
 
   const loadAll = useCallback(async () => {
+    if (!draft.ready) return;
+    const sequence = ++listLoadSequence.current;
     setLoading(true);
     try {
       const headers = await authHeaders();
@@ -517,6 +507,7 @@ export default function MarketingStudioWorkspace({
         fetch('/api/marketing/projects', { headers }),
       ]);
       const [cJson, iJson, pJson] = await Promise.all([cRes.json(), iRes.json(), pRes.json()]);
+      if (sequence !== listLoadSequence.current) return;
 
       if (cJson?.migrationMissing || iJson?.migrationMissing || pJson?.migrationMissing) {
         setMigrationMissing(true);
@@ -526,22 +517,24 @@ export default function MarketingStudioWorkspace({
       if (cRes.ok) {
         const list: CampaignRow[] = cJson.campaigns || [];
         setCampaigns(list);
-        if (!selectedCampaignId && list[0]?.id) setSelectedCampaignId(list[0].id);
+        setSelectedCampaignId(prev => list.some(c => c.id === prev) ? prev : list[0]?.id || '');
       }
       if (iRes.ok) setIdentityAssets(iJson.assets || []);
       if (pRes.ok) {
         const plist: ProjectRow[] = pJson.projects || [];
         setProjects(plist);
-        if (!selectedProjectId && plist[0]?.id) setSelectedProjectId(plist[0].id);
+        setSelectedProjectId(prev => plist.some(p => p.id === prev) ? prev : plist[0]?.id || '');
       }
+      if (!cRes.ok || !iRes.ok || !pRes.ok) throw new Error(cJson.error || iJson.error || pJson.error || 'تعذّر تحميل بيانات التسويق');
     } catch (err: any) {
-      notify('err', err?.message || 'تعذّر تحميل بيانات قسم التسويق');
+      if (sequence === listLoadSequence.current) notify('err', err?.message || 'تعذّر تحميل بيانات قسم التسويق');
     } finally {
-      setLoading(false);
+      if (sequence === listLoadSequence.current) setLoading(false);
     }
-  }, [notify, selectedCampaignId, selectedProjectId]);
+  }, [notify, draft.ready]);
 
   const loadScenes = useCallback(async (projectId: string) => {
+    const sequence = ++sceneLoadSequence.current;
     if (!projectId) {
       setScenes([]);
       setRuns([]);
@@ -551,6 +544,7 @@ export default function MarketingStudioWorkspace({
       const headers = await authHeaders();
       const res = await fetch(`/api/marketing/scenes?projectId=${encodeURIComponent(projectId)}`, { headers });
       const json = await res.json();
+      if (sequence !== sceneLoadSequence.current) return;
       if (res.ok) {
         const list: SceneRow[] = json.scenes || [];
         setScenes(list);
@@ -565,8 +559,8 @@ export default function MarketingStudioWorkspace({
   }, [loadAll]);
 
   useEffect(() => {
-    if (selectedProjectId) void loadScenes(selectedProjectId);
-  }, [selectedProjectId, loadScenes]);
+    if (draft.ready) void loadScenes(selectedProjectId);
+  }, [draft.ready, selectedProjectId, loadScenes]);
 
   const selectedCampaign = useMemo(
     () => campaigns.find((c) => c.id === selectedCampaignId) || campaigns[0] || null,
@@ -676,16 +670,18 @@ export default function MarketingStudioWorkspace({
   const createProject = async () => {
     if (!selectedCampaign) return notify('err', 'أنشئ حملة أولاً ثم أضف مشروع فيديو بداخلها');
     if (!newProj.title.trim()) return notify('err', 'اكتب عنوان مشروع الفيديو');
+    if (saveLocks.current.has('create-project')) return;
+    saveLocks.current.add('create-project');
+    listLoadSequence.current++;
+    setLoading(false);
+    setSaveError('');
     setBusyKey('create-project');
     try {
-      const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
-      const res = await fetch('/api/marketing/projects', {
+      const json = await marketingRequest<{ project: ProjectRow }>('/api/marketing/projects', {
         method: 'POST',
-        headers,
         body: JSON.stringify({ ...newProj, campaign_id: selectedCampaign.id }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'فشل إنشاء مشروع الفيديو');
+      }, () => supabase.auth.getSession());
+      if (!json.project?.id) throw new Error('لم يرجع الخادم تأكيدًا صالحًا لإنشاء المشروع');
       setProjects((prev) => [json.project, ...prev]);
       setSelectedProjectId(json.project.id);
       setShowNewProject(false);
@@ -693,28 +689,36 @@ export default function MarketingStudioWorkspace({
       setNewProj((prev) => ({ ...prev, title: '', goal: '' }));
       notify('ok', 'تم إنشاء مشروع الفيديو وحساب المهارات والبوابات تلقائياً');
     } catch (err: any) {
+      setSaveError(err?.message || 'تعذّر حفظ المشروع');
       notify('err', err.message);
     } finally {
+      saveLocks.current.delete('create-project');
       setBusyKey('');
     }
   };
 
   const updateProject = async (id: string, patch: Partial<ProjectRow>) => {
+    const lock = `save-project-${id}`;
+    if (saveLocks.current.has(lock)) return;
+    saveLocks.current.add(lock);
+    listLoadSequence.current++;
+    setLoading(false);
+    setSaveError('');
     setBusyKey(`save-project-${id}`);
     try {
-      const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
-      const res = await fetch('/api/marketing/projects', {
+      const json = await marketingRequest<{ project: ProjectRow }>('/api/marketing/projects', {
         method: 'PATCH',
-        headers,
         body: JSON.stringify({ id, ...patch }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
+      }, () => supabase.auth.getSession());
+      if (json.project?.id !== id) throw new Error('لم يرجع الخادم تأكيدًا صالحًا لحفظ المشروع');
       setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, ...json.project } : p)));
+      draft.setField('projectEdits', prev => acknowledgeDraft(prev, id, patch));
       notify('ok', 'تم حفظ المشروع');
     } catch (err: any) {
+      setSaveError(err?.message || 'تعذّر حفظ المشروع');
       notify('err', err.message);
     } finally {
+      saveLocks.current.delete(lock);
       setBusyKey('');
     }
   };
@@ -752,21 +756,26 @@ export default function MarketingStudioWorkspace({
   };
 
   const saveScene = async (scene: SceneRow) => {
+    const lock = `save-scene-${scene.id}`;
+    if (saveLocks.current.has(lock)) return;
+    saveLocks.current.add(lock);
+    sceneLoadSequence.current++;
+    setSaveError('');
     setBusyKey(`save-scene-${scene.id}`);
     try {
-      const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
-      const res = await fetch('/api/marketing/scenes', {
+      const json = await marketingRequest<{ scene: SceneRow }>('/api/marketing/scenes', {
         method: 'PATCH',
-        headers,
         body: JSON.stringify(scene),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
+      }, () => supabase.auth.getSession());
+      if (json.scene?.id !== scene.id) throw new Error('لم يرجع الخادم تأكيدًا صالحًا لحفظ المشهد');
       setScenes((prev) => prev.map((s) => (s.id === scene.id ? json.scene : s)));
+      draft.setField('sceneEdits', prev => acknowledgeDraft(prev, scene.id, scene as unknown as Record<string, unknown>));
       notify('ok', `تم حفظ ${scene.scene_code}`);
     } catch (err: any) {
+      setSaveError(err?.message || 'تعذّر حفظ المشهد');
       notify('err', err.message);
     } finally {
+      saveLocks.current.delete(lock);
       setBusyKey('');
     }
   };
@@ -1078,9 +1087,14 @@ export default function MarketingStudioWorkspace({
   const activeCampaignsCount = campaigns.filter((c) => c.status === 'active').length;
   const totalBudget = campaigns.reduce((s, c) => s + Number(c.planned_budget || 0), 0);
 
+  if (!draft.ready) return <div className="mkt-root phi-marketing" role="status">جاري استعادة مساحة العمل…</div>;
+
   return (
     <div dir="rtl" className="mkt-root phi-marketing marketing-workspace">
       <style>{SCOPED_CSS}</style>
+      {(Object.keys(draft.value.projectEdits).length > 0 || Object.keys(draft.value.sceneEdits).length > 0 || newProj.title || newCamp.name || newAsset.name) && !draft.storageError && <p role="status" className="mkt-pill mkt-pill-warn">توجد مسودة محفوظة مؤقتًا في هذا التبويب. اضغط حفظ لتأكيد التغييرات في النظام.</p>}
+      {draft.storageError && <p role="alert" className="mkt-pill mkt-pill-warn">الحفظ المؤقت على هذا الجهاز غير متاح. احفظ التغييرات على الخادم قبل مغادرة الصفحة.</p>}
+      {saveError && <p role="alert" className="mkt-pill mkt-pill-bad">{saveError}</p>}
 
       {/* Header Bar */}
       <div className="mkt-card">
@@ -1492,7 +1506,7 @@ export default function MarketingStudioWorkspace({
           </div>
 
           {showNewProject && (
-            <div className="mkt-card">
+            <fieldset className="mkt-card" aria-label="مشروع فيديو جديد" disabled={busyKey === 'create-project'} style={{ border: 0, margin: 0, minWidth: 0 }}>
               <h4 className="mkt-accent-text mb-4 flex items-center gap-2 text-base font-extrabold">
                 <Wand2 className="h-5 w-5" />
                 معالج إنشاء مشروع فيديو (MEDIA PRODUCTION MASTER — AR)
@@ -1653,10 +1667,10 @@ export default function MarketingStudioWorkspace({
                   className="mkt-btn-primary"
                 >
                   <Save className="h-4 w-4" />
-                  إنشاء المشروع وفتح الاستوديو
+                  {busyKey === 'create-project' ? 'جاري إنشاء المشروع…' : 'إنشاء المشروع وفتح الاستوديو'}
                 </button>
               </div>
-            </div>
+            </fieldset>
           )}
 
           {selectedProject && (
@@ -1679,6 +1693,14 @@ export default function MarketingStudioWorkspace({
                   </div>
 
                   <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => void updateProject(selectedProject.id, draft.value.projectEdits[selectedProject.id] as Partial<ProjectRow>)}
+                      disabled={busyKey === `save-project-${selectedProject.id}` || !Object.keys(draft.value.projectEdits[selectedProject.id] || {}).length}
+                      className="mkt-btn-primary"
+                    >
+                      <Save className="h-4 w-4" />
+                      {busyKey === `save-project-${selectedProject.id}` ? 'جاري الحفظ…' : 'حفظ تعديلات المشروع'}
+                    </button>
                     <button
                       onClick={() => void runAiScriptBreakdown()}
                       disabled={busyKey === 'ai-script'}
@@ -1853,9 +1875,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.title}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) => (s.id === selectedScene.id ? { ...s, title: e.target.value } : s))
-                                    )
+                                    editScene(selectedScene.id, { title: e.target.value })
                                   }
                                 />
                               </div>
@@ -1866,13 +1886,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well mkt-tnum"
                                   value={selectedScene.duration_sec}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id
-                                          ? { ...s, duration_sec: Number(e.target.value) }
-                                          : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { duration_sec: Number(e.target.value) })
                                   }
                                 />
                               </div>
@@ -1882,9 +1896,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.status}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) => (s.id === selectedScene.id ? { ...s, status: e.target.value } : s))
-                                    )
+                                    editScene(selectedScene.id, { status: e.target.value })
                                   }
                                 >
                                   {Object.entries(SCENE_STATUS_LABELS).map(([k, v]) => (
@@ -1910,11 +1922,7 @@ export default function MarketingStudioWorkspace({
                                         const next = active
                                           ? cur.filter((x) => x !== a.asset_code)
                                           : [...cur, a.asset_code];
-                                        setScenes((prev) =>
-                                          prev.map((s) =>
-                                            s.id === selectedScene.id ? { ...s, identity_refs: next } : s
-                                          )
-                                        );
+                                        editScene(selectedScene.id, { identity_refs: next });
                                       }}
                                       className={`mkt-chip ${active ? 'is-on' : ''}`}
                                     >
@@ -1938,11 +1946,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.start_state}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, start_state: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { start_state: e.target.value })
                                   }
                                 />
                               </div>
@@ -1953,11 +1957,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.end_state}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, end_state: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { end_state: e.target.value })
                                   }
                                 />
                               </div>
@@ -1968,11 +1968,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.action_craft}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, action_craft: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { action_craft: e.target.value })
                                   }
                                 />
                               </div>
@@ -1983,11 +1979,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.camera_motion}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, camera_motion: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { camera_motion: e.target.value })
                                   }
                                 />
                               </div>
@@ -1998,11 +1990,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.vfx_arabic_text}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, vfx_arabic_text: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { vfx_arabic_text: e.target.value })
                                   }
                                 />
                               </div>
@@ -2013,11 +2001,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.keep_constants}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, keep_constants: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { keep_constants: e.target.value })
                                   }
                                 />
                               </div>
@@ -2046,11 +2030,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.image_platform || selectedProject.image_platform}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, image_platform: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { image_platform: e.target.value })
                                   }
                                 >
                                   {IMAGE_PLATFORMS.map((pl) => (
@@ -2083,11 +2063,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.prompt_base_image}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, prompt_base_image: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { prompt_base_image: e.target.value })
                                   }
                                 />
                               </div>
@@ -2106,11 +2082,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.prompt_start_end}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, prompt_start_end: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { prompt_start_end: e.target.value })
                                   }
                                 />
                               </div>
@@ -2171,11 +2143,7 @@ export default function MarketingStudioWorkspace({
                                   className="mkt-well"
                                   value={selectedScene.video_platform || selectedProject.video_platform}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, video_platform: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { video_platform: e.target.value })
                                   }
                                 >
                                   {VIDEO_PLATFORMS.map((pl) => (
@@ -2217,11 +2185,7 @@ export default function MarketingStudioWorkspace({
                                 className="mkt-well"
                                 value={selectedScene.prompt_motion}
                                 onChange={(e) =>
-                                  setScenes((prev) =>
-                                    prev.map((s) =>
-                                      s.id === selectedScene.id ? { ...s, prompt_motion: e.target.value } : s
-                                    )
-                                  )
+                                  editScene(selectedScene.id, { prompt_motion: e.target.value })
                                 }
                               />
                             </div>
@@ -2259,11 +2223,7 @@ export default function MarketingStudioWorkspace({
                                   placeholder="https://drive.google.com/..."
                                   value={selectedScene.external_video_url}
                                   onChange={(e) =>
-                                    setScenes((prev) =>
-                                      prev.map((s) =>
-                                        s.id === selectedScene.id ? { ...s, external_video_url: e.target.value } : s
-                                      )
-                                    )
+                                    editScene(selectedScene.id, { external_video_url: e.target.value })
                                   }
                                 />
                               </div>
@@ -2281,11 +2241,7 @@ export default function MarketingStudioWorkspace({
                                 placeholder="اكتب جملة التعليق الصوتي لهذا المشهد باللهجة المطلوبة..."
                                 value={selectedScene.audio_notes}
                                 onChange={(e) =>
-                                  setScenes((prev) =>
-                                    prev.map((s) =>
-                                      s.id === selectedScene.id ? { ...s, audio_notes: e.target.value } : s
-                                    )
-                                  )
+                                  editScene(selectedScene.id, { audio_notes: e.target.value })
                                 }
                               />
                             </div>
@@ -2333,9 +2289,7 @@ export default function MarketingStudioWorkspace({
                         className="mkt-well"
                         value={selectedProject.script_text}
                         onChange={(e) =>
-                          setProjects((prev) =>
-                            prev.map((p) => (p.id === selectedProject.id ? { ...p, script_text: e.target.value } : p))
-                          )
+                          editProject(selectedProject.id, { script_text: e.target.value })
                         }
                       />
                     </div>
@@ -2346,11 +2300,7 @@ export default function MarketingStudioWorkspace({
                         className="mkt-well"
                         value={selectedProject.voiceover_text}
                         onChange={(e) =>
-                          setProjects((prev) =>
-                            prev.map((p) =>
-                              p.id === selectedProject.id ? { ...p, voiceover_text: e.target.value } : p
-                            )
-                          )
+                          editProject(selectedProject.id, { voiceover_text: e.target.value })
                         }
                       />
                     </div>
@@ -2364,9 +2314,10 @@ export default function MarketingStudioWorkspace({
                         })
                       }
                       className="mkt-btn-primary"
+                      disabled={busyKey === `save-project-${selectedProject.id}`}
                     >
                       <Save className="h-4 w-4" />
-                      حفظ الاسكربت والتعليق
+                      {busyKey === `save-project-${selectedProject.id}` ? 'جاري الحفظ…' : 'حفظ الاسكربت والتعليق'}
                     </button>
                   </div>
                 </div>
@@ -2388,6 +2339,7 @@ export default function MarketingStudioWorkspace({
                             <div className="mkt-muted text-xs">{g.description}</div>
                           </div>
                           <select
+                            disabled={busyKey === `save-project-${selectedProject.id}`}
                             className="mkt-well max-w-[135px]"
                             value={val}
                             onChange={(e) => {
@@ -2395,9 +2347,7 @@ export default function MarketingStudioWorkspace({
                                 ...(selectedProject.gates_state || {}),
                                 [g.id]: e.target.value as GateStatus,
                               };
-                              setProjects((prev) =>
-                                prev.map((p) => (p.id === selectedProject.id ? { ...p, gates_state: next } : p))
-                              );
+                              editProject(selectedProject.id, { gates_state: next });
                               void updateProject(selectedProject.id, { gates_state: next });
                             }}
                           >
@@ -2420,6 +2370,7 @@ export default function MarketingStudioWorkspace({
                           <div key={item.id} className="mkt-subcard flex items-center justify-between gap-2 py-2.5">
                             <span className="text-xs font-semibold">{item.label}</span>
                             <select
+                              disabled={busyKey === `save-project-${selectedProject.id}`}
                               className="mkt-well max-w-[125px]"
                               value={val}
                               onChange={(e) => {
@@ -2427,11 +2378,7 @@ export default function MarketingStudioWorkspace({
                                   ...(selectedProject.acceptance_checklist || {}),
                                   [item.id]: e.target.value as 'passed' | 'needs_fix' | 'na',
                                 };
-                                setProjects((prev) =>
-                                  prev.map((p) =>
-                                    p.id === selectedProject.id ? { ...p, acceptance_checklist: next } : p
-                                  )
-                                );
+                                editProject(selectedProject.id, { acceptance_checklist: next });
                                 void updateProject(selectedProject.id, { acceptance_checklist: next });
                               }}
                             >

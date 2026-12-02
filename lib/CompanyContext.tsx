@@ -71,10 +71,13 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
+  const loadedUserId = useRef<string | null>(null);
 
   const refreshCompanies = useCallback(async () => {
     const current = ++requestId.current;
-    setIsLoading(true);
+    // SIGNED_IN can repeat when a mobile tab regains focus. Refreshing the
+    // same identity must not unmount every open form through AuthGuard.
+    if (!loadedUserId.current) setIsLoading(true);
     try {
       let session = null;
       try {
@@ -83,12 +86,19 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
       } catch {}
       if (!session) {
         if (current !== requestId.current) return;
+        loadedUserId.current = null;
         sendCompanyWithRequests(null);
         storeId(null);
         setCompanies([]);
         setActiveCompanyId(null);
         setError(null);
         return;
+      }
+
+      if (current !== requestId.current) return;
+      if (loadedUserId.current !== session.user.id) {
+        setIsLoading(true);
+        loadedUserId.current = session.user.id;
       }
 
       const cachedList = readCachedCompanies(session.user.id);
@@ -164,6 +174,7 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
     void refreshCompanies();
     const { data: listener } = supabase.auth.onAuthStateChange(event => {
       if (event === 'SIGNED_OUT') {
+        loadedUserId.current = null;
         sendCompanyWithRequests(null);
         storeId(null);
         void clearCompanyScopedClientCaches({
