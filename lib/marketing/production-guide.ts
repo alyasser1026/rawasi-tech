@@ -54,6 +54,78 @@ export interface ContentGoalDef {
 export const DEFAULT_COLOR_PALETTE =
   'برتقالي فاي تك #FF6800 | أسود فحمي #1E1E1E | سطح داكن #0D0D0D | أبيض نقي #FFFFFF';
 
+export const PHI_MAN_CANONICAL_SPEC = {
+  assetCode: 'C01',
+  version: 3,
+  nameAr: 'فاي مان — Phi Man v3',
+  tagline: 'SECURE SOLUTIONS • DELIVERING TRUST | MORE THAN DELIVERY • A SAFER TOMORROW',
+  referenceSheets: [
+    'docs/characters/super-phi/01-hero-front.jpg',
+    'docs/characters/super-phi/02-hero-front-equipped.jpg',
+    'docs/characters/super-phi/03-turnaround-0-45-90-135.jpg',
+    'docs/characters/super-phi/04-turnaround-0-45-90-135-equipped.jpg',
+    'docs/characters/super-phi/05-poses-engineering-01-06.jpg',
+    'docs/characters/super-phi/06-poses-action-mobility-01-06.jpg',
+    'docs/characters/super-phi/07-scooter-turnaround-phitech-logo.jpg',
+    'docs/characters/super-phi/08-mode4-rage-overdrive.jpg',
+    'docs/characters/super-phi/09-superphi-rage-aura.jpg',
+    'docs/characters/super-phi/10-poses-combat-action-01-06.jpg',
+    'docs/characters/super-phi/11-action-combat-01-08.jpg',
+    'docs/characters/super-phi/12-action-rage-vfx-09-16.jpg',
+    'docs/characters/super-phi/13-action-weapons-07-14.jpg',
+    'docs/characters/super-phi/14-action-unarmed-martial-15-22.jpg',
+  ],
+  modes: [
+    {
+      id: 'M1_PRESENTATION',
+      nameAr: 'وضع التقديم',
+      nameEn: 'Presentation Mode',
+      description: 'وش واضح، إضاءة هادية، وحركات إيد طبيعية لشرح خدمات الشركة.',
+      sheets: [] as string[],
+    },
+    {
+      id: 'M2_SITE',
+      nameAr: 'وضع الموقع',
+      nameEn: 'Site & Engineering Mode',
+      description: 'أدوات فحص، مخططات، وتجهيزات تتغير حسب المهمة.',
+      sheets: [] as string[],
+    },
+    {
+      id: 'M3_HERO',
+      nameAr: 'وضع البطل',
+      nameEn: 'Hero Mode',
+      description: 'إضاءة أقوى ودرع حماية مستوحى من شعار فاي تك، للقطات الإعلانية.',
+      sheets: [] as string[],
+    },
+    {
+      id: 'M4_RAGE',
+      nameAr: 'وضع الهياج',
+      nameEn: 'Rage / Overdrive Mode',
+      description: 'الحزمة الكاملة للبدلة القتالية المدرّعة والعباءة البرتقالية والمطرقة ودرع الطاقة والاسكوتر وحركات الأكشن والقتال والهالة النارية المستقلة (الملف بالكامل docs/characters/super-phi/ — 14 لوحة من 01 إلى 14).',
+      sheets: [
+        'docs/characters/super-phi/01-hero-front.jpg',
+        'docs/characters/super-phi/02-hero-front-equipped.jpg',
+        'docs/characters/super-phi/03-turnaround-0-45-90-135.jpg',
+        'docs/characters/super-phi/04-turnaround-0-45-90-135-equipped.jpg',
+        'docs/characters/super-phi/05-poses-engineering-01-06.jpg',
+        'docs/characters/super-phi/06-poses-action-mobility-01-06.jpg',
+        'docs/characters/super-phi/07-scooter-turnaround-phitech-logo.jpg',
+        'docs/characters/super-phi/08-mode4-rage-overdrive.jpg',
+        'docs/characters/super-phi/09-superphi-rage-aura.jpg',
+        'docs/characters/super-phi/10-poses-combat-action-01-06.jpg',
+        'docs/characters/super-phi/11-action-combat-01-08.jpg',
+        'docs/characters/super-phi/12-action-rage-vfx-09-16.jpg',
+        'docs/characters/super-phi/13-action-weapons-07-14.jpg',
+        'docs/characters/super-phi/14-action-unarmed-martial-15-22.jpg',
+      ],
+    },
+  ],
+  fixedTraits:
+    'Pixar-grade athletic 3D superhero mascot with balanced heroic proportions and clean matte-satin shading; aerodynamic ribbed dark charcoal helmet (#1E1E1E) with glowing orange V-chevron brow crest (#FF6800) and circular side ear-pods with glowing orange rings; smooth dark charcoal face (#141414) with expressive warm amber-brown eyes and friendly subtle glowing orange smile (strictly NO human skin); matte dark charcoal armored suit (#1E1E1E) with layered shoulder pauldrons with orange trim, centered glowing orange Φ chest emblem, clean minimal glowing orange seams on chest/forearms/thighs/shins, armored knee pads, black gloves, and black lace-up safety boots with orange heel/side accents; dark tactical utility belt with orange-rimmed rectangular buckle holding two symmetrical silver masonry trowels with orange handles holstered on both hips; vibrant solid orange superhero cape (#FF6800) draped cleanly behind shoulders.',
+  allowedChanges:
+    '4 Official Character Modes: (1) Presentation Mode — clear friendly face, calm studio lighting, natural hand gestures for explaining PHI TECH services; (2) Site Mode — inspection tools, blueprints, rugged tablet, spirit level, tool case, and branded PHI TECH scooter varying by task; (3) Hero Mode — stronger commercial lighting with signature Φ war hammer (right hand) and translucent glowing-orange hexagonal crane-truss energy shield (left hand); (4) Rage/Overdrive Mode — intense combat expression, blazing orange energy aura, and maximum-power hammer & shield for climax/high-impact shots.',
+} as const;
+
 export const DEFAULT_LIGHTING_STYLE =
   'إضاءة موقع طبيعية متزنة تبرز ملمس المواد والتفاصيل الهندسية بدقة BT.709 بدون تلوين كاذب للمنتج';
 
@@ -86,7 +158,7 @@ export const BRAND_PROFILES: Record<BrandProfileId, BrandProfileDef> = {
       light: '#FFFFFF',
     },
     identityNote:
-      'فاي مان وفاي الصغير وسوبر فاي معرفات منفصلة لا تُدمج صفاتها تلقائياً، ولا يُعاد تلوين مرجع أحدث دون طلب صريح.',
+      'فاي مان (C01 v3) وفاي الصغير (C02) معرفات منفصلة لا تُدمج صفاتها تلقائياً، ولا يُعاد تلوين مرجع أحدث دون طلب صريح. مرجع فاي مان المعتمد (C01 v3 — 7 لوحات استوديو في docs/characters/super-phi/): بطل 3D رياضي متوازن النسب بجودة Pixar، بخوذة فحمية انسيابية مضلعة (#1E1E1E) بشريط V برتقالي متوهج (#FF6800) وسماعات جانبية بحلقات مضيئة، ووجه فحمي أملس (#141414) بعيون عسلية دافئة وابتسامة برتقالية ودودة بدون بشرة بشرية، وبدلة درع فحمية مطفية بشعار Φ برتقالي على الصدر وخطوط إضاءة نظيفة، وحزام أدوات يحمل مسطرينَي محارة فضيين بمقبض برتقالي على الجانبين، وعباءة برتقالية، ومعداته التوقيعية (مطرقة Φ الثقيلة + درع الطاقة السداسي بعمودَي الترس + سكوتر فاي تك الرسمي).',
   },
   CUSTOM: {
     id: 'CUSTOM',
@@ -341,6 +413,56 @@ export const SOCIAL_PLATFORMS = [
 
 export const IMAGE_PLATFORMS: PlatformCapability[] = [
   {
+    id: 'replicate_avatar_lora',
+    name: 'Replicate — أفاتار مدرّب (Flux Dev LoRA + Flux 1.1 Pro مباشر)',
+    kind: 'image',
+    supportsStartEnd: true,
+    aspectRatios: ['9:16', '16:9', '1:1', '4:5', '3:4'],
+    apiIntegrated: true,
+    providerKey: 'REPLICATE_API_TOKEN',
+    notes: 'يستخدم موديل LoRA المدرّب للأفاتار مع كلمة التفعيل (Trigger Word) أو Flux 1.1 Pro، ويحفظ في تيليجرام تلقائياً.',
+  },
+  {
+    id: 'replicate_flux_kontext',
+    name: 'Replicate — Flux Kontext Pro (توليد END مع تثبيت هوية الأفاتار 100%)',
+    kind: 'image',
+    supportsStartEnd: true,
+    aspectRatios: ['9:16', '16:9', '1:1', '4:5', '3:4'],
+    apiIntegrated: true,
+    providerKey: 'REPLICATE_API_TOKEN',
+    notes: 'يبني فريم النهاية (END) أو تعديل اللقطة مباشرة من فريم البداية (START) مع ثبات تام للوجه والخوذة والمكان.',
+  },
+  {
+    id: 'replicate_flux_pro',
+    name: 'Replicate — Flux 1.1 Pro Ultra (جودة سينمائية مباشرة)',
+    kind: 'image',
+    supportsStartEnd: true,
+    aspectRatios: ['9:16', '16:9', '1:1', '4:5'],
+    apiIntegrated: true,
+    providerKey: 'REPLICATE_API_TOKEN',
+    notes: 'توليد صور احترافية مباشرة من Replicate مع دعم صورة مرجع (Image Prompt) والحفظ في تيليجرام.',
+  },
+  {
+    id: 'replicate_flux_schnell',
+    name: 'Replicate — Flux Schnell (موفر فائق للتجارب · ~330 صورة بـ $1)',
+    kind: 'image',
+    supportsStartEnd: true,
+    aspectRatios: ['9:16', '16:9', '1:1', '4:5', '3:4'],
+    apiIntegrated: true,
+    providerKey: 'REPLICATE_API_TOKEN',
+    notes: 'أسرع وأرخص موديل صور على Replicate (~0.003$/صورة) — مثالي لاختبار الكادرات والتكوينات قبل الإنتاج النهائي.',
+  },
+  {
+    id: 'replicate_imagen4_fast',
+    name: 'Replicate — Google Imagen 4 Fast (جودة عالية بتكلفة منخفضة)',
+    kind: 'image',
+    supportsStartEnd: true,
+    aspectRatios: ['9:16', '16:9', '1:1', '4:3', '3:4'],
+    apiIntegrated: true,
+    providerKey: 'REPLICATE_API_TOKEN',
+    notes: 'توليد سريع وجودة قوية لنصوص وواجهات ومشاهد فاي تك بتكلفة اقتصادية.',
+  },
+  {
     id: 'gemini_image',
     name: 'Gemini Image / Nano Banana (مباشر من الاستوديو)',
     kind: 'image',
@@ -383,6 +505,17 @@ export const IMAGE_PLATFORMS: PlatformCapability[] = [
 ];
 
 export const VIDEO_PLATFORMS: PlatformCapability[] = [
+  {
+    id: 'replicate_kling_2_1',
+    name: 'Replicate — Kling v2.1 Pro (1080p 24fps · Start + End مباشر)',
+    kind: 'video',
+    supportsStartEnd: true,
+    maxDurationSec: 10,
+    aspectRatios: ['9:16', '16:9', '1:1'],
+    apiIntegrated: true,
+    providerKey: 'REPLICATE_API_TOKEN',
+    notes: 'يحوّل زوج الفريمات START → END مباشرة عبر Replicate إلى فيديو 1080p ويحفظه في تيليجرام.',
+  },
   {
     id: 'veo_3',
     name: 'Google Veo 3 / Veo 2 (Start + End Keyframe)',
@@ -725,14 +858,96 @@ export interface PromptIdentityInput {
   external_url?: string;
 }
 
+export interface ReplicateAvatarSpec {
+  owner: string;
+  model: string;
+  slug: string;
+  version: string;
+  triggerWord: string;
+  loraScale: number;
+  trainingId: string;
+  status: string;
+}
+
+export function formatReplicateAvatarUrl(spec: {
+  owner: string;
+  model: string;
+  version?: string;
+  triggerWord: string;
+  loraScale?: number;
+  trainingId?: string;
+  status?: string;
+}): string {
+  const owner = String(spec.owner || 'phitech').trim();
+  const model = String(spec.model || '').trim();
+  if (!owner || !model) return '';
+  const qs = new URLSearchParams();
+  if (spec.version?.trim()) qs.set('version', spec.version.trim());
+  if (spec.triggerWord?.trim()) qs.set('trigger', spec.triggerWord.trim());
+  qs.set('scale', String(Number(spec.loraScale || 0.95) || 0.95));
+  if (spec.trainingId?.trim()) qs.set('training', spec.trainingId.trim());
+  if (spec.status?.trim()) qs.set('status', spec.status.trim());
+  return `https://replicate.com/${encodeURIComponent(owner)}/${encodeURIComponent(model)}#${qs.toString()}`;
+}
+
+export function parseReplicateAvatarUrl(url?: string | null): ReplicateAvatarSpec | null {
+  const clean = String(url || '').trim();
+  if (!clean) return null;
+  try {
+    const u = new URL(clean);
+    if (!u.hostname.endsWith('replicate.com')) return null;
+    const parts = u.pathname.replace(/^\/+|\/+$/g, '').split('/');
+    if (parts.length < 2) return null;
+    const owner = decodeURIComponent(parts[0]);
+    const model = decodeURIComponent(parts[1]);
+    const rawParams = u.hash ? u.hash.slice(1) : u.search.slice(1);
+    const params = new URLSearchParams(rawParams);
+    const version = (params.get('version') || '').trim();
+    const triggerWord = (params.get('trigger') || '').trim();
+    const loraScale = Math.max(0.1, Math.min(1.5, Number(params.get('scale') || 0.95) || 0.95));
+    const trainingId = (params.get('training') || '').trim();
+    const status = (params.get('status') || (version ? 'succeeded' : 'pending')).trim();
+    return {
+      owner,
+      model,
+      slug: `${owner}/${model}`,
+      version,
+      triggerWord,
+      loraScale,
+      trainingId,
+      status,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function collectTriggerWords(refs: string[] | undefined, assets: PromptIdentityInput[]): string[] {
+  const triggers: string[] = [];
+  const check = (a: PromptIdentityInput) => {
+    const spec = parseReplicateAvatarUrl(a.external_url);
+    if (spec?.triggerWord && !triggers.includes(spec.triggerWord)) {
+      triggers.push(spec.triggerWord);
+    }
+  };
+  if (refs?.length) {
+    for (const code of refs) {
+      const found = assets.find((a) => a.asset_code === code);
+      if (found) check(found);
+    }
+  }
+  return triggers;
+}
+
 function formatIdentityBlock(refs: string[] | undefined, assets: PromptIdentityInput[]): string {
   if (!refs?.length) return 'لم تُحدد مراجع هوية بعد';
   return refs
     .map((code) => {
       const found = assets.find((a) => a.asset_code === code);
-      return found
-        ? `${found.asset_code} (${found.name}${found.fixed_traits ? ` — الثوابت: ${found.fixed_traits}` : ''})`
-        : code;
+      if (!found) return code;
+      const rep = parseReplicateAvatarUrl(found.external_url);
+      const repNote = rep?.triggerWord ? ` — Trigger: ${rep.triggerWord}` : '';
+      return `${found.asset_code} (${found.name}${found.fixed_traits ? ` — الثوابت: ${found.fixed_traits}` : ''}${repNote})`;
     })
     .join(' | ');
 }
@@ -745,10 +960,12 @@ export function buildBaseImagePrompt(
 ): string {
   const ratio = project.aspect_ratio || '9:16';
   const refs = formatIdentityBlock(scene.identity_refs, identityAssets);
+  const triggers = collectTriggerWords(scene.identity_refs, identityAssets);
   const pMeta = extractProjectMeta(project.episode_log);
   const sMeta = extractSceneMeta(scene.timing_splits);
   const colorLighting = sMeta.color_lighting || `${pMeta.color_palette} | ${pMeta.lighting_style}`;
   return [
+    triggers.length ? `Trigger: ${triggers.join(', ')}` : '',
     `[T03 — صورة الأساس | ${pMeta.brand_profile_id}] كوّن لقطة بنسبة ${ratio} اعتماداً على المراجع الفعلية: [${refs}].`,
     `المشهد: ${scene.scene_code || 'SC01'} — ${scene.title || 'بدون عنوان'} (${scene.goal || 'توضيح الرسالة'}).`,
     `حالة البداية والوضعية والقبضة: ${scene.start_state || 'وضعية ابتدائية واضحة ومتزنة مع قبضة صحيحة للأداة'}.`,
@@ -770,9 +987,11 @@ export function buildStartEndPrompt(
   identityAssets: PromptIdentityInput[] = []
 ): string {
   const refs = formatIdentityBlock(scene.identity_refs, identityAssets);
+  const triggers = collectTriggerWords(scene.identity_refs, identityAssets);
   const pMeta = extractProjectMeta(project.episode_log);
   const sMeta = extractSceneMeta(scene.timing_splits);
   return [
+    triggers.length ? `Trigger: ${triggers.join(', ')}` : '',
     `[T04 — زوج الفريمات START → END] (${project.aspect_ratio || '9:16'} | المدة: ${scene.duration_sec || 6} ثانية)`,
     `مراجع الهوية الثابتة: ${refs}`,
     `START (v${Math.max(1, Number(scene.start_version || 1))}): ${scene.start_state || 'الوضع الابتدائي للكادر والأداة والمادة'}.`,
@@ -781,7 +1000,9 @@ export function buildStartEndPrompt(
     `الكاميرا والألوان والإضاءة: ${scene.camera_motion || 'حركة كاميرا خفيفة ومتصلة'} | ${sMeta.color_lighting || pMeta.lighting_style}.`,
     `الثوابت بين البداية والنهاية: ${scene.keep_constants || 'نفس الشخصية والملابس والإضاءة والمكان والأداة'}.`,
     `تنبيه استمرارية: لا تُغلق الحالة النهائية بتحول مستحيل خلال المدة أو تغيّر عشوائي للون/الهوية.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 /** القالب T05 — برومبت الحركة */
@@ -879,10 +1100,11 @@ export function buildAgentMasterPrompt(params: {
 
   const idSummary = identityAssets.length
     ? identityAssets
-        .map(
-          (a) =>
-            `  - ${a.asset_code} (${a.name} · ${a.kind}): الثوابت [${a.fixed_traits || '—'}]${a.media_url ? ` | مرجع: ${a.media_url}` : ''}`
-        )
+        .map((a) => {
+          const rep = parseReplicateAvatarUrl(a.external_url);
+          const repTxt = rep ? ` | أفاتار Replicate: ${rep.slug} (Trigger: ${rep.triggerWord || '—'})` : '';
+          return `  - ${a.asset_code} (${a.name} · ${a.kind}): الثوابت [${a.fixed_traits || '—'}]${a.media_url ? ` | مرجع: ${a.media_url}` : ''}${repTxt}`;
+        })
         .join('\n')
     : '  - استخدم المراجع المرفقة في جدول الهوية بهذا الملف بدون دمج شخصيات مختلفة.';
 

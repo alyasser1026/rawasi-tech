@@ -276,7 +276,7 @@ export default function LaborLogsDirectory() {
         <RawasiSidebarManager 
           summary={
             <div className="summary-glass-card">
-              <span style={{fontSize:'var(--fs-sm)', fontWeight:800, color:'#64748b'}}>إجمالي الأجور المحسوبة</span>
+              <span style={{fontSize:'var(--fs-sm)', fontWeight:800, color:'var(--text-muted, #64748b)'}}>إجمالي الأجور المحسوبة</span>
               <div className="val" style={{fontSize:'var(--fs-2xl)', fontWeight:900, color: THEME.goldAccent, marginTop:'0.3125rem'}}>
                 {logic.formatCurrency(logic.stats.sum)}
               </div>
@@ -286,19 +286,15 @@ export default function LaborLogsDirectory() {
             </div>
           }
           actions={sidebarActions}
+          onSearch={logic.setSearchTerm}
+          placeholder="ابحث بالاسم، الموقع، البند، المهارة، المقاول..."
+          onDateFilter={(start, end) => {
+            logic.setDateFrom(start);
+            logic.setDateTo(end);
+            logic.setCurrentPage(1);
+          }}
           customFilters={
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginTop: '0.625rem' }}>
-              <div>
-                <label className="glass-label">بحث سريع:</label>
-                <input 
-                  type="text" 
-                  placeholder="الاسم، الموقع، البند..." 
-                  className="glass-input" 
-                  value={logic.searchTerm} 
-                  onChange={(e) => logic.setSearchTerm(e.target.value)} 
-                />
-              </div>
-
               <div>
                 <label className="glass-label">تصفية حسب الحالة:</label>
                 <div style={{ display: 'flex', gap: '0.3125rem' }}>
@@ -328,23 +324,23 @@ export default function LaborLogsDirectory() {
               </div>
             </div>
           }
-          watchDeps={[logic.selectedIds, logic.stats.sum, logic.filterStatus, logic.rowsPerPage]}
+          watchDeps={[logic.selectedIds, logic.stats.sum, logic.stats.count, logic.filterStatus, logic.rowsPerPage]}
         />
 
         <style>{`
-          .glass-label { color: white; fontSize: 12px; fontWeight: 900; display: block; marginBottom: 8px; }
-          .glass-input { width: 100%; padding: 0.625rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.1); color: white; font-weight: 800; outline: none; font-size: var(--fs-sm); }
-          .filter-btn { flex: 1; padding: 0.5rem; border-radius: 8px; background: rgba(255,255,255,0.1); color: white; border: none; font-weight: 900; cursor: pointer; font-size: var(--fs-xs); transition: 0.3s; }
+          .glass-label { color: var(--text-secondary, white); font-size: var(--fs-xs); font-weight: 900; display: block; margin-bottom: 8px; }
+          .glass-input { width: 100%; padding: 0.625rem; border-radius: 10px; border: none; background: var(--surface-sunken, rgba(255,255,255,0.1)); box-shadow: var(--shadow-sunken); color: var(--text-primary, white); font-weight: 800; outline: none; font-size: var(--fs-sm); }
+          .filter-btn { flex: 1; padding: 0.5rem; border-radius: 8px; background: var(--surface-subcard, rgba(255,255,255,0.1)); color: var(--text-secondary, white); border: none; font-weight: 900; cursor: pointer; font-size: var(--fs-xs); transition: 0.3s; }
           .filter-btn.active { background: ${THEME.goldAccent}; color: #1e293b; }
-          .dark-select option { color: #000; }
+          .dark-select option { color: var(--text-primary, #000); background: var(--surface-flat, #fff); }
           .glass-badge { padding: 0.25rem 0.625rem; border-radius: 8px; font-size: var(--fs-xs); font-weight: 900; display: inline-block; }
           
           /* أنماط المودال */
-          .modal-label { color: ${THEME.coffeeMain}; fontSize: 12px; fontWeight: 900; display: block; marginBottom: 8px; }
+          .modal-label { color: ${THEME.coffeeMain}; font-size: 12px; font-weight: 900; display: block; margin-bottom: 8px; }
           .modal-input { padding: 0.875rem; border-radius: 12px; border: none; background: var(--surface-sunken); box-shadow: var(--shadow-sunken); color: var(--text-primary); width: 100%; font-weight: 800; outline: none; }
-          .success-text { fontWeight: 900; color: ${THEME.success}; }
-          .save-btn { flex: 2; background: ${THEME.coffeeDark}; color: white; padding: 1rem; border-radius: 15px; border: none; fontWeight: 900; cursor: pointer; fontSize: 16px; transition: 0.3s; }
-          .cancel-btn { flex: 1; background: #f1f5f9; color: #64748b; padding: 1rem; border-radius: 15px; border: none; fontWeight: 900; cursor: pointer; transition: 0.3s; }
+          .success-text { font-weight: 900; color: ${THEME.success}; }
+          .save-btn { flex: 2; background: ${THEME.coffeeDark}; color: white; padding: 1rem; border-radius: 15px; border: none; font-weight: 900; cursor: pointer; font-size: 16px; transition: 0.3s; }
+          .cancel-btn { flex: 1; background: #f1f5f9; color: #64748b; padding: 1rem; border-radius: 15px; border: none; font-weight: 900; cursor: pointer; transition: 0.3s; }
         `}</style>
 
         <div className="no-print">

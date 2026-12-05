@@ -55,6 +55,7 @@ import {
   mergeProjectMeta,
   mergeSceneMeta,
   OUTPUT_TYPES,
+  parseReplicateAvatarUrl,
   QUALITY_GATES,
   SCENE_TRANSITIONS,
   SKILLS_CATALOG,
@@ -1048,7 +1049,10 @@ export default function MarketingStudioWorkspace({
     }
   };
 
-  const runAiImage = async (slot: 'base_image_url' | 'start_keyframe_url' | 'end_keyframe_url') => {
+  const runAiImage = async (
+    slot: 'base_image_url' | 'start_keyframe_url' | 'end_keyframe_url',
+    overridePlatform?: string
+  ) => {
     if (!selectedScene || !selectedProject) return;
     setBusyKey(`ai-img-${slot}`);
     try {
@@ -1061,12 +1065,197 @@ export default function MarketingStudioWorkspace({
           projectId: selectedProject.id,
           sceneId: selectedScene.id,
           slot,
+          imagePlatform: overridePlatform || selectedScene.image_platform || selectedProject.image_platform,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       setScenes((prev) => prev.map((s) => (s.id === selectedScene.id ? json.scene : s)));
-      notify('ok', 'تم توليد الصورة عبر Gemini وحفظها تلقائياً في ستوريدج تيليجرام');
+      notify(
+        'ok',
+        `تم توليد الصورة (${json.provider === 'replicate' ? 'Replicate' : 'Gemini'}) وحفظها تلقائياً في ستوريدج تيليجرام`
+      );
+    } catch (err: any) {
+      notify('err', err.message);
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const runReplicateVideo = async () => {
+    if (!selectedScene || !selectedProject) return;
+    setBusyKey('rep-video');
+    try {
+      const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
+      const res = await fetch('/api/marketing/ai/generate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          mode: 'replicate_video',
+          projectId: selectedProject.id,
+          sceneId: selectedScene.id,
+          prompt: selectedScene.prompt_motion,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      if (json.scene) {
+        setScenes((prev) => prev.map((s) => (s.id === selectedScene.id ? json.scene : s)));
+      }
+      notify(
+        'ok',
+        json.savedToTelegram
+          ? 'تم توليد الفيديو بدقة 1080p عبر Replicate Kling v2.1 وحفظه في ستوريدج تيليجرام'
+          : 'تم توليد الفيديو عبر Replicate Kling v2.1 وحفظ رابطه'
+      );
+    } catch (err: any) {
+      notify('err', err.message);
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const [repInfo, setRepInfo] = useState<{
+    loaded: boolean;
+    configured: boolean;
+    account: { username: string; type: string } | null;
+    trainings: Array<{
+      id: string;
+      status: string;
+      destination: string;
+      triggerWord: string;
+      outputVersion: string;
+      createdAt: string;
+      error: string | null;
+    }>;
+  }>({ loaded: false, configured: false, account: null, trainings: [] });
+
+  const [repTrainForm, setRepTrainForm] = useState({
+    identityAssetId: '',
+    modelName: 'phiman-avatar',
+    triggerWord: 'PHIMAN_AVATAR',
+    steps: 1000,
+    loraRank: 32,
+  });
+  const [repTrainFiles, setRepTrainFiles] = useState<File[]>([]);
+  const [repLinkForm, setRepLinkForm] = useState({
+    identityAssetId: '',
+    modelSlug: '',
+    triggerWord: '',
+    loraScale: 0.95,
+  });
+
+  const loadReplicateStatus = useCallback(async () => {
+    try {
+      const headers = await authHeaders();
+      const res = await fetch('/api/marketing/replicate', { headers });
+      const json = await res.json();
+      if (res.ok) {
+        setRepInfo({
+          loaded: true,
+          configured: Boolean(json.configured),
+          account: json.account || null,
+          trainings: Array.isArray(json.trainings) ? json.trainings : [],
+        });
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (draft.ready && section === 'identity' && !repInfo.loaded) {
+      void loadReplicateStatus();
+    }
+  }, [draft.ready, section, repInfo.loaded, loadReplicateStatus]);
+
+  const startReplicateTraining = async () => {
+    if (!repTrainFiles.length) {
+      return notify('err', 'اختر صور الأفاتار (10–25 صورة متنوعة الزوايا) أو ملف ZIP أولاً');
+    }
+    if (!repTrainForm.modelName.trim()) {
+      return notify('err', 'اكتب اسم الموديل بالإنجليزية (مثل phiman-avatar)');
+    }
+    setBusyKey('rep-train');
+    try {
+      const headers = await authHeaders();
+      const fd = new FormData();
+      fd.append('modelName', repTrainForm.modelName.trim());
+      fd.append('triggerWord', repTrainForm.triggerWord.trim() || 'PHIMAN_AVATAR');
+      fd.append('steps', String(repTrainForm.steps || 1000));
+      fd.append('loraRank', String(repTrainForm.loraRank || 32));
+      if (repTrainForm.identityAssetId) fd.append('identityAssetId', repTrainForm.identityAssetId);
+      for (const f of repTrainFiles) fd.append('files', f);
+
+      const res = await fetch('/api/marketing/replicate', {
+        method: 'POST',
+        headers,
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      if (json.asset) {
+        setIdentityAssets((prev) => {
+          const exists = prev.some((a) => a.id === json.asset.id);
+          return exists ? prev.map((a) => (a.id === json.asset.id ? json.asset : a)) : [...prev, json.asset];
+        });
+      }
+      setRepTrainFiles([]);
+      await loadReplicateStatus();
+      notify('ok', `تم بدء تدريب الأفاتار على Replicate (${json.training?.id || ''}) بنجاح`);
+    } catch (err: any) {
+      notify('err', err.message);
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const syncReplicateTraining = async (trainingId: string, identityAssetId?: string) => {
+    setBusyKey(`rep-sync-${trainingId}`);
+    try {
+      const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
+      const res = await fetch('/api/marketing/replicate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'sync_training', trainingId, identityAssetId }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      if (json.asset) {
+        setIdentityAssets((prev) => prev.map((a) => (a.id === json.asset.id ? json.asset : a)));
+      }
+      await loadReplicateStatus();
+      notify('ok', `حالة التدريب الآن: ${json.training?.status || 'تم التحديث'}`);
+    } catch (err: any) {
+      notify('err', err.message);
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const linkExistingReplicateModel = async () => {
+    const targetAssetId = repLinkForm.identityAssetId || identityAssets[0]?.id || '';
+    if (!targetAssetId || !repLinkForm.modelSlug.trim()) {
+      return notify('err', 'اختر الشخصية واكتب اسم الموديل (owner/model) من Replicate');
+    }
+    setBusyKey('rep-link');
+    try {
+      const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
+      const res = await fetch('/api/marketing/replicate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'link_model',
+          identityAssetId: targetAssetId,
+          modelSlug: repLinkForm.modelSlug.trim(),
+          triggerWord: repLinkForm.triggerWord.trim(),
+          loraScale: repLinkForm.loraScale,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      if (json.asset) {
+        setIdentityAssets((prev) => prev.map((a) => (a.id === json.asset.id ? json.asset : a)));
+      }
+      notify('ok', 'تم ربط موديل Replicate بمرجع الشخصية بنجاح');
     } catch (err: any) {
       notify('err', err.message);
     } finally {
@@ -2402,8 +2591,22 @@ export default function MarketingStudioWorkspace({
                                         className="mkt-btn-primary w-full"
                                       >
                                         <Sparkles className="h-3.5 w-3.5" />
-                                        {busyKey === `ai-img-${slot.key}` ? 'جاري التوليد...' : 'توليد بـ Gemini'}
+                                        {busyKey === `ai-img-${slot.key}`
+                                          ? 'جاري التوليد...'
+                                          : (selectedScene.image_platform || selectedProject.image_platform || '').startsWith('replicate_')
+                                          ? 'توليد بـ Replicate → تيليجرام'
+                                          : 'توليد AI → تيليجرام'}
                                       </button>
+                                      {slot.key === 'end_keyframe_url' && selectedScene.start_keyframe_url && (
+                                        <button
+                                          onClick={() => void runAiImage('end_keyframe_url', 'replicate_flux_kontext')}
+                                          disabled={busyKey === 'ai-img-end_keyframe_url'}
+                                          className="mkt-btn-ghost w-full"
+                                        >
+                                          <Wand2 className="mkt-accent-text h-3.5 w-3.5" />
+                                          تثبيت END من START بـ Flux Kontext
+                                        </button>
+                                      )}
                                       <label className="mkt-btn-ghost w-full">
                                         <Upload className="h-3.5 w-3.5" />
                                         رفع لستوريدج تيليجرام
@@ -2509,13 +2712,23 @@ export default function MarketingStudioWorkspace({
                             </div>
 
                             <div className="grid gap-3 md:grid-cols-2">
-                              <div className="mkt-subcard">
-                                <div className="mb-2 text-xs font-extrabold">
-                                  رفع مقطع الفيديو إلى ستوريدج تيليجرام (≤ 20 MB)
+                              <div className="mkt-subcard space-y-2">
+                                <div className="text-xs font-extrabold">
+                                  التحريك المباشر (Replicate Kling v2.1) أو الرفع لستوريدج تيليجرام
                                 </div>
-                                <label className="mkt-btn-primary w-full">
+                                <button
+                                  onClick={() => void runReplicateVideo()}
+                                  disabled={busyKey === 'rep-video'}
+                                  className="mkt-btn-primary w-full"
+                                >
+                                  <Video className="h-4 w-4" />
+                                  {busyKey === 'rep-video'
+                                    ? 'جاري توليد الفيديو على Replicate (قد يستغرق ~90ث)...'
+                                    : '🎬 توليد فيديو 1080p بـ Replicate Kling → تيليجرام'}
+                                </button>
+                                <label className="mkt-btn-ghost w-full">
                                   <Upload className="h-4 w-4" />
-                                  {busyKey === 'upload-video_clip_url' ? 'جاري الرفع...' : 'رفع فيديو MP4 لتيليجرام'}
+                                  {busyKey === 'upload-video_clip_url' ? 'جاري الرفع...' : 'رفع فيديو MP4 جاهز لتيليجرام (≤ 20 MB)'}
                                   <input
                                     type="file"
                                     accept="video/*"
@@ -3153,6 +3366,202 @@ export default function MarketingStudioWorkspace({
       {/* ================================================================== */}
       {section === 'identity' && (
         <div className="space-y-4">
+          {/* REPLICATE AVATAR LORA STUDIO */}
+          <div className="mkt-card space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="mkt-accent-text text-base font-extrabold">
+                  🎭 استوديو تدريب وربط الأفاتار على Replicate (Flux Dev LoRA)
+                </h3>
+                <p className="mkt-muted text-xs">
+                  ارفع صور الأفاتار (10–25 صورة متنوعة) أو ملف ZIP لتدريب موديل LoRA خاص تحت حساب{' '}
+                  <b dir="ltr">{repInfo.account?.username || 'phitech'}</b> وربطه تلقائياً بتوليد الصور والفيديو.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {repInfo.configured ? (
+                  <span className="mkt-pill mkt-pill-ok">
+                    ✓ متصل بـ Replicate ({repInfo.account?.username || 'phitech'})
+                  </span>
+                ) : (
+                  <span className="mkt-pill mkt-pill-warn">تحقق من اتصال Replicate</span>
+                )}
+                <button onClick={() => void loadReplicateStatus()} className="mkt-btn-ghost">
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  تحديث التدريبات
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* Train New Avatar */}
+              <div className="mkt-subcard space-y-3">
+                <div className="text-xs font-extrabold">1) تدريب أفاتار جديد (ostris/flux-dev-lora-trainer)</div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mkt-label">ربط بشخصية في المكتبة</label>
+                    <select
+                      className="mkt-well"
+                      value={repTrainForm.identityAssetId}
+                      onChange={(e) => setRepTrainForm({ ...repTrainForm, identityAssetId: e.target.value })}
+                    >
+                      <option value="">إنشاء مرجع شخصية جديد تلقائياً</option>
+                      {identityAssets
+                        .filter((a) => a.kind === 'character')
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.asset_code} — {a.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mkt-label">اسم الموديل على Replicate *</label>
+                    <input
+                      className="mkt-well"
+                      dir="ltr"
+                      placeholder="phiman-avatar"
+                      value={repTrainForm.modelName}
+                      onChange={(e) => setRepTrainForm({ ...repTrainForm, modelName: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="mkt-label">كلمة التفعيل (Trigger Word) *</label>
+                    <input
+                      className="mkt-well"
+                      dir="ltr"
+                      placeholder="PHIMAN_AVATAR"
+                      value={repTrainForm.triggerWord}
+                      onChange={(e) => setRepTrainForm({ ...repTrainForm, triggerWord: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mkt-label">الخطوات</label>
+                      <input
+                        type="number"
+                        className="mkt-well mkt-tnum"
+                        value={repTrainForm.steps}
+                        onChange={(e) => setRepTrainForm({ ...repTrainForm, steps: Number(e.target.value) || 1000 })}
+                      />
+                    </div>
+                    <div>
+                      <label className="mkt-label">LoRA Rank</label>
+                      <input
+                        type="number"
+                        className="mkt-well mkt-tnum"
+                        value={repTrainForm.loraRank}
+                        onChange={(e) => setRepTrainForm({ ...repTrainForm, loraRank: Number(e.target.value) || 32 })}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="mkt-btn-ghost flex-1">
+                    <Upload className="h-4 w-4" />
+                    {repTrainFiles.length
+                      ? `تم اختيار ${repTrainFiles.length} ملف`
+                      : 'اختر صور الأفاتار (أو ملف .ZIP)'}
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,.zip"
+                      className="hidden"
+                      onChange={(e) => setRepTrainFiles(Array.from(e.target.files || []))}
+                    />
+                  </label>
+                  <button
+                    onClick={() => void startReplicateTraining()}
+                    disabled={busyKey === 'rep-train'}
+                    className="mkt-btn-primary"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    {busyKey === 'rep-train' ? 'جاري الرفع وبدء التدريب...' : 'ابدأ تدريب الأفاتار الآن'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Link Existing Model + Active Trainings */}
+              <div className="mkt-subcard space-y-3">
+                <div className="text-xs font-extrabold">2) أو ربط موديل أفاتار مدرّب مسبقاً على Replicate</div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mkt-label">الشخصية المستهدفة</label>
+                    <select
+                      className="mkt-well"
+                      value={repLinkForm.identityAssetId || identityAssets[0]?.id || ''}
+                      onChange={(e) => setRepLinkForm({ ...repLinkForm, identityAssetId: e.target.value })}
+                    >
+                      {identityAssets.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.asset_code} — {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mkt-label">اسم الموديل (owner/model)</label>
+                    <input
+                      className="mkt-well"
+                      dir="ltr"
+                      placeholder="phitech/phiman-avatar"
+                      value={repLinkForm.modelSlug}
+                      onChange={(e) => setRepLinkForm({ ...repLinkForm, modelSlug: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="mkt-label">كلمة التفعيل (Trigger Word)</label>
+                    <input
+                      className="mkt-well"
+                      dir="ltr"
+                      placeholder="PHIMAN_AVATAR"
+                      value={repLinkForm.triggerWord}
+                      onChange={(e) => setRepLinkForm({ ...repLinkForm, triggerWord: e.target.value })}
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      onClick={() => void linkExistingReplicateModel()}
+                      disabled={busyKey === 'rep-link'}
+                      className="mkt-btn-primary w-full"
+                    >
+                      ربط الموديل بالشخصية
+                    </button>
+                  </div>
+                </div>
+
+                {repInfo.trainings.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-xs font-extrabold">تدريبات الأفاتار على Replicate:</div>
+                    {repInfo.trainings.slice(0, 4).map((tr) => {
+                      const matchedAsset = identityAssets.find(
+                        (a) => parseReplicateAvatarUrl(a.external_url)?.trainingId === tr.id
+                      );
+                      return (
+                        <div
+                          key={tr.id}
+                          className="mkt-well flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <span dir="ltr" className="font-bold">
+                            {tr.destination || tr.id} · {tr.triggerWord || 'LoRA'} ·{' '}
+                            <b>{tr.status}</b>
+                          </span>
+                          <button
+                            onClick={() => void syncReplicateTraining(tr.id, matchedAsset?.id)}
+                            disabled={busyKey === `rep-sync-${tr.id}`}
+                            className="mkt-accent-text cursor-pointer font-extrabold"
+                          >
+                            مزامنة وتفعيل
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="mkt-card">
             <h3 className="mkt-accent-text mb-3 text-base font-extrabold">
               إضافة مرجع جديد إلى مكتبة الهوية والاستمرارية (S03 / T07)
@@ -3225,16 +3634,30 @@ export default function MarketingStudioWorkspace({
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {identityAssets.map((a) => (
-              <div key={a.id} className="mkt-card">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="mkt-pill">
-                    {a.asset_code} · {KIND_LABELS[a.kind]}
-                  </span>
-                  <span className="mkt-tnum mkt-muted text-xs font-bold">v{a.version}</span>
-                </div>
-                <h4 className="mt-2 text-base font-extrabold">{a.name}</h4>
-                {a.fixed_traits && <p className="mt-1 text-xs font-semibold">الثوابت: {a.fixed_traits}</p>}
+            {identityAssets.map((a) => {
+              const repSpec = parseReplicateAvatarUrl(a.external_url);
+              return (
+                <div key={a.id} className="mkt-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="mkt-pill">
+                      {a.asset_code} · {KIND_LABELS[a.kind]}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {repSpec && (
+                        <span className={`mkt-pill ${repSpec.version ? 'mkt-pill-ok' : 'mkt-pill-warn'}`}>
+                          🎭 {repSpec.triggerWord || 'LoRA'} {repSpec.version ? '✓' : `(${repSpec.status})`}
+                        </span>
+                      )}
+                      <span className="mkt-tnum mkt-muted text-xs font-bold">v{a.version}</span>
+                    </div>
+                  </div>
+                  <h4 className="mt-2 text-base font-extrabold">{a.name}</h4>
+                  {repSpec && (
+                    <p className="mkt-info-text mt-1 text-xs font-bold" dir="ltr">
+                      Replicate: {repSpec.slug}
+                    </p>
+                  )}
+                  {a.fixed_traits && <p className="mt-1 text-xs font-semibold">الثوابت: {a.fixed_traits}</p>}
                 {a.allowed_changes && <p className="mkt-muted mt-0.5 text-xs">المسموح: {a.allowed_changes}</p>}
 
                 <div className="mkt-media-frame mt-3 flex aspect-video items-center justify-center">
@@ -3256,7 +3679,8 @@ export default function MarketingStudioWorkspace({
                   />
                 </label>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

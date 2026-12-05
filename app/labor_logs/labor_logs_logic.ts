@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import * as XLSX from 'xlsx-js-style';
 import { buildDocumentFileName } from '@/lib/documentFileName';
 import { fetchAllSupabaseData, formatCurrency, formatDate, normalizeArabicText } from '@/lib/helpers'; 
+import { filterLaborLogs } from '@/lib/laborLogsFilter';
 import { useToast } from '@/lib/toast-context'; 
 import { useCompany } from '@/lib/CompanyContext';
 import { executeDraftWithOfflineQueue } from '@/lib/offline/offlineExecutor';
@@ -122,34 +123,11 @@ export function useLaborLogsLogic() {
 
     const allFiltered = useMemo(() => {
         const combined = [...queuedLaborLogs, ...(logs || [])];
-        const uniqueLogsMap = new Map();
-        combined.forEach((item: any) => {
-            if (item && item.id && !uniqueLogsMap.has(String(item.id))) {
-                uniqueLogsMap.set(String(item.id), item);
-            }
-        });
-        const uniqueLogs = Array.from(uniqueLogsMap.values());
-
-        const sortedLogs = [...uniqueLogs].sort((a: any, b: any) => new Date(b.work_date).getTime() - new Date(a.work_date).getTime());
-        
-        return sortedLogs.filter((log: any) => {
-            const search = (deferredSearch || '').toLowerCase().trim();
-            const matchesGlobal = search === '' || 
-                                  (log.worker_name || '').toLowerCase().includes(search) || 
-                                  (log.site_ref || '').toLowerCase().includes(search) || 
-                                  (log.work_item || '').toLowerCase().includes(search) ||
-                                  (log.production_desc || '').toLowerCase().includes(search) ||
-                                  (log.notes || '').toLowerCase().includes(search);
-            
-            const matchesStatus = filterStatus === 'الكل' || 
-                                  (filterStatus === 'معتمد' && log.is_posted === true) || 
-                                  (filterStatus === 'معلق' && (log.is_posted === false || log.is_posted === null));
-            
-            const logDate = new Date(log.work_date);
-            const matchesFrom = dateFrom ? logDate >= new Date(dateFrom) : true;
-            const matchesTo = dateTo ? logDate <= new Date(dateTo) : true;
-
-            return matchesGlobal && matchesStatus && matchesFrom && matchesTo;
+        return filterLaborLogs(combined, {
+            searchTerm: deferredSearch,
+            filterStatus,
+            dateFrom,
+            dateTo,
         });
     }, [logs, queuedLaborLogs, deferredSearch, filterStatus, dateFrom, dateTo]);
 
@@ -164,6 +142,7 @@ export function useLaborLogsLogic() {
     }, [allFiltered]);
 
     const totalPages = Math.max(1, Math.ceil(allFiltered.length / rowsPerPage));
+    const safeCurrentPage = Math.min(currentPage, totalPages);
 
     const saveMutation = useMutation({
         mutationFn: async (payload: any) => {
@@ -462,7 +441,7 @@ export function useLaborLogsLogic() {
         dateFrom, setDateFrom, dateTo, setDateTo,
         filteredLogs: allFiltered, 
         stats, totalResults: allFiltered.length,
-        selectedIds, setSelectedIds, currentPage, setCurrentPage, rowsPerPage, setRowsPerPage, totalPages, 
+        selectedIds, setSelectedIds, currentPage: safeCurrentPage, setCurrentPage, rowsPerPage, setRowsPerPage: (rows: number) => { setRowsPerPage(rows); setCurrentPage(1); }, totalPages, 
         isAddModalOpen, setIsAddModalOpen, currentLog, setCurrentLog, defaultLog,
         isSaving: saveMutation.isPending, 
         isPosting: postMutation.isPending, 

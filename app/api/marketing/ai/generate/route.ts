@@ -13,8 +13,16 @@ import {
   getPlatformCapability,
   mergeProjectMeta,
   mergeSceneMeta,
+  parseReplicateAvatarUrl,
 } from '@/lib/marketing/production-guide';
 import {
+  getReplicateToken,
+  resolveMediaUrlForReplicate,
+  runReplicateAvatarOrFluxImage,
+  runReplicateKlingVideo,
+} from '@/lib/marketing/replicate';
+import {
+  MAX_TELEGRAM_MARKETING_BYTES,
   uploadBufferToTelegramStorage,
   verifyMarketingAdmin,
 } from '@/lib/marketing/server';
@@ -597,30 +605,119 @@ ${pMeta.custom_rules ? `قواعد مستحدثة: ${pMeta.custom_rules}` : ''}
     });
   }
 
-  // 3) GENERATE IMAGE VIA GEMINI -> AUTO-SAVE TO TELEGRAM STORAGE
+  // 3) GENERATE IMAGE VIA REPLICATE (AVATAR LORA / KONTEXT / FLUX PRO) OR GEMINI -> AUTO-SAVE TO TELEGRAM STORAGE
   if (mode === 'image') {
     if (!sceneId) return NextResponse.json({ error: 'sceneId مطلوب' }, { status: 400 });
-    if (!geminiKey) return NextResponse.json({ error: 'مفتاح GEMINI_API_KEY غير مهيأ' }, { status: 503 });
 
     const { data: scene } = await sb.from('marketing_scenes').select('*').eq('id', sceneId).maybeSingle();
     if (!scene) return NextResponse.json({ error: 'المشهد غير موجود' }, { status: 404 });
 
+    const repToken = getReplicateToken();
     const slot = String(body?.slot || 'base_image_url');
+    const selectedImagePlatform = String(
+      body?.imagePlatform || scene.image_platform || project?.image_platform || 'replicate_avatar_lora'
+    ).trim();
+
+    // Find linked Replicate avatar on any scene identity ref (or first character asset if empty)
+    const sceneRefs: string[] = Array.isArray(scene.identity_refs) ? scene.identity_refs.map(String) : [];
+    const matchedAssets = identityAssets.filter((a) => sceneRefs.includes(a.asset_code));
+    const avatarAsset =
+      matchedAssets.find((a) => parseReplicateAvatarUrl(a.external_url)) ||
+      matchedAssets.find((a) => a.media_url) ||
+      null;
+    const avatarSpec = avatarAsset ? parseReplicateAvatarUrl(avatarAsset.external_url) : null;
+
     const promptText = String(
       body?.prompt ||
         (slot === 'end_keyframe_url' ? scene.prompt_start_end : scene.prompt_base_image) ||
         buildBaseImagePrompt(scene, project || {}, identityAssets)
     ).trim();
 
+    const prefersReplicate =
+      selectedImagePlatform.startsWith('replicate_') ||
+      Boolean(avatarSpec?.version) ||
+      (!geminiKey && Boolean(repToken));
+
+    if (!prefersReplicate && !geminiKey) {
+      return NextResponse.json(
+        { error: 'لا يوجد مفتاح GEMINI_API_KEY أو REPLICATE_API_TOKEN مهيأ' },
+        { status: 503 }
+      );
+    }
+
+    const runReplicatePath = async (fallbackEconomy = false) => {
+      if (!repToken) {
+        throw new Error('مفتاح REPLICATE_API_TOKEN غير مهيأ في .env.local');
+      }
+
+      const modeKind: 'avatar_lora' | 'flux_kontext' | 'flux_pro' | 'flux_schnell' | 'imagen4_fast' =
+        selectedImagePlatform === 'replicate_flux_kontext' ||
+        (slot === 'end_keyframe_url' && Boolean(scene.start_keyframe_url) && !avatarSpec?.version)
+          ? 'flux_kontext'
+          : selectedImagePlatform === 'replicate_flux_schnell'
+          ? 'flux_schnell'
+          : selectedImagePlatform === 'replicate_imagen4_fast'
+          ? 'imagen4_fast'
+          : avatarSpec?.version && selectedImagePlatform !== 'replicate_flux_pro'
+          ? 'avatar_lora'
+          : fallbackEconomy
+          ? 'flux_schnell'
+          : 'flux_pro';
+
+      let refUrlForRep: string | null = null;
+      if (modeKind === 'flux_kontext' && scene.start_keyframe_url) {
+        refUrlForRep = await resolveMediaUrlForReplicate(repToken, sb, scene.start_keyframe_url);
+      } else if (avatarAsset?.media_url) {
+        refUrlForRep = await resolveMediaUrlForReplicate(repToken, sb, avatarAsset.media_url);
+      } else if (scene.base_image_url && slot !== 'base_image_url') {
+        refUrlForRep = await resolveMediaUrlForReplicate(repToken, sb, scene.base_image_url);
+      }
+
+      const out = await runReplicateAvatarOrFluxImage({
+        token: repToken,
+        prompt: promptText,
+        aspectRatio: project?.aspect_ratio || '9:16',
+        mode: modeKind,
+        avatarSpec,
+        referenceImageUrl: refUrlForRep,
+      });
+
+      return {
+        buffer: out.buffer,
+        mimeType: out.mimeType,
+        provider: 'replicate',
+        model: `${modeKind}:${avatarSpec?.slug || out.model}`,
+      };
+    };
+
     try {
-      const generated = await callGeminiImage(geminiKey, promptText);
-      const ext = generated.mimeType.includes('jpeg') ? 'jpg' : generated.mimeType.includes('webp') ? 'webp' : 'png';
+      let generated: { buffer: Buffer; mimeType: string; provider: string; model: string };
+      if (prefersReplicate) {
+        generated = await runReplicatePath(false);
+      } else {
+        try {
+          const gem = await callGeminiImage(geminiKey, promptText);
+          generated = { ...gem, provider: 'gemini_image' };
+        } catch (gemErr: any) {
+          if (repToken && /429|quota/i.test(String(gemErr?.message || ''))) {
+            generated = await runReplicatePath(true);
+          } else {
+            throw gemErr;
+          }
+        }
+      }
+
+      const ext = generated.mimeType.includes('jpeg')
+        ? 'jpg'
+        : generated.mimeType.includes('webp')
+        ? 'webp'
+        : 'png';
       const uploaded = await uploadBufferToTelegramStorage({
         sb,
         buffer: generated.buffer,
         fileName: `${scene.scene_code || 'scene'}_${slot}.${ext}`,
         mimeType: generated.mimeType,
-        caption: `PHI Marketing AI Image · ${project?.title || ''} · ${scene.scene_code} · ${slot}`,
+        caption: `PHI Marketing AI Image (${generated.provider}) · ${project?.title || ''} · ${scene.scene_code} · ${slot}`,
         assetRole: slot,
         campaignId: project?.campaign_id || null,
         projectId: project?.id || scene.project_id,
@@ -655,7 +752,7 @@ ${pMeta.custom_rules ? `قواعد مستحدثة: ${pMeta.custom_rules}` : ''}
         project_id: project?.id || scene.project_id,
         scene_id: scene.id,
         run_kind: 'image',
-        provider: 'gemini_image',
+        provider: generated.provider,
         model: generated.model,
         prompt_text: promptText.slice(0, 1800),
         output_media_id: uploaded.mediaId,
@@ -664,14 +761,20 @@ ${pMeta.custom_rules ? `قواعد مستحدثة: ${pMeta.custom_rules}` : ''}
         created_by: userId,
       });
 
-      return NextResponse.json({ ok: true, media: uploaded, scene: updatedScene });
+      return NextResponse.json({
+        ok: true,
+        provider: generated.provider,
+        model: generated.model,
+        media: uploaded,
+        scene: updatedScene,
+      });
     } catch (err: any) {
       await sb.from('marketing_generation_runs').insert({
         project_id: project?.id || scene.project_id,
         scene_id: scene.id,
         run_kind: 'image',
-        provider: 'gemini_image',
-        model: GEMINI_IMAGE_MODELS[0],
+        provider: prefersReplicate ? 'replicate' : 'gemini_image',
+        model: prefersReplicate ? selectedImagePlatform : GEMINI_IMAGE_MODELS[0],
         prompt_text: promptText.slice(0, 1800),
         status: 'failed',
         error_message: err?.message || 'image generation failed',
@@ -793,6 +896,114 @@ ${pMeta.custom_rules ? `قواعد مستحدثة: ${pMeta.custom_rules}` : ''}
       message:
         'حزمة التحريك T05 جاهزة للنسخ والتنفيذ على منصة الفيديو المختارة، ثم ارفع المقطع الناتج مباشرة إلى ستوريدج تيليجرام داخل المشهد.',
     });
+  }
+
+  // 6) GENERATE VIDEO VIA REPLICATE (KLING v2.1 PRO 1080p WITH START + END KEYFRAME) -> TELEGRAM STORAGE
+  if (mode === 'replicate_video') {
+    if (!sceneId) return NextResponse.json({ error: 'sceneId مطلوب' }, { status: 400 });
+    const repToken = getReplicateToken();
+    if (!repToken) {
+      return NextResponse.json({ error: 'مفتاح REPLICATE_API_TOKEN غير مهيأ في .env.local' }, { status: 503 });
+    }
+
+    const { data: scene } = await sb.from('marketing_scenes').select('*').eq('id', sceneId).maybeSingle();
+    if (!scene) return NextResponse.json({ error: 'المشهد غير موجود' }, { status: 404 });
+
+    const startSource = scene.start_keyframe_url || scene.base_image_url;
+    if (!startSource) {
+      return NextResponse.json(
+        { error: 'جهّز صورة الأساس أو Start Keyframe أولاً قبل توليد الفيديو على Replicate' },
+        { status: 400 }
+      );
+    }
+
+    const motionPrompt = String(
+      body?.prompt || scene.prompt_motion || buildMotionPrompt(scene, project || {}, identityAssets)
+    ).trim();
+
+    try {
+      const startUrl = await resolveMediaUrlForReplicate(repToken, sb, startSource);
+      if (!startUrl) {
+        throw new Error('تعذّر قراءة فريم البداية (START) لتمريره إلى Replicate');
+      }
+      const endUrl = scene.end_keyframe_url
+        ? await resolveMediaUrlForReplicate(repToken, sb, scene.end_keyframe_url)
+        : null;
+
+      const generated = await runReplicateKlingVideo({
+        token: repToken,
+        prompt: motionPrompt,
+        startImageUrl: startUrl,
+        endImageUrl: endUrl,
+        durationSec: Number(scene.duration_sec || 5),
+      });
+
+      let savedUrl = '';
+      let externalUrl = generated.outputUrl;
+      let mediaId: string | null = null;
+
+      if (generated.buffer.length <= MAX_TELEGRAM_MARKETING_BYTES) {
+        const uploaded = await uploadBufferToTelegramStorage({
+          sb,
+          buffer: generated.buffer,
+          fileName: `${scene.scene_code || 'scene'}_kling21.mp4`,
+          mimeType: generated.mimeType.includes('video') ? generated.mimeType : 'video/mp4',
+          caption: `PHI Marketing AI Video (Replicate Kling v2.1) · ${project?.title || ''} · ${scene.scene_code}`,
+          assetRole: 'video_clip_url',
+          campaignId: project?.campaign_id || null,
+          projectId: project?.id || scene.project_id,
+          sceneId: scene.id,
+          userId,
+        });
+        savedUrl = uploaded.url;
+        mediaId = uploaded.mediaId;
+        externalUrl = '';
+      }
+
+      const { data: updatedScene } = await sb
+        .from('marketing_scenes')
+        .update({
+          ...(savedUrl ? { video_clip_url: savedUrl } : { external_video_url: externalUrl }),
+          status: 'video_ready',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', scene.id)
+        .select('*')
+        .single();
+
+      await sb.from('marketing_generation_runs').insert({
+        project_id: project?.id || scene.project_id,
+        scene_id: scene.id,
+        run_kind: 'video',
+        provider: 'replicate',
+        model: 'kwaivgi/kling-v2.1',
+        prompt_text: motionPrompt.slice(0, 1800),
+        output_media_id: mediaId,
+        output_url: savedUrl || externalUrl,
+        status: 'succeeded',
+        created_by: userId,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        scene: updatedScene,
+        videoUrl: savedUrl || externalUrl,
+        savedToTelegram: Boolean(savedUrl),
+      });
+    } catch (err: any) {
+      await sb.from('marketing_generation_runs').insert({
+        project_id: project?.id || scene.project_id,
+        scene_id: scene.id,
+        run_kind: 'video',
+        provider: 'replicate',
+        model: 'kwaivgi/kling-v2.1',
+        prompt_text: motionPrompt.slice(0, 1800),
+        status: 'failed',
+        error_message: err?.message || 'video generation failed',
+        created_by: userId,
+      });
+      return NextResponse.json({ error: `تعذّر توليد الفيديو عبر Replicate: ${err?.message}` }, { status: 500 });
+    }
   }
 
   return NextResponse.json({ error: 'نوع العملية غير مدعوم' }, { status: 400 });

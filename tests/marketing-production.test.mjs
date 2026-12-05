@@ -13,10 +13,12 @@ import {
   buildUtmUrl,
   computeProductionPlan,
   CONTENT_GOALS,
+  formatReplicateAvatarUrl,
   getPlatformCapability,
   isEndKeyframeStale,
   mergeProjectMeta,
   mergeSceneMeta,
+  parseReplicateAvatarUrl,
 } from '../lib/marketing/production-guide.ts';
 import { buildProductionPackDocx } from '../lib/marketing/docx-exporter.ts';
 
@@ -236,4 +238,45 @@ test('v1.1 BP-PHI01, AUD/GOAL metadata, T06, Master Agent Prompt, and DOCX with 
   assert.match(docXml, /FF6800/);
   assert.match(docXml, /ريل تشطيب المعجون الهندسي/);
   assert.match(docXml, /T06/);
+});
+
+test('Replicate avatar spec helpers and trigger word injection work cleanly across prompts', () => {
+  assert.equal(getPlatformCapability('image', 'replicate_avatar_lora')?.apiIntegrated, true);
+  assert.equal(getPlatformCapability('image', 'replicate_flux_kontext')?.supportsStartEnd, true);
+  assert.equal(getPlatformCapability('video', 'replicate_kling_2_1')?.apiIntegrated, true);
+
+  const repUrl = formatReplicateAvatarUrl({
+    owner: 'phitech',
+    model: 'phiman-avatar',
+    version: 'ver123456',
+    triggerWord: 'PHIMAN_AVATAR',
+    loraScale: 0.95,
+    trainingId: 'tr_999',
+    status: 'succeeded',
+  });
+  const parsed = parseReplicateAvatarUrl(repUrl);
+  assert.ok(parsed);
+  assert.equal(parsed.slug, 'phitech/phiman-avatar');
+  assert.equal(parsed.version, 'ver123456');
+  assert.equal(parsed.triggerWord, 'PHIMAN_AVATAR');
+  assert.equal(parsed.status, 'succeeded');
+
+  const identityWithAvatar = [
+    {
+      asset_code: 'C01',
+      name: 'فاي مان أفاتار',
+      kind: 'character',
+      fixed_traits: 'خوذة فاي تك',
+      external_url: repUrl,
+    },
+  ];
+  const p = { title: 'تست أفاتار', aspect_ratio: '9:16', source_path: 'A01', active_skills: ['S01'] };
+  const sc = { scene_code: 'SC01', title: 'اختبار', identity_refs: ['C01'], start_state: 'واقف في الموقع' };
+  const t03 = buildBaseImagePrompt(sc, p, identityWithAvatar);
+  const t04 = buildStartEndPrompt(sc, p, identityWithAvatar);
+  const master = buildAgentMasterPrompt({ campaignName: 'حملة', project: p, scenes: [sc], identityAssets: identityWithAvatar });
+
+  assert.match(t03, /Trigger: PHIMAN_AVATAR/);
+  assert.match(t04, /Trigger: PHIMAN_AVATAR/);
+  assert.match(master, /PHIMAN_AVATAR/);
 });
