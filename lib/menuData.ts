@@ -89,6 +89,7 @@ export const menuGroups = [
             { id: 'accounting_periods', title: 'الفترات المحاسبية', icon: '🗓️', path: '/settings/accounting-periods' },
             { id: 'settings', title: 'إعدادات النظام', icon: '⚙️', path: '/settings' }, 
             { id: 'website-admin', title: 'إدارة الموقع والمتجر والعقارات', icon: '🌐', path: '/website-admin' },
+            { id: 'store-products', title: 'إدارة المنتجات والأسعار', icon: '🏷️', path: '/store-products' },
             { id: 'departments', title: 'إدارة الإدارات والربط', icon: '🏛️', path: '/departments' },
             { id: 'bot-users', title: 'مستخدمي البوت', icon: '🤖', path: '/bot-users' },
             { id: 'profile', title: 'الملف الشخصي', icon: '👤', path: '/profile' }

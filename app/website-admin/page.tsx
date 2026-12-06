@@ -1401,6 +1401,20 @@ export default function WebsiteAdminPage() {
               <div className="wa-card" style={{ display: 'grid', gap: '10px', marginBottom: '12px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                   <div>
+                    <strong style={{ fontSize: '14px' }}>🏷️ لوحة التحكم الكاملة في المنتجات والأسعار والصور والوصف (11,361+ منتج)</strong>
+                    <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: 'var(--mut)' }}>
+                      لتعديل سعر أي منتج أو رفع صورته أو تحديث وصفه مباشرة في قاعدة بيانات المتجر، افتح صفحة إدارة المنتجات المخصصة.
+                    </p>
+                  </div>
+                  <Link href="/store-products" className="wa-btn wa-primary">
+                    فتح صفحة إدارة المنتجات والأسعار ←
+                  </Link>
+                </div>
+              </div>
+
+              <div className="wa-card" style={{ display: 'grid', gap: '10px', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <div>
                     <strong style={{ fontSize: '14px' }}>🔄 إضافة صور 4D / 360° لمنتج موجود بالمتجر (11,361+ منتج)</strong>
                     <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: 'var(--mut)' }}>
                       ابحث باسم أو كود أي قطاع أو منتج لفتحه وإرفاق صور 4D التفاعلية الخاصة به على تيليجرام.

@@ -115,6 +115,7 @@ export default function ProfileEditorModal({
         import: { view: false, create: false },
         companies: { view: false, edit: false },
         settings: { view: false, edit: false },
+        'store-products': { view: false, edit: false },
         profile: { view: false, edit: false }
     };
 
@@ -445,6 +446,7 @@ export default function ProfileEditorModal({
         import: 'استيراد البيانات',
         companies: 'إدارة المنشآت والشركات',
         settings: 'إعدادات النظام وإدارة الموقع',
+        'store-products': 'إدارة المنتجات والأسعار',
         profile: 'الملف الشخصي'
     };
 

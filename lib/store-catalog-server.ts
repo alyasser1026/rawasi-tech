@@ -91,6 +91,13 @@ export function invalidateStoreCatalogSynonymsCache(): void {
   }
 }
 
+export function invalidateStoreCatalogCache(): void {
+  if (g.__phiStoreCatalogCache) {
+    g.__phiStoreCatalogCache.loadedAt = 0;
+    g.__phiStoreCatalogCache.indexLoadedAt = 0;
+  }
+}
+
 export function normalizeArabicSearch(text: string): string {
   return String(text || '')
     .toLowerCase()
@@ -733,7 +740,7 @@ function resolveProductForPublic(
   let resolvedImage = '';
   if (mediaEntry?.telegramFileId) {
     resolvedImage = `/api/store-media/${encodeURIComponent(p.mediaId!)}`;
-  } else if (isSafeLocalAsset(p.imageUrl)) {
+  } else if (isSafeProductImageUrl(p.imageUrl)) {
     resolvedImage = p.imageUrl!;
   } else {
     resolvedImage = getProductImageUrl({ id: p.id, category: p.category });
