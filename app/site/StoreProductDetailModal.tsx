@@ -91,7 +91,7 @@ export default function StoreProductDetailModal({
                 <div className="st-detail-variants">
                   {detailProduct.variants.map((v, idx) => (
                     <span key={idx} className="st-detail-variant-pill">
-                      {[v.name, v.size, v.color, v.price ? `${v.price.toLocaleString('en-US')} ${detailProduct.currency}` : '']
+                      {[v.name, v.size, v.color, detailProduct.inStock !== false && v.price ? `${v.price.toLocaleString('en-US')} ${detailProduct.currency}` : '']
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
@@ -121,7 +121,7 @@ export default function StoreProductDetailModal({
               </div>
             )}
 
-            <label className={`st-install-toggle ${(installSelections[detailProduct.id] ?? globalInstallMode) ? 'is-checked' : ''}`}>
+            {detailProduct.inStock !== false && <label className={`st-install-toggle ${(installSelections[detailProduct.id] ?? globalInstallMode) ? 'is-checked' : ''}`}>
               <input
                 type="checkbox"
                 checked={installSelections[detailProduct.id] ?? globalInstallMode}
@@ -132,11 +132,13 @@ export default function StoreProductDetailModal({
                   ? `إضافة التركيب (+${detailProduct.installPrice.toLocaleString('en-US')} ${detailProduct.currency})`
                   : 'شامل التركيب عند الطلب'}
               </span>
-            </label>
+            </label>}
 
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', paddingTop: '8px', borderTop: '1px solid #efe9df' }}>
               <div>
-                {detailProduct.price > 0 ? (
+                {detailProduct.inStock === false ? (
+                  <div className="st-price-quote"><strong>نفد حاليًا</strong></div>
+                ) : detailProduct.price > 0 ? (
                   <>
                     {detailProduct.oldPrice && detailProduct.oldPrice > detailProduct.price && (
                       <span className="st-price-old">

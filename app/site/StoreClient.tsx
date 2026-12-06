@@ -3263,7 +3263,7 @@ export default function StoreClient({
                     const withInstall = installSelections[p.id] ?? globalInstallMode;
                     const isAdded = addedId === p.id;
                     const discountPct =
-                      p.oldPrice && p.oldPrice > p.price
+                      p.inStock !== false && p.oldPrice && p.oldPrice > p.price
                         ? Math.round(((p.oldPrice - p.price) / p.oldPrice) * 100)
                         : 0;
                     const unitTotal = p.price + (withInstall && p.installPrice ? p.installPrice : 0);
@@ -3323,7 +3323,9 @@ export default function StoreClient({
                         <div className="st-prod-foot">
                           <div className="st-price-row">
                             <div>
-                              {p.price > 0 ? (
+                              {p.inStock === false ? (
+                                <div className="st-price-quote"><strong>نفد حاليًا</strong></div>
+                              ) : p.price > 0 ? (
                                 <>
                                   {p.oldPrice && p.oldPrice > p.price && (
                                     <span className="st-price-old">
@@ -3345,7 +3347,7 @@ export default function StoreClient({
                               )}
                             </div>
 
-                            <label className={`st-install-toggle ${withInstall ? 'is-checked' : ''}`}>
+                            {p.inStock !== false && <label className={`st-install-toggle ${withInstall ? 'is-checked' : ''}`}>
                               <input
                                 type="checkbox"
                                 checked={withInstall}
@@ -3356,7 +3358,7 @@ export default function StoreClient({
                                   ? `إضافة التركيب (+${p.installPrice.toLocaleString('en-US')} ${p.currency})`
                                   : 'شامل التركيب'}
                               </span>
-                            </label>
+                            </label>}
                           </div>
 
                           <div className="st-prod-actions">

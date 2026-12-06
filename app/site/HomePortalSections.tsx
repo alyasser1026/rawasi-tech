@@ -334,9 +334,12 @@ export default function HomePortalSections({
     omniResults.matchedSections.length +
     omniResults.matchedTools.length;
 
-  // Sorted Best-Sellers list: Telegram-hosted product media first, then featured, then priced
+  // Sorted Best-Sellers list: in-stock first, then Telegram-hosted product media, featured, priced
   const sortedBestSellers = useMemo(() => {
     const sorted = [...products].sort((a, b) => {
+      const sa = a.inStock !== false ? 0 : 1;
+      const sb = b.inStock !== false ? 0 : 1;
+      if (sa !== sb) return sa - sb;
       const ma = (a.imageUrl || '').startsWith('/api/store-media/') ? 0 : 1;
       const mb = (b.imageUrl || '').startsWith('/api/store-media/') ? 0 : 1;
       if (ma !== mb) return ma - mb;
@@ -357,6 +360,7 @@ export default function HomePortalSections({
   const remainingCount = Math.max(0, sortedBestSellers.length - visibleProducts.length);
 
   const handleQuickAdd = (product: WebsiteProduct, forceInstall?: boolean) => {
+    if (product.inStock === false) return;
     const withInstall = forceInstall !== undefined ? forceInstall : Boolean(installMap[product.id]);
     onAddToCart?.(product, 1, withInstall);
     setAddedId(product.id);
@@ -497,7 +501,9 @@ export default function HomePortalSections({
                                   </div>
                                   <strong>{p.name}</strong>
                                   <div className="pw-omni-price-row">
-                                    {p.price > 0 ? (
+                                    {p.inStock === false ? (
+                                      <span className="pw-omni-price-quote">نفد حاليًا</span>
+                                    ) : p.price > 0 ? (
                                       <>
                                         <span className="pw-omni-price">
                                           {p.price.toLocaleString('en-US')} {currency}
@@ -518,10 +524,11 @@ export default function HomePortalSections({
                                   {onAddToCart && (
                                     <button
                                       type="button"
+                                      disabled={p.inStock === false}
                                       className={`pw-omni-add-btn ${isAdded ? 'is-added' : ''}`}
                                       onClick={() => handleQuickAdd(p)}
                                     >
-                                      {isAdded ? 'تمت الإضافة ✓' : 'أضف للسلة'}
+                                      {p.inStock === false ? 'نفد حالياً' : isAdded ? 'تمت الإضافة ✓' : 'أضف للسلة'}
                                     </button>
                                   )}
                                   <button
@@ -749,7 +756,9 @@ export default function HomePortalSections({
 
                     <div className="pw-bs-buy-row">
                       <div className="pw-bs-price">
-                        {product.price > 0 ? (
+                        {product.inStock === false ? (
+                          <span>نفد حاليًا</span>
+                        ) : product.price > 0 ? (
                           <>
                             <strong>
                               {product.price.toLocaleString('en-US')} {product.currency}
@@ -776,10 +785,11 @@ export default function HomePortalSections({
                     <div className="pw-bs-actions">
                       <button
                         type="button"
+                        disabled={product.inStock === false}
                         className={`pw-btn pw-btn-primary pw-bs-add-btn ${isAdded ? 'is-added' : ''}`}
                         onClick={() => handleQuickAdd(product, withInstall)}
                       >
-                        {isAdded ? 'تمت الإضافة ✓' : 'أضف للسلة'}
+                        {product.inStock === false ? 'نفد حالياً' : isAdded ? 'تمت الإضافة ✓' : 'أضف للسلة'}
                       </button>
 
                       {cleanWa ? (

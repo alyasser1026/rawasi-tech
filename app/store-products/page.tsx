@@ -185,8 +185,12 @@ export default function StoreProductsManagerPage() {
       if (qCat && (qCat === 'all' || PRODUCT_CATEGORIES.some((c) => c.id === qCat))) {
         setCategory(qCat);
       }
-      if (qStock && ['all', 'in_stock', 'out_of_stock'].includes(qStock)) {
-        setStockFilter(qStock);
+      if (qStock === 'in' || qStock === 'in_stock') {
+        setStockFilter('in');
+      } else if (qStock === 'out' || qStock === 'out_of_stock') {
+        setStockFilter('out');
+      } else if (qStock === 'all') {
+        setStockFilter('all');
       }
       if (qSearch) {
         setSearchInput(qSearch);

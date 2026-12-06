@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
 import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { decodeHtmlEntities, inferNewsTopicAndHref, parseRssXml } from '../lib/rssNewsParser.ts';
 
@@ -49,6 +50,51 @@ function homeComponent(Ticker = () => null) {
     './ProductDetailModal': { __esModule: true, default: () => null }, './NewsTicker': { __esModule: true, default: Ticker },
   });
 }
+
+test('sold-out products keep their details but hide all numeric prices in both product dialogs', () => {
+  const imports = {
+    'next/link': { __esModule: true, default: () => null }, './store-catalog': catalogData,
+    './Product4DSpinViewer': { __esModule: true, default: () => null },
+    './copilot-events': { dispatchOpenCopilotEvent() {} },
+    './StoreIcons': { CheckIcon: () => null, CloseIcon: () => null },
+  };
+  const fixture = { id: 'price-fixture', code: 'TEST-STOCK', name: 'TEST stock visibility', category: 'electrical', brand: 'TEST', unit: 'قطعة', price: 8765.43, oldPrice: 9987.12, installPrice: 123.45, currency: 'ج.م', description: 'TEST description', specs: [], variants: [{ name: 'TEST variant', price: 654.32 }] };
+  for (const inStock of [false, true]) {
+    const product = { ...fixture, inStock };
+    const generic = component('app/site/ProductDetailModal.tsx', imports).render({ product, withInstall: true, onToggleInstall() {}, onClose() {} });
+    const store = component('app/site/StoreProductDetailModal.tsx', imports).render({ detailProduct: product, categoryMap: {}, installSelections: {}, globalInstallMode: true, detailQty: 2, setDetailQty() {}, addedId: null, onClose() {}, onToggleInstall() {}, onAddProduct() {} });
+    for (const view of [generic, store]) {
+      const html = renderToStaticMarkup(view);
+      assert.match(html, /TEST stock visibility/);
+      assert.match(html, /TEST variant/);
+      if (!inStock) {
+        assert.match(html, /نفد حاليًا/);
+        assert.doesNotMatch(html, /8,765\.43|9,987\.12|123\.45|654\.32|ج\.م|تسعير فوري/);
+      } else {
+        assert.match(html, /123\.45/);
+        assert.match(html, /654\.32/);
+        assert.match(html, /8,888\.88|17,777\.76/);
+      }
+    }
+    assert.equal(product.price, fixture.price, 'hiding a price must not erase the stored product price');
+  }
+});
+
+test('homepage and its search results hide sold-out prices while available prices remain visible', () => {
+  for (const inStock of [false, true]) {
+    const product = { id: 'home-stock', code: 'TEST-STOCK', name: 'TEST stock visibility', category: 'electrical', brand: 'TEST', unit: 'قطعة', price: 8765.43, oldPrice: 9987.12, currency: 'ج.م', description: 'TEST', specs: [], inStock };
+    const home = homeComponent();
+    let view = home.render({ products: [product], maintenanceServices: [] });
+    elements(view, n => n.type === 'input' && n.props.type === 'search')[0].props.onChange({ target: { value: 'TEST-STOCK' } });
+    view = home.render({ products: [product], maintenanceServices: [] });
+    const html = renderToStaticMarkup(view);
+    if (inStock) assert.match(html, /8,765\.43/);
+    else {
+      assert.match(html, /نفد حاليًا/);
+      assert.doesNotMatch(html, /8,765\.43|9,987\.12/);
+    }
+  }
+});
 
 test('store-catalog defines all 9 engineering/finishing categories, default products, bundles, and properties', () => {
   const catalog = read('app/site/store-catalog.ts');

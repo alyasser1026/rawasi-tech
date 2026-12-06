@@ -825,10 +825,14 @@ export default function SectionDetailClient({
                               <button
                                 type="button"
                                 className="pw-btn pw-btn-primary"
+                                disabled={p.inStock === false}
                                 style={{ flex: 1, minHeight: '38px', padding: '0 12px', fontSize: '0.82rem' }}
-                                onClick={() => cart.addToCart(p, 1, withInstall)}
+                                onClick={() => {
+                                  if (p.inStock === false) return;
+                                  cart.addToCart(p, 1, withInstall);
+                                }}
                               >
-                                🛒 أضف للسلة ({p.unit})
+                                {p.inStock === false ? 'نفد حالياً' : `🛒 أضف للسلة (${p.unit})`}
                               </button>
                               <button
                                 type="button"

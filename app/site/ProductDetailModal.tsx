@@ -128,7 +128,7 @@ export default function ProductDetailModal({
                 <div className="pw-pd-variants">
                   {product.variants.map((v, idx) => (
                     <span key={idx} className="pw-pd-variant">
-                      {[v.name, v.size, v.color, v.price ? `${v.price.toLocaleString('en-US')} ${product.currency}` : '']
+                      {[v.name, v.size, v.color, product.inStock !== false && v.price ? `${v.price.toLocaleString('en-US')} ${product.currency}` : '']
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
@@ -156,18 +156,20 @@ export default function ProductDetailModal({
               </div>
             )}
 
-            <label className={`pw-bs-install ${withInstall ? 'is-checked' : ''}`}>
+            {product.inStock !== false && <label className={`pw-bs-install ${withInstall ? 'is-checked' : ''}`}>
               <input type="checkbox" checked={withInstall} onChange={onToggleInstall} />
               <span>
                 {product.installPrice && product.installPrice > 0
                   ? `شامل التركيب (+${product.installPrice.toLocaleString('en-US')} ${product.currency})`
                   : 'شامل التركيب'}
               </span>
-            </label>
+            </label>}
 
             <div className="pw-pd-buy-row">
               <div className="pw-pd-price">
-                {product.price > 0 ? (
+                {product.inStock === false ? (
+                  <span>نفد حاليًا</span>
+                ) : product.price > 0 ? (
                   <>
                     <strong>{totalAmount.toLocaleString('en-US')}</strong>
                     <span>

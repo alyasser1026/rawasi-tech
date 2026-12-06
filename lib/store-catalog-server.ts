@@ -922,6 +922,7 @@ export async function queryStoreCatalog(
         if (diff !== 0) return diff;
       }
       if (sortMode === 'featured') {
+        if (Boolean(a.inStock) !== Boolean(b.inStock)) return a.inStock ? -1 : 1;
         if (a._hasTelegramMedia !== b._hasTelegramMedia) return a._hasTelegramMedia ? -1 : 1;
         if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
         const aMulti = (a.cheapestSourceCount || 1) > 1;

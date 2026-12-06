@@ -148,6 +148,18 @@ test('sold-out card actions stay disabled and cannot invoke order handlers even 
   }
 });
 
+test('copilot product cards hide current, former and installation prices when sold out', () => {
+  const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : Array.isArray(node) ? node.map(text).join(' ') : node && typeof node === 'object' ? text(node.props?.children) : '';
+  for (const inStock of [false, true]) {
+    const tree = panel.ProductCardItem({ card: { ...smartLock, inStock, specs: [], price: 8765.43, oldPrice: 9987.12, installPrice: 123.45, currency: 'ج.م' }, disabled: false, onAddSupply() {}, onAddInstall() {}, onQuickOrder() {}, onAskDetails() {} });
+    if (inStock) assert.match(text(tree), /8,765\.43/);
+    else {
+      assert.match(text(tree), /نفد حاليًا/);
+      assert.doesNotMatch(text(tree), /8,765\.43|9,987\.12|123\.45/);
+    }
+  }
+});
+
 test('busy card blocks all purchase actions while an available idle card retains its three handlers', () => {
   for(const disabled of [true,false]) {
     let writes=0;

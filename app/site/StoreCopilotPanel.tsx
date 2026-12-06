@@ -275,7 +275,9 @@ function ProductCardItem({
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '6px', marginTop: '3px' }}>
-            {card.price > 0 ? (
+            {card.inStock === false ? (
+              <span>نفد حاليًا</span>
+            ) : card.price > 0 ? (
               <>
                 <strong style={{ fontSize: '0.84rem', color: '#c75517' }}>
                   {card.price.toLocaleString('en-US')} {card.currency}
