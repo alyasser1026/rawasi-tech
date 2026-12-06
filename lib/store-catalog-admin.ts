@@ -265,3 +265,24 @@ export function buildAdminCatalogMutationPayload(
 
   return { ok: true, payload: out };
 }
+
+export function validateBulkStockAction(body: unknown):
+  | { ok: true; inStock: boolean; category: ProductCategoryId | 'all' }
+  | { ok: false; error: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, error: 'بيانات التحديث الجماعي غير صالحة.' };
+  }
+  const obj = body as Record<string, unknown>;
+  if (typeof obj.inStock !== 'boolean') {
+    return { ok: false, error: 'يجب تحديد حالة التوفر (متوفر أو نفذت الكمية).' };
+  }
+  const rawCat = String(obj.category ?? 'all').trim() || 'all';
+  if (rawCat !== 'all' && !VALID_CATEGORIES.has(rawCat)) {
+    return { ok: false, error: 'القسم الهندسي غير صالح.' };
+  }
+  return {
+    ok: true,
+    inStock: obj.inStock,
+    category: rawCat === 'all' ? 'all' : (rawCat as ProductCategoryId),
+  };
+}

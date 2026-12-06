@@ -168,10 +168,41 @@ export default function StoreProductsManagerPage() {
 
   const [quickPrices, setQuickPrices] = useState<Record<string, string>>({});
   const [savingQuickId, setSavingQuickId] = useState<string | null>(null);
+  const [togglingStockId, setTogglingStockId] = useState<string | null>(null);
+  const [bulkStockBusy, setBulkStockBusy] = useState(false);
 
   const [editor, setEditor] = useState<EditorDraft | null>(null);
   const [savingEditor, setSavingEditor] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const qCat = sp.get('category');
+      const qStock = sp.get('stock');
+      const qSearch = sp.get('q');
+      const qNew = sp.get('new');
+      if (qCat && (qCat === 'all' || PRODUCT_CATEGORIES.some((c) => c.id === qCat))) {
+        setCategory(qCat);
+      }
+      if (qStock && ['all', 'in_stock', 'out_of_stock'].includes(qStock)) {
+        setStockFilter(qStock);
+      }
+      if (qSearch) {
+        setSearchInput(qSearch);
+        setDebouncedQuery(qSearch.trim());
+      }
+      if (qNew === '1') {
+        const defaultCat =
+          qCat && PRODUCT_CATEGORIES.some((c) => c.id === qCat)
+            ? (qCat as ProductCategoryId)
+            : 'plumbing';
+        setEditor(buildEmptyDraft(defaultCat));
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -287,6 +318,87 @@ export default function StoreProductsManagerPage() {
     } finally {
       setSavingQuickId(null);
     }
+  };
+
+  const handleSetItemStock = async (item: AdminCatalogProduct, nextInStock: boolean) => {
+    if (item.inStock === nextInStock) return;
+    setTogglingStockId(item.id);
+    try {
+      const token = await getAccessToken();
+      const res = await fetch('/api/store-catalog/admin', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id: item.id, inStock: nextInStock }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        showToast(json?.error || 'تعذر تحديث حالة التوفر.', 'error');
+        return;
+      }
+      setItems((prev) => prev.map((row) => (row.id === item.id ? json.item : row)));
+      setSummary((prev) => ({
+        ...prev,
+        outOfStockCount: Math.max(0, prev.outOfStockCount + (nextInStock ? -1 : 1)),
+      }));
+      showToast(
+        nextInStock
+          ? `تم تفعيل "${item.name}" (متوفر بالمخزون)`
+          : `تم تحويل "${item.name}" إلى نفذت الكمية`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'حدث خطأ أثناء تحديث التوفر.', 'error');
+    } finally {
+      setTogglingStockId(null);
+    }
+  };
+
+  const handleBulkStock = (nextInStock: boolean) => {
+    const targetLabel =
+      category === 'all'
+        ? 'جميع منتجات الكتالوج بالكامل'
+        : `منتجات قسم "${CATEGORY_TITLES[category] || category}"`;
+    const statusLabel = nextInStock ? 'متوفر بالمخزون' : 'نفذت الكمية';
+
+    showConfirm({
+      title: `تحويل جماعي إلى (${statusLabel})`,
+      message: `هل أنت متأكد من تحويل ${targetLabel} إلى "${statusLabel}"؟`,
+      confirmText: 'نعم، نفّذ الآن',
+      cancelText: 'إلغاء',
+      type: nextInStock ? 'warning' : 'danger',
+      onConfirm: async () => {
+        setBulkStockBusy(true);
+        try {
+          const token = await getAccessToken();
+          const res = await fetch('/api/store-catalog/admin', {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              action: 'bulk_stock',
+              inStock: nextInStock,
+              category,
+            }),
+          });
+          const json = await res.json();
+          if (!res.ok || !json?.ok) {
+            showToast(json?.error || 'تعذر تنفيذ التحديث الجماعي.', 'error');
+            return;
+          }
+          showToast(`تم تحديث ${targetLabel} إلى "${statusLabel}" بنجاح`, 'success');
+          await loadProducts();
+        } catch (err: any) {
+          showToast(err?.message || 'حدث خطأ أثناء التحديث الجماعي.', 'error');
+        } finally {
+          setBulkStockBusy(false);
+        }
+      },
+    });
   };
 
   const handleImageFileUpload = async (file: File | null) => {
@@ -509,7 +621,7 @@ export default function StoreProductsManagerPage() {
             </strong>
           </div>
           <div className={styles.kpiCard}>
-            <span className={styles.kpiLabel}>غير متوفر بالمخزون</span>
+            <span className={styles.kpiLabel}>نفذت الكمية (غير متوفر)</span>
             <strong className={`${styles.kpiValue} ${styles.kpiWarning}`}>
               {summary.outOfStockCount.toLocaleString('en-US')}
             </strong>
@@ -597,27 +709,43 @@ export default function StoreProductsManagerPage() {
             </div>
 
             <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="catalog-admin-stock">
+                حالة النفاذ / التوفر
+              </label>
+              <select
+                id="catalog-admin-stock"
+                className={styles.sunkenControl}
+                value={stockFilter}
+                onChange={(e) => {
+                  setStockFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="all">الكل</option>
+                <option value="out">نفذت الكمية فقط</option>
+                <option value="in">متوفر بالمخزون فقط</option>
+              </select>
+            </div>
+
+            <div className={styles.field}>
               <label className={styles.fieldLabel} htmlFor="catalog-admin-sort">
-                الترتيب والتوافر
+                الترتيب
               </label>
               <select
                 id="catalog-admin-sort"
                 className={styles.sunkenControl}
-                value={`${sortBy}::${stockFilter}`}
+                value={sortBy}
                 onChange={(e) => {
-                  const [nextSort, nextStock] = e.target.value.split('::');
-                  setSortBy(nextSort || 'featured_desc');
-                  setStockFilter(nextStock || 'all');
+                  setSortBy(e.target.value || 'featured_desc');
                   setPage(1);
                 }}
               >
-                <option value="featured_desc::all">المميز والأحدث تعديلاً</option>
-                <option value="updated_desc::all">الأحدث تعديلاً أولاً</option>
-                <option value="price_asc::all">الأقل سعراً أولاً</option>
-                <option value="price_desc::all">الأعلى سعراً أولاً</option>
-                <option value="name_asc::all">أبجدياً بالاسم</option>
-                <option value="updated_desc::in">المتوفر بالمخزون فقط</option>
-                <option value="updated_desc::out">غير المتوفر فقط</option>
+                <option value="featured_desc">المميز والأحدث تعديلاً</option>
+                <option value="updated_desc">الأحدث تعديلاً أولاً</option>
+                <option value="price_asc">الأقل سعراً أولاً</option>
+                <option value="price_desc">الأعلى سعراً أولاً</option>
+                <option value="name_asc">أبجدياً بالاسم</option>
+                <option value="code_asc">حسب الكود</option>
               </select>
             </div>
           </div>
@@ -627,7 +755,24 @@ export default function StoreProductsManagerPage() {
               النتائج المطابقة: {totalMatched.toLocaleString('en-US')} منتج — صفحة {page} من{' '}
               {totalPages}
             </span>
-            <span>التعديلات تُحفظ في قاعدة البيانات وتنعكس فوراً في المتجر وكوبايلوت المبيعات.</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnDanger}`}
+                disabled={bulkStockBusy}
+                onClick={() => handleBulkStock(false)}
+              >
+                {category === 'all' ? 'تحويل الكل إلى نفذت الكمية' : 'تحويل القسم إلى نفذت الكمية'}
+              </button>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnSuccess}`}
+                disabled={bulkStockBusy}
+                onClick={() => handleBulkStock(true)}
+              >
+                {category === 'all' ? 'تحويل الكل إلى متوفر' : 'تحويل القسم إلى متوفر'}
+              </button>
+            </div>
           </div>
         </section>
 
@@ -674,7 +819,7 @@ export default function StoreProductsManagerPage() {
                           item.inStock ? styles.pillPositive : styles.pillNegative
                         }`}
                       >
-                        {item.inStock ? 'متوفر' : 'غير متوفر'}
+                        {item.inStock ? 'متوفر بالمخزون' : 'نفذت الكمية'}
                       </span>
                       <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                         {item.hasCustomImage && (
@@ -702,6 +847,33 @@ export default function StoreProductsManagerPage() {
                     <p className={styles.productDesc}>
                       {item.description || 'لا يوجد وصف مسجل بعد — اضغط «تعديل كامل» لإضافة الوصف.'}
                     </p>
+
+                    <div
+                      className={styles.stockSwitchGroup}
+                      role="group"
+                      aria-label={`حالة توفر ${item.name}`}
+                    >
+                      <button
+                        type="button"
+                        disabled={togglingStockId === item.id}
+                        className={`${styles.stockSwitchBtn} ${
+                          item.inStock ? styles.stockSwitchActiveIn : ''
+                        }`}
+                        onClick={() => void handleSetItemStock(item, true)}
+                      >
+                        متوفر بالمخزون
+                      </button>
+                      <button
+                        type="button"
+                        disabled={togglingStockId === item.id}
+                        className={`${styles.stockSwitchBtn} ${
+                          !item.inStock ? styles.stockSwitchActiveOut : ''
+                        }`}
+                        onClick={() => void handleSetItemStock(item, false)}
+                      >
+                        نفذت الكمية
+                      </button>
+                    </div>
 
                     <div className={styles.quickPriceBox}>
                       <div className={styles.quickPriceInputWrap}>
@@ -1137,18 +1309,31 @@ export default function StoreProductsManagerPage() {
                 />
               </div>
 
-              <div className={styles.toggleRow}>
-                <label className={styles.toggleLabel}>
-                  <input
-                    type="checkbox"
-                    checked={editor.inStock}
-                    onChange={(e) =>
-                      setEditor((prev) => (prev ? { ...prev, inStock: e.target.checked } : null))
-                    }
-                  />
-                  <span>متوفر بالمخزون</span>
-                </label>
+              <div className={styles.field}>
+                <span className={styles.fieldLabel}>حالة التوفر / النفاذ</span>
+                <div className={styles.stockSwitchGroup} role="group" aria-label="حالة توفر المنتج">
+                  <button
+                    type="button"
+                    className={`${styles.stockSwitchBtn} ${
+                      editor.inStock ? styles.stockSwitchActiveIn : ''
+                    }`}
+                    onClick={() => setEditor((prev) => (prev ? { ...prev, inStock: true } : null))}
+                  >
+                    متوفر بالمخزون (متاح للطلب)
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.stockSwitchBtn} ${
+                      !editor.inStock ? styles.stockSwitchActiveOut : ''
+                    }`}
+                    onClick={() => setEditor((prev) => (prev ? { ...prev, inStock: false } : null))}
+                  >
+                    نفذت الكمية (غير متوفر حالياً)
+                  </button>
+                </div>
+              </div>
 
+              <div className={styles.toggleRow}>
                 <label className={styles.toggleLabel}>
                   <input
                     type="checkbox"

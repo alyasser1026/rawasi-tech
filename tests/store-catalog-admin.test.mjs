@@ -6,6 +6,7 @@ import {
   normalizeStoreSearchText,
   sanitizeStoreProductImageUrl,
   tokenizeStoreSearchQuery,
+  validateBulkStockAction,
 } from '../lib/store-catalog-admin.ts';
 
 test('normalizes Arabic text and Indic numerals matching database phi_normalize_arabic', () => {
@@ -65,4 +66,23 @@ test('builds whitelisted create and partial patch payloads safely', () => {
 
   const invalid = buildAdminCatalogMutationPayload({ price: -10 }, 'patch');
   assert.equal(invalid.ok, false);
+});
+
+test('validates bulk stock update actions for all products or single category', () => {
+  const bulkOut = validateBulkStockAction({ action: 'bulk_stock', inStock: false, category: 'all' });
+  assert.equal(bulkOut.ok, true);
+  if (bulkOut.ok) {
+    assert.equal(bulkOut.inStock, false);
+    assert.equal(bulkOut.category, 'all');
+  }
+
+  const bulkCatIn = validateBulkStockAction({ action: 'bulk_stock', inStock: true, category: 'smart_home' });
+  assert.equal(bulkCatIn.ok, true);
+  if (bulkCatIn.ok) {
+    assert.equal(bulkCatIn.inStock, true);
+    assert.equal(bulkCatIn.category, 'smart_home');
+  }
+
+  assert.equal(validateBulkStockAction({ inStock: 'yes' }).ok, false);
+  assert.equal(validateBulkStockAction({ inStock: false, category: 'invalid_cat' }).ok, false);
 });

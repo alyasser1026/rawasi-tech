@@ -5,6 +5,7 @@ import { authorizeAdminRequest } from '@/lib/admin-authorization';
 import {
   buildAdminCatalogMutationPayload,
   tokenizeStoreSearchQuery,
+  validateBulkStockAction,
 } from '@/lib/store-catalog-admin';
 import { invalidateStoreCatalogCache } from '@/lib/store-catalog-server';
 import { getProductImageUrl, type ProductCategoryId } from '@/app/site/store-catalog';
@@ -228,6 +229,61 @@ export async function PATCH(req: Request) {
 
   try {
     const body = await req.json();
+
+    if (body?.action === 'bulk_stock') {
+      const bulk = validateBulkStockAction(body);
+      if (!bulk.ok) {
+        return NextResponse.json({ error: bulk.error }, { status: 400 });
+      }
+
+      let updatedCount = 0;
+      const chunkSize = 400;
+      // Batch updates in chunks of 400 IDs to avoid PostgREST statement timeout on GIN search triggers
+      for (let guard = 0; guard < 60; guard++) {
+        let selQuery = access.client
+          .from('store_catalog_products')
+          .select('id')
+          .neq('in_stock', bulk.inStock)
+          .limit(chunkSize);
+
+        if (bulk.category !== 'all') {
+          selQuery = selQuery.eq('category', bulk.category);
+        }
+
+        const { data: batch, error: selErr } = await selQuery;
+        if (selErr) {
+          return NextResponse.json(
+            { error: selErr.message || 'تعذر قراءة المنتجات للتحديث الجماعي' },
+            { status: 400 }
+          );
+        }
+        if (!batch || batch.length === 0) break;
+
+        const ids = batch.map((r: any) => String(r.id));
+        const { error: bulkErr } = await access.client
+          .from('store_catalog_products')
+          .update({ in_stock: bulk.inStock })
+          .in('id', ids);
+
+        if (bulkErr) {
+          return NextResponse.json(
+            { error: bulkErr.message || 'تعذر تنفيذ تحديث التوفر الجماعي' },
+            { status: 400 }
+          );
+        }
+        updatedCount += ids.length;
+        if (ids.length < chunkSize) break;
+      }
+
+      invalidateAndRevalidateStore();
+      return NextResponse.json({
+        ok: true,
+        inStock: bulk.inStock,
+        category: bulk.category,
+        updatedCount,
+      });
+    }
+
     const id = String(body?.id ?? '').trim();
     if (!id) {
       return NextResponse.json({ error: 'معرّف المنتج مطلوب للتحديث.' }, { status: 400 });

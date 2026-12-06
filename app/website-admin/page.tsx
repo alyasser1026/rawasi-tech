@@ -282,6 +282,8 @@ export default function WebsiteAdminPage() {
   const [published, setPublished] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [prodFilterCat, setProdFilterCat] = useState<'all' | ProductCategoryId>('all');
+  const [liveCatCounts, setLiveCatCounts] = useState<Record<string, number>>({});
+  const [liveInStockCount, setLiveInStockCount] = useState<number | null>(null);
   const [catalogSearchQ, setCatalogSearchQ] = useState('');
   const [catalogSearchBusy, setCatalogSearchBusy] = useState(false);
   const [catalogSearchResults, setCatalogSearchResults] = useState<WebsiteProduct[]>([]);
@@ -414,6 +416,33 @@ export default function WebsiteAdminPage() {
       }
     };
     void checkOnlineBadge();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const loadCatalogStats = async () => {
+      try {
+        const [allRes, stockRes] = await Promise.all([
+          fetch('/api/store-catalog?pageSize=1', { cache: 'no-store' }),
+          fetch('/api/store-catalog?pageSize=1&onlyInStock=1', { cache: 'no-store' }),
+        ]);
+        const allJson = await allRes.json().catch(() => null);
+        const stockJson = await stockRes.json().catch(() => null);
+        if (!alive) return;
+        if (allJson?.categoryCounts && typeof allJson.categoryCounts === 'object') {
+          setLiveCatCounts(allJson.categoryCounts);
+        }
+        if (typeof stockJson?.totalMatched === 'number') {
+          setLiveInStockCount(stockJson.totalMatched);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void loadCatalogStats();
     return () => {
       alive = false;
     };
@@ -1399,16 +1428,24 @@ export default function WebsiteAdminPage() {
               </div>
 
               <div className="wa-card" style={{ display: 'grid', gap: '10px', marginBottom: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                   <div>
-                    <strong style={{ fontSize: '14px' }}>🏷️ لوحة التحكم الكاملة في المنتجات والأسعار والصور والوصف (11,361+ منتج)</strong>
+                    <strong style={{ fontSize: '14px' }}>
+                      🏷️ لوحة التحكم الكاملة في المنتجات والأسعار وحالة النفاذ ({(liveCatCounts.all ?? 11362).toLocaleString('en-US')} منتج
+                      {liveInStockCount !== null ? ` · ${liveInStockCount.toLocaleString('en-US')} متاح حالياً` : ''})
+                    </strong>
                     <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: 'var(--mut)' }}>
-                      لتعديل سعر أي منتج أو رفع صورته أو تحديث وصفه مباشرة في قاعدة بيانات المتجر، افتح صفحة إدارة المنتجات المخصصة.
+                      كل منتجات المتجر وأسعارها وصورها وحالة توفرها (متوفر / نفذت الكمية) تُدار مباشرة من صفحة إدارة المنتجات والأسعار.
                     </p>
                   </div>
-                  <Link href="/store-products" className="wa-btn wa-primary">
-                    فتح صفحة إدارة المنتجات والأسعار ←
-                  </Link>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <Link href="/store-products?stock=in_stock" className="wa-btn">
+                      ✅ عرض المنتجات المتاحة ({liveInStockCount !== null ? liveInStockCount : '...'})
+                    </Link>
+                    <Link href="/store-products" className="wa-btn wa-primary">
+                      فتح صفحة إدارة المنتجات والأسعار ←
+                    </Link>
+                  </div>
                 </div>
               </div>
 
@@ -1478,51 +1515,76 @@ export default function WebsiteAdminPage() {
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', margin: '8px 0' }}>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className={`wa-btn ${prodFilterCat === 'all' ? 'wa-primary' : ''}`}
-                    onClick={() => setProdFilterCat('all')}
-                  >
-                    الكل ({c.products.length})
-                  </button>
-                  {PRODUCT_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      className={`wa-btn ${prodFilterCat === cat.id ? 'wa-primary' : ''}`}
-                      onClick={() => setProdFilterCat(cat.id)}
-                    >
-                      {cat.icon} {cat.shortTitle} ({c.products.filter((p) => p.category === cat.id).length})
-                    </button>
-                  ))}
+                  {c.products.length === 0 ? (
+                    <>
+                      <Link href="/store-products" className="wa-btn wa-primary">
+                        الكل ({(liveCatCounts.all ?? 0).toLocaleString('en-US')})
+                      </Link>
+                      {PRODUCT_CATEGORIES.map((cat) => (
+                        <Link
+                          key={cat.id}
+                          href={`/store-products?category=${encodeURIComponent(cat.id)}`}
+                          className="wa-btn"
+                        >
+                          {cat.icon} {cat.shortTitle} ({(liveCatCounts[cat.id] ?? 0).toLocaleString('en-US')})
+                        </Link>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={`wa-btn ${prodFilterCat === 'all' ? 'wa-primary' : ''}`}
+                        onClick={() => setProdFilterCat('all')}
+                      >
+                        الكل ({c.products.length})
+                      </button>
+                      {PRODUCT_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          className={`wa-btn ${prodFilterCat === cat.id ? 'wa-primary' : ''}`}
+                          onClick={() => setProdFilterCat(cat.id)}
+                        >
+                          {cat.icon} {cat.shortTitle} ({c.products.filter((p) => p.category === cat.id).length})
+                        </button>
+                      ))}
+                    </>
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  className="wa-btn wa-primary"
-                  onClick={() =>
-                    upd((d) => {
-                      d.products.unshift({
-                        id: `prod-${Date.now()}`,
-                        code: `PHI-${d.products.length + 101}`,
-                        name: 'منتج جديد',
-                        category: prodFilterCat === 'all' ? 'electrical' : prodFilterCat,
-                        brand: 'PhiTech',
-                        unit: 'قطعة',
-                        price: 1000,
-                        oldPrice: 1250,
-                        installPrice: 200,
-                        currency: 'ج.م',
-                        badge: 'عرض جديد',
-                        description: 'وصف تفصيلي للمنتج والمواصفات الهندسية...',
-                        specs: ['ضمان معتمد', 'مطابق للمواصفات القياسية'],
-                        inStock: true,
-                      });
-                    })
-                  }
-                >
-                  + إضافة منتج جديد
-                </button>
+                {c.products.length === 0 ? (
+                  <Link href="/store-products?new=1" className="wa-btn wa-primary">
+                    + إضافة منتج جديد
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className="wa-btn wa-primary"
+                    onClick={() =>
+                      upd((d) => {
+                        d.products.unshift({
+                          id: `prod-${Date.now()}`,
+                          code: `PHI-${d.products.length + 101}`,
+                          name: 'منتج جديد',
+                          category: prodFilterCat === 'all' ? 'electrical' : prodFilterCat,
+                          brand: 'PhiTech',
+                          unit: 'قطعة',
+                          price: 1000,
+                          oldPrice: 1250,
+                          installPrice: 200,
+                          currency: 'ج.م',
+                          badge: 'عرض جديد',
+                          description: 'وصف تفصيلي للمنتج والمواصفات الهندسية...',
+                          specs: ['ضمان معتمد', 'مطابق للمواصفات القياسية'],
+                          inStock: true,
+                        });
+                      })
+                    }
+                  >
+                    + إضافة منتج جديد
+                  </button>
+                )}
               </div>
 
               {c.products.map((p, idx) => {
