@@ -222,6 +222,159 @@ function parseWorkerAddLine(line) {
   };
 }
 
+const PROJECT_FIELD_STOP =
+  '(?=\\s+(?:و?(?:العميل|عميل|المالك|مالك|نموذج|النموذج|نوع|مساحة|مساحه|المساحة|المساحه|قيمة|قيمه|تعاقد|التعاقد|عقد|ميزانية|ميزانيه|الميزانية|الميزانيه|دفعة|دفعه|مقدم|مدير|المهندس|مهندس|جوال|رقم|تليفون|تلفون|عنوان|العنوان|موقع|الموقع|كود|الكود|حالة|حاله|الحالة|الحاله|مرحلة|مرحله|المرحلة|المرحله|بداية|بدء|تاريخ|ملاحظات|ملاحظة|ملاحظه))|$|[،,;؛\\n])';
+
+function parseProjectAttributes(segment, now) {
+  let s = toWesternDigits(String(segment || '')).trim();
+  const attrs = {};
+
+  const takePattern = (re, transform = (m) => m[1]?.trim()) => {
+    const m = s.match(re);
+    if (!m) return null;
+    const val = transform(m);
+    s = s.replace(m[0], ' ').replace(/\s+/g, ' ').trim();
+    return val;
+  };
+
+  const code = takePattern(/(?:و?(?:كود\s*المشروع|الكود|كود)\s*[:=]?\s*)([A-Za-z0-9_-]{2,30})/iu);
+  if (code) attrs.project_code = code;
+
+  const client = takePattern(new RegExp(`(?:و?(?:العميل\\s*المالك|العميل|عميل|المالك|مالك)\\s*[:=]?\\s*)([^،,;؛\\n]{2,90}?)${PROJECT_FIELD_STOP}`, 'iu'));
+  if (client) attrs.client_name = client;
+
+  const manager = takePattern(new RegExp(`(?:و?(?:مدير\\s*المشروع|المدير|مدير)\\s*[:=]?\\s*)([^،,;؛\\n]{2,70}?)${PROJECT_FIELD_STOP}`, 'iu'));
+  if (manager) attrs.project_manager = manager;
+
+  const engPhone = takePattern(/(?:و?(?:جوال\s*المهندس|تليفون\s*المهندس|تلفون\s*المهندس|رقم\s*المهندس|جوال|تليفون|تلفون)\s*[:=]?\s*)(\+?\d{8,14})/iu);
+  if (engPhone) attrs.engineer_phone = engPhone;
+
+  const eng = takePattern(new RegExp(`(?:و?(?:المهندس\\s*المسئول|المهندس\\s*المسؤول|المهندس|مهندس)\\s*[:=]?\\s*)([^،,;؛\\n]{2,70}?)${PROJECT_FIELD_STOP}`, 'iu'));
+  if (eng) attrs.engineer_in_charge = eng;
+
+  const unitType = takePattern(new RegExp(`(?:و?(?:نوع\\s*النموذج|النموذج|نموذج|تايب|type)\\s*[:=]?\\s*)([^،,;؛\\n]{1,40}?)${PROJECT_FIELD_STOP}`, 'iu'));
+  if (unitType) attrs.unit_type = unitType;
+
+  const area = takePattern(/(?:و?(?:المساحة|المساحه|مساحة|مساحه)\s*[:=]?\s*)(\d+(?:\.\d+)?)\s*(?:متر|م2|م²)?/iu, (m) => Number(m[1]));
+  if (Number.isFinite(area) && area > 0) attrs.unit_area = area;
+
+  const contract = takePattern(/(?:و?(?:قيمة\s*التعاقد|قيمه\s*التعاقد|قيمة\s*العقد|قيمه\s*العقد|التعاقد|تعاقد|العقد)\s*[:=]?\s*)(\d[\d,]*(?:\.\d+)?)\s*(?:ريال|ر\.س|جنيه|ج\.م)?/iu, (m) => Number(m[1].replace(/,/g, '')));
+  if (Number.isFinite(contract) && contract > 0) attrs.contract_value = contract;
+
+  const budget = takePattern(/(?:و?(?:الميزانية\s*التقديرية|الميزانيه\s*التقديريه|الميزانية|الميزانيه|ميزانية|ميزانيه)\s*[:=]?\s*)(\d[\d,]*(?:\.\d+)?)\s*(?:ريال|ر\.س|جنيه|ج\.م)?/iu, (m) => Number(m[1].replace(/,/g, '')));
+  if (Number.isFinite(budget) && budget > 0) attrs.estimated_budget = budget;
+
+  const down = takePattern(/(?:و?(?:الدفعة\s*المقدمة|الدفعه\s*المقدمه|دفعة\s*مقدمة|دفعه\s*مقدمه|مقدم)\s*[:=]?\s*)(\d[\d,]*(?:\.\d+)?)\s*(?:ريال|ر\.س|جنيه|ج\.م)?/iu, (m) => Number(m[1].replace(/,/g, '')));
+  if (Number.isFinite(down) && down > 0) attrs.down_payment = down;
+
+  const status = takePattern(/(?:و?(?:الحالة|الحاله|حالة|حاله)\s*[:=]?\s*)(قيد\s*الدراس[ةه]|جاري\s*تجهيز\s*الموقع|قيد\s*التنفيذ|متوقف\s*مؤقت[ااً]?)/iu);
+  if (status) attrs.status = status;
+
+  const stage = takePattern(new RegExp(`(?:و?(?:المرحلة\\s*الحالية|المرحله\\s*الحاليه|المرحلة|المرحله|مرحلة|مرحله)\\s*[:=]?\\s*)([^،,;؛\\n]{2,60}?)${PROJECT_FIELD_STOP}`, 'iu'));
+  if (stage) attrs.current_stage = stage;
+
+  const addr = takePattern(new RegExp(`(?:و?(?:عنوان\\s*الموقع|العنوان|عنوان|الموقع|موقع)\\s*[:=]?\\s*)([^،,;؛\\n]{2,120}?)${PROJECT_FIELD_STOP}`, 'iu'));
+  if (addr) attrs.location_address = addr;
+
+  const notes = takePattern(/(?:و?(?:ملاحظات|ملاحظة|ملاحظه)\s*[:=]?\s*)(.+)$/iu);
+  if (notes) attrs.notes = notes;
+
+  const dt = extractArabicDate(s, now);
+  if (dt?.date && /(?:تاريخ|بدء|بداية|بدايه)/iu.test(s)) {
+    attrs.start_date = dt.date;
+    s = dt.rest;
+  }
+
+  return { attrs, remaining: s };
+}
+
+function cleanProjectNameCandidate(raw) {
+  return String(raw || '')
+    .replace(/^[-–—•*\d.)\s]+(?=(?:فيلا|فيله|فيلة|فلة|فله|فلا|مشروع|برج|عمارة|عماره|مجمع|شقة|شقه|موقع|[\p{L}]))/u, '')
+    .replace(/^(?:عاوز|عايز|محتاج|ابغى|أبغى|اريد|أريد)\s+/iu, '')
+    .replace(/^(?:اضاف[ةه]|إضاف[ةه]|تسجيل|ادخال|إدخال|انشاء|إنشاء|فتح|اضف|أضف|ضيف|سجل|سجّل|ادخل|دخل|اعمل|انشئ|أنشئ)\s*(?:لي|لنا)?\s*/iu, '')
+    .replace(/^(?:ال)?(?:مشروعات|مشاريع|المشروعات|المشاريع|مشروع|المشروع|عقار|العقار)\s*(?:جديد[ةه]?|جدد|جديدة|دي|دول|التالية|التاليه)?\s*[:،,-]?\s*/iu, '')
+    .replace(/^(?:اسمه|اسمها|اسم|باسم)\s*[:=]?\s*/iu, '')
+    .replace(/^و(?=\s*(?:فيلا|فيله|فيلة|برج|عمارة|عماره|مشروع|شقة|شقه))/iu, '')
+    .replace(/^[-–—:،,.\s]+|[-–—:،,.\s]+$/g, '')
+    .trim();
+}
+
+export function tryParseProjectAddMessage(text, { now = new Date(), targetCompany = null } = {}) {
+  if (!text) return null;
+  // لا تتدخل في المصروفات أو اليوميات أو أوامر الشغل أو القيود أو السندات أو الاستعلامات
+  if (/(?:يومي[ةه]|يوميات|عمالة|عماله|عامل|مصروف|مصاريف|فاتور[ةه]|سند\s*(?:صرف|قبض)|أمر\s*شغل|امر\s*شغل|قيد|تقرير|كام\s*مشروع|كلها|عندنا|ازاي|كيف)/iu.test(text)) {
+    return null;
+  }
+
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return null;
+
+  const firstClean = lines[0]
+    .replace(/^(?:في\s*)?(?:شرك[ةه]\s*(?:رقم\s*)?(?:1|2|واحد|اتنين|الاولى|الأولى|التانيه|الثانيه|الثانية|مصر|السعوديه|السعودية)|phi-tech-egy|awa|phi)\s*[:،,-]?\s*/iu, '')
+    .trim();
+
+  const headerMatch = firstClean.match(
+    /^(?:(?:عاوز|عايز|محتاج|ابغى|أبغى)\s+)?(?:اضاف[ةه]|إضاف[ةه]|تسجيل|ادخال|إدخال|انشاء|إنشاء|فتح|اضف|أضف|ضيف|سجل|سجّل|ادخل|دخل|اعمل|انشئ|أنشئ)\s*(?:لي|لنا)?\s*(?:ال)?(?:مشروع(?:ات)?|مشاريع|فيلا|فيله|فيلة|فلل|عقار(?:ات)?)(?:\s+(?:جديد[ةه]?|جدد|جديدة|دي|دول|التالية|التاليه))?(?=\s|$|[:،,-])/iu
+  );
+  if (!headerMatch) return null;
+
+  // لو المستخدم كتب بس «ضيف مشروع» أو «اضف مشروع جديد» من غير اسم -> نسيبه للمعالج أو الرد الإرشادي
+  const afterVerbRaw = firstClean.slice(headerMatch[0].length).replace(/^[:،,\-\s]+/, '').trim();
+  const isVillaKeyword = /^(?:فيلا|فيله|فيلة|فلل)/iu.test(headerMatch[0].split(/\s+/).find((w) => /^(?:مشروع|مشاريع|فيلا|فيله|فيلة|فلل|عقار)/iu.test(w)) || '');
+  const firstPayload = isVillaKeyword && afterVerbRaw && !/^(?:فيلا|فيله|فيلة|برج|عمارة|عماره|مشروع)/iu.test(afterVerbRaw)
+    ? `فيلا ${afterVerbRaw}`
+    : afterVerbRaw;
+
+  const calls = [];
+  if (lines.length === 1) {
+    if (!firstPayload) return null;
+    const { attrs: sharedAttrs, remaining } = parseProjectAttributes(firstPayload, now);
+    const segments = remaining.split(/[،;؛]+|,(?!\d)/).map(cleanProjectNameCandidate).filter(Boolean);
+    for (const segName of segments) {
+      if (segName.length < 2) continue;
+      calls.push({
+        name: 'add_project',
+        args: { property_name: segName, ...sharedAttrs },
+      });
+    }
+  } else {
+    // رسالة متعددة الأسطر: السطر الأول ممكن يحتوي خصائص مشتركة (العميل / المدير / الحالة) + ربما مشروع أول
+    const { attrs: sharedAttrs, remaining: headerRem } = parseProjectAttributes(firstPayload, now);
+    const headerName = cleanProjectNameCandidate(headerRem);
+    if (headerName && headerName.length >= 2) {
+      calls.push({
+        name: 'add_project',
+        args: { property_name: headerName, ...sharedAttrs },
+      });
+    }
+    for (const ln of lines.slice(1)) {
+      const { attrs: lineAttrs, remaining: lineRem } = parseProjectAttributes(ln, now);
+      const segments = lineRem.split(/[،;؛]+|,(?!\d)/).map(cleanProjectNameCandidate).filter(Boolean);
+      for (const segName of segments) {
+        if (segName.length < 2) continue;
+        calls.push({
+          name: 'add_project',
+          args: { property_name: segName, ...sharedAttrs, ...lineAttrs },
+        });
+      }
+    }
+  }
+
+  if (calls.length === 0) return null;
+  if (calls.length === 1) {
+    return {
+      ...calls[0],
+      ...(targetCompany ? { targetCompany } : {}),
+    };
+  }
+  return {
+    type: 'multi_tools',
+    ...(targetCompany ? { targetCompany } : {}),
+    calls,
+  };
+}
+
 function parseLaborSegment(segment, ctx) {
   let s = toWesternDigits(segment).trim();
   if (!s) return [];
@@ -552,6 +705,10 @@ export function parseNaturalSiteEntries(userPrompt, now = new Date()) {
   } else if (/(?:شرك[ةه]\s*(?:رقم\s*)?(?:1|واحد|الاولى|الأولى|السعوديه|السعودية)|phi)/iu.test(text)) {
     targetCompany = 1;
   }
+
+  // إضافة مشروع أو عدة مشاريع جديدة (تُفحص قبل اليوميات والمصروفات حتى لا يلتبس «فيلا 912» بيومية عامل)
+  const projectAddResult = tryParseProjectAddMessage(text, { now, targetCompany });
+  if (projectAddResult) return projectAddResult;
 
   const lines = text
     .split(/\r?\n/)

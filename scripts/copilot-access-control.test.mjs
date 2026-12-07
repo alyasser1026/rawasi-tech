@@ -37,6 +37,14 @@ await test('tool allowlists per role', () => {
   for (const t of WRITES) assert.equal(isToolAllowed('accountant', t), true, `accountant ${t}`);
   assert.equal(isToolAllowed('accountant', 'switch_company'), false);
   assert.equal(isToolAllowed('admin', 'switch_company'), true);
+  assert.equal(isToolAllowed('admin', 'add_project'), true);
+  assert.equal(isToolAllowed('accountant', 'add_project'), false);
+  assert.equal(isToolAllowed('engineer', 'add_project'), false);
+  assert.equal(isToolAllowed('viewer', 'add_project'), false);
+  assert.equal(canUseCallback('admin', 'menu:add_project'), true);
+  assert.equal(canUseCallback('accountant', 'menu:add_project'), false);
+  assert.equal(canUseCallback('engineer', 'menu:add_project'), false);
+  assert.equal(canUseCallback('viewer', 'menu:add_project'), false);
   assert.equal(isToolAllowed('accountant', 'some_future_tool'), false, 'deny by default');
   assert.equal(isToolAllowed('nobody', 'get_labor_daily_logs'), false);
 });

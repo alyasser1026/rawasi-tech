@@ -2070,6 +2070,65 @@ async function handleAddPartnerFromContact(actor, fullName, phone, details, mess
   });
 }
 
+async function handleDirectWizardWrite(actor, call, messageId) {
+  const verified = await resolveLiveCompanyAccess(actor);
+  if (!verified?.companyId || !Number.isSafeInteger(actor?.userId) || actor.userId <= 0) {
+    await sendTelegramMessage(actor.chatId, 'التسجيل من البوت مش متاح بالإعدادات والصلاحيات الحالية.', messageId, {
+      html: false,
+      replyMarkup: { remove_keyboard: true },
+    });
+    return;
+  }
+  if (!isToolAllowed(verified.telegramRole, call.name)) {
+    audit({ event: 'denied_tool', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tool: call.name });
+    await sendTelegramMessage(
+      actor.chatId,
+      `🔒 التسجيل ده مش متاح لدورك (${ROLES[verified.telegramRole]?.label || 'غير محدد'}).`,
+      messageId,
+      { html: false, replyMarkup: { remove_keyboard: true } }
+    );
+    return;
+  }
+
+  const tools = createCopilotTools({
+    supabaseUrl: SUPABASE_URL,
+    supabaseKey: verified.allowServiceRole ? SUPABASE_SERVICE_KEY : SUPABASE_PUBLIC_KEY,
+    accessToken: verified.accessToken,
+    companyId: verified.companyId,
+    detailedReads: true,
+    allowServiceRole: Boolean(verified.allowServiceRole),
+  });
+
+  let catalog = { success: false };
+  try {
+    catalog = await tools.get_write_preflight_catalog();
+  } catch {
+    catalog = { success: false };
+  }
+
+  const preflight = preflightValidateAndResolveWrites([call], catalog);
+  if (!preflight.ok) {
+    audit({ event: 'write_preflight_blocked', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: [call.name] });
+    await sendTelegramMessage(actor.chatId, preflight.warningText, messageId, {
+      html: false,
+      replyMarkup: { remove_keyboard: true },
+    });
+    return;
+  }
+
+  const entry = pendingWrites.create({
+    chatId: actor.chatId,
+    userId: actor.userId,
+    companyId: verified.companyId,
+    calls: preflight.calls,
+  });
+  audit({ event: 'write_proposed', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: [call.name] });
+  await sendTelegramMessage(actor.chatId, formatConfirmationText(entry.calls, { companyLabel: verified.companyName || '' }), messageId, {
+    html: false,
+    replyMarkup: buildConfirmMarkup(entry.id),
+  });
+}
+
 // Process incoming Telegram update
 async function processTelegramMessage(msg) {
   const chatId = msg.chat?.id;
@@ -2085,9 +2144,15 @@ async function processTelegramMessage(msg) {
       : undefined,
   };
 
+  const actorRole = userStore.roleOf(actor.userId);
   const entryText = typeof msg.text === 'string' ? privateCommandText(msg.text) : '';
-  const entry = entryForms.handle(actor, entryText);
+  const entry = entryForms.handle(actor, entryText, { canAddProject: actorRole === 'admin' });
   if (entry) {
+    if (entry.submitCall) {
+      await sendTelegramMessage(chatId, entry.text, messageId, { html: false, replyMarkup: entry.replyMarkup });
+      await handleDirectWizardWrite(actor, entry.submitCall, messageId);
+      return;
+    }
     await sendTelegramMessage(chatId, entry.text, messageId, { html: false, replyMarkup: entry.replyMarkup });
     return;
   }
@@ -2479,9 +2544,9 @@ async function processTelegramMessage(msg) {
 • ابعت صورة أي فاتورة وهقرأها وأسجلهالك فوراً، أو دوس على زرار الإرفاق تحت أي عملية.
 `;
       if (isMenuOnly) {
-        await sendTelegramMessage(chatId, '📌 <b>القائمة الرئيسية</b> — اختار اللي عاوزه:', messageId, { html: true, replyMarkup: buildMainMenuMarkup() });
+        await sendTelegramMessage(chatId, '📌 <b>القائمة الرئيسية</b> — اختار اللي عاوزه:', messageId, { html: true, replyMarkup: buildMainMenuMarkup({ role: actorRole }) });
       } else {
-        await sendTelegramMessage(chatId, welcome, messageId, { html: true, replyMarkup: buildMainMenuMarkup() });
+        await sendTelegramMessage(chatId, welcome, messageId, { html: true, replyMarkup: buildMainMenuMarkup({ role: actorRole }) });
       }
       return;
     }
@@ -2846,7 +2911,7 @@ async function handleCallbackQuery(cb) {
     if (!action) { await answerCb('خيار غير معروف'); return; }
     if (!action.phrase) {
       await answerCb('📌');
-      await sendTelegramMessage(chatId, '📌 <b>القائمة الرئيسية</b> — اختار اللي عاوزه:', messageId, { html: true, replyMarkup: buildMainMenuMarkup() });
+      await sendTelegramMessage(chatId, '📌 <b>القائمة الرئيسية</b> — اختار اللي عاوزه:', messageId, { html: true, replyMarkup: buildMainMenuMarkup({ role: userStore.roleOf(cb.from?.id || 0) }) });
       return;
     }
     await answerCb('⏳ جارٍ التجهيز...');

@@ -878,12 +878,43 @@ export function preflightValidateAndResolveWrites(calls = [], catalog = null) {
           args.new_contractor = pRes.match.name;
         }
       }
-      if (args.new_account) {
+        if (args.new_account) {
         const acc = resolveAccountFromChart(args.new_account, accounts);
         if (!acc?.id) {
           addError(`acc:upd:${args.new_account}`, `الحساب الجديد «${args.new_account}» غير مسجل في دليل الحسابات (accounts).`);
         } else {
           args.new_account = acc.label;
+        }
+      }
+    }
+
+    // ─────────────────────────────────────────────
+    // 6. إضافة مشروع جديد (add_project): منع التكرار ومطابقة العميل المالك إن وجد
+    // ─────────────────────────────────────────────
+    if (call.name === 'add_project') {
+      const propName = String(args.property_name || '').replace(/\s+/g, ' ').trim();
+      if (!propName) {
+        addError(`proj:add:empty:${idx}`, 'يرجى تحديد اسم المشروع أو الفيلا المراد إضافتها.');
+        continue;
+      }
+      args.property_name = propName;
+
+      const wantedNorm = normalizeArabic(propName).replace(/\s+/g, '');
+      const existingMatch = projects.find((p) => {
+        const labels = [p.Property, p.project_name].filter(Boolean);
+        return labels.some((lbl) => normalizeArabic(lbl).replace(/\s+/g, '') === wantedNorm);
+      });
+      if (existingMatch) {
+        addError(
+          `proj:dup:${existingMatch.id}`,
+          `المشروع «${projectLabel(existingMatch)}» مسجّل بالفعل في هذه الشركة (${existingMatch.status || 'نشط'}).`
+        );
+      }
+
+      if (args.client_name) {
+        const clientRes = findMatchingPartner(partners, args.client_name, { preferRoles: ['عميل'] });
+        if (clientRes.match?.name) {
+          args.client_name = clientRes.match.name;
         }
       }
     }

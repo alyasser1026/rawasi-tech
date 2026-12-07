@@ -23,6 +23,7 @@ const ADD_PAYMENT_VOUCHER = 'add_payment_voucher_draft';
 const ADD_JOURNAL = 'add_journal_entry_draft';
 const ADD_JOB_ORDER = 'add_job_order_draft';
 const ADD_PARTNER = 'add_partner';
+const ADD_PROJECT = 'add_project';
 const UPDATE_OPERATION = 'update_operation_draft';
 const QUERY = 'query_company_data';
 const WEBSITE = 'get_public_website_info';
@@ -298,6 +299,37 @@ function getToolArgs(name, supplied, now) {
       ...(safeText(supplied.identity_number, 50) ? { identity_number: safeText(supplied.identity_number, 50) } : {}),
       ...(safeText(supplied.vat_number, 50) ? { vat_number: safeText(supplied.vat_number, 50) } : {}),
       ...(safeText(supplied.address, 150) ? { address: safeText(supplied.address, 150) } : {}),
+    };
+  }
+
+  if (name === ADD_PROJECT) {
+    const propertyName = safeText(supplied.property_name ?? supplied.Property ?? supplied.name, 140);
+    if (!propertyName) return null;
+    const posNum = (v) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null);
+    const startDate = supplied.start_date !== undefined ? resolveDateToken(String(supplied.start_date), now) : null;
+    const endDate = supplied.end_date !== undefined ? resolveDateToken(String(supplied.end_date), now) : null;
+    const unitArea = posNum(supplied.unit_area);
+    const contractValue = posNum(supplied.contract_value);
+    const estimatedBudget = posNum(supplied.estimated_budget);
+    const downPayment = posNum(supplied.down_payment);
+    return {
+      property_name: propertyName,
+      ...(safeText(supplied.project_code, 40) ? { project_code: safeText(supplied.project_code, 40) } : {}),
+      ...(safeText(supplied.client_name, 140) ? { client_name: safeText(supplied.client_name, 140) } : {}),
+      ...(safeText(supplied.unit_type, 60) ? { unit_type: safeText(supplied.unit_type, 60) } : {}),
+      ...(unitArea !== null ? { unit_area: unitArea } : {}),
+      ...(contractValue !== null ? { contract_value: contractValue } : {}),
+      ...(estimatedBudget !== null ? { estimated_budget: estimatedBudget } : {}),
+      ...(downPayment !== null ? { down_payment: downPayment } : {}),
+      ...(safeText(supplied.project_manager, 100) ? { project_manager: safeText(supplied.project_manager, 100) } : {}),
+      ...(safeText(supplied.engineer_in_charge, 100) ? { engineer_in_charge: safeText(supplied.engineer_in_charge, 100) } : {}),
+      ...(safeText(supplied.engineer_phone, 40) ? { engineer_phone: safeText(supplied.engineer_phone, 40) } : {}),
+      ...(safeText(supplied.location_address, 200) ? { location_address: safeText(supplied.location_address, 200) } : {}),
+      ...(startDate ? { start_date: startDate } : {}),
+      ...(endDate ? { end_date: endDate } : {}),
+      ...(safeText(supplied.status, 60) ? { status: safeText(supplied.status, 60) } : {}),
+      ...(safeText(supplied.current_stage, 80) ? { current_stage: safeText(supplied.current_stage, 80) } : {}),
+      ...(safeText(supplied.notes, 500) ? { notes: safeText(supplied.notes, 500) } : {}),
     };
   }
 
@@ -1064,6 +1096,53 @@ function formatAddPartnerReply(result, companyLabel, cur = 'ر.س') {
   ].filter(Boolean).join('\n');
 }
 
+function formatAddProjectReply(result, companyLabel, cur = 'ر.س') {
+  const s = getBotSettings();
+  const isMozza = Boolean(s.mozzaModeEnabled);
+  const pet = s.mozzaNickname || 'يا محاميحو';
+  const addr = isMozza ? pet : 'يا باشمهندس';
+  const rec = result.record || {};
+  const fmtNum = (n) => (Number.isFinite(Number(n)) && Number(n) > 0 ? Number(n).toLocaleString('en-US') : null);
+
+  if (result.already_exists) {
+    return [
+      `⚠️ تنبيه ${addr}!`,
+      `المشروع «${rec.Property || '—'}» مسجّل بالفعل في شركة (${companyLabel}):`,
+      rec.project_code ? `• الكود: ${rec.project_code}` : null,
+      rec.client_name ? `• العميل: ${rec.client_name}` : null,
+      rec.status ? `• الحالة: ${rec.status}` : null,
+      `\nتقدر تسجل عليه يوميات أو مصروفات أو أوامر شغل فوراً.`,
+    ].filter(Boolean).join('\n');
+  }
+
+  const opTag = rec.op_number ? `#${rec.op_number}` : (rec.project_code || '#');
+  const intro = isMozza
+    ? `💖 من عيوني ${pet}! سجلتلك المشروع الجديد في السيستم | العملية رقم [${opTag}]:`
+    : `✅ تم تسجيل المشروع الجديد بنجاح في سيستم فاي تك ${addr} | العملية رقم [${opTag}]:`;
+
+  return [
+    intro,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `🏢 الشركة: ${companyLabel}`,
+    `🏗️ اسم المشروع: ${rec.Property || '—'}`,
+    rec.project_code ? `🔢 كود المشروع: ${rec.project_code}` : null,
+    rec.client_name ? `👤 العميل المالك: ${rec.client_name}${rec.client_id ? ' (مربوط بسجل الشركاء)' : ''}` : null,
+    rec.unit_type ? `🏠 النموذج: ${rec.unit_type}` : null,
+    fmtNum(rec.unit_area) ? `📐 المساحة: ${fmtNum(rec.unit_area)} م²` : null,
+    fmtNum(rec.contract_value) ? `💰 قيمة التعاقد: ${fmtNum(rec.contract_value)} ${cur}` : null,
+    fmtNum(rec.estimated_budget) ? `📊 الميزانية التقديرية: ${fmtNum(rec.estimated_budget)} ${cur}` : null,
+    fmtNum(rec.down_payment) ? `💵 الدفعة المقدمة: ${fmtNum(rec.down_payment)} ${cur}` : null,
+    rec.project_manager ? `👔 مدير المشروع: ${rec.project_manager}` : null,
+    rec.engineer_in_charge ? `👷 المهندس المسؤول: ${rec.engineer_in_charge}${rec.engineer_phone ? ` (${rec.engineer_phone})` : ''}` : null,
+    rec.location_address ? `📍 الموقع: ${rec.location_address}` : null,
+    rec.start_date ? `📅 تاريخ البدء: ${rec.start_date}${rec.end_date ? ` ← الانتهاء: ${rec.end_date}` : ''}` : null,
+    `📌 الحالة: ${rec.status || 'قيد التنفيذ'} · المرحلة: ${rec.current_stage || 'تجهيز الموقع'}`,
+    rec.notes ? `📝 ملاحظات: ${rec.notes}` : null,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `⚡ المشروع نشط وجاهز الآن في شاشة المشاريع والفلل (/projects) ولربط اليوميات والمصروفات وأوامر الشغل.`,
+  ].filter(Boolean).join('\n');
+}
+
 function formatUpdateOperationReply(result, companyLabel) {
   const u = result.updated || {};
   const opTag = u.op_number ? `#${u.op_number}` : (u.reference || '#');
@@ -1223,6 +1302,9 @@ export async function runEnabledCopilotTool(call, tools, access, now = new Date(
   }
   if (name === ADD_PARTNER) {
     return formatAddPartnerReply(result, companyLabel, cur);
+  }
+  if (name === ADD_PROJECT) {
+    return formatAddProjectReply(result, companyLabel, cur);
   }
   if (name === UPDATE_OPERATION) {
     return formatUpdateOperationReply(result, companyLabel);

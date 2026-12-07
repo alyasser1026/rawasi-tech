@@ -3130,6 +3130,207 @@ export function createCopilotTools({
       }
     },
 
+    // 8.6 إضافة وتسجيل مشروع أو فيلا أو عقار جديد في جدول المشاريع (projects) — للمدير فقط
+    async add_project(rawArgs = {}) {
+      if (!hasDataScope()) return { success: false, error: MISSING_DATA_SCOPE };
+
+      const propertyName = String(rawArgs?.property_name || rawArgs?.Property || rawArgs?.name || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!propertyName) {
+        return { success: false, error: 'يرجى تحديد اسم المشروع أو الفيلا المراد إضافتها.' };
+      }
+
+      const cleanStr = (v, max = 160) => {
+        if (typeof v !== 'string') return null;
+        const s = v.replace(/\s+/g, ' ').trim();
+        return s ? s.slice(0, max) : null;
+      };
+      const cleanNum = (v) => {
+        if (v === null || v === undefined || v === '') return null;
+        const n = Number(v);
+        return Number.isFinite(n) && n >= 0 ? n : null;
+      };
+      const cleanDate = (v) => {
+        if (typeof v !== 'string') return null;
+        const s = v.trim();
+        return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+      };
+
+      // 1) فحص عدم تكرار المشروع في نفس الشركة
+      const existingProjectsRes = await fetchScopedRows('projects', {
+        select: 'id,project_code,Property,project_name,client_name,status,unit_type,unit_area,contract_value,project_manager',
+        limit: '500',
+      });
+      const existingProjects = existingProjectsRes.ok && Array.isArray(existingProjectsRes.data)
+        ? existingProjectsRes.data
+        : [];
+
+      const wantedNorm = normalizeArabic(propertyName).replace(/\s+/g, '');
+      const duplicate = existingProjects.find((p) => {
+        const labels = [p.Property, p.project_name].filter(Boolean);
+        return labels.some((lbl) => normalizeArabic(lbl).replace(/\s+/g, '') === wantedNorm);
+      });
+      if (duplicate) {
+        return {
+          success: true,
+          already_exists: true,
+          record: {
+            id: duplicate.id,
+            project_code: duplicate.project_code,
+            Property: duplicate.Property || duplicate.project_name,
+            client_name: duplicate.client_name,
+            status: duplicate.status,
+            unit_type: duplicate.unit_type,
+            unit_area: duplicate.unit_area,
+            contract_value: duplicate.contract_value,
+            project_manager: duplicate.project_manager,
+          },
+        };
+      }
+
+      // 2) توليد كود المشروع تلقائياً إذا لم يُحدد (PRJ-001...)
+      let projectCode = cleanStr(rawArgs?.project_code, 40);
+      if (!projectCode) {
+        let maxNum = 0;
+        for (const p of existingProjects) {
+          const m = String(p.project_code || '').match(/PRJ[-_]?(\d+)/i);
+          if (m) maxNum = Math.max(maxNum, Number(m[1]));
+        }
+        const existingCodeSet = new Set(existingProjects.map((p) => String(p.project_code || '').toUpperCase()));
+        let nextNum = Math.max(maxNum + 1, existingProjects.length + 1);
+        projectCode = `PRJ-${String(nextNum).padStart(3, '0')}`;
+        while (existingCodeSet.has(projectCode.toUpperCase())) {
+          nextNum += 1;
+          projectCode = `PRJ-${String(nextNum).padStart(3, '0')}`;
+        }
+      }
+
+      // 3) مطابقة العميل المالك في جدول الشركاء (partners) لربط client_id تلقائياً عند وجوده
+      let clientName = cleanStr(rawArgs?.client_name, 140);
+      let clientId = null;
+      if (clientName) {
+        const partnersRes = await fetchScopedRows('partners', {
+          select: 'id,name,partner_type,is_active',
+          limit: '1000',
+        });
+        if (partnersRes.ok && Array.isArray(partnersRes.data)) {
+          const pick = resolvePartner(partnersRes.data, clientName);
+          if (pick?.match?.id) {
+            clientId = pick.match.id;
+            clientName = pick.match.name || clientName;
+          }
+        }
+      }
+
+      // 4) تطبيع الحالة والمرحلة
+      const rawStatus = cleanStr(rawArgs?.status, 60) || 'قيد التنفيذ';
+      let status = 'قيد التنفيذ';
+      if (/دراس[ةه]/u.test(rawStatus)) status = 'قيد الدراسة';
+      else if (/تجهيز/u.test(rawStatus)) status = 'جاري تجهيز الموقع';
+      else if (/متوقف|موقوف|ايقاف|إيقاف/u.test(rawStatus)) status = 'متوقف مؤقتا';
+      else if (/تنفيذ|شغال|نشط|جاري/u.test(rawStatus)) status = 'قيد التنفيذ';
+
+      const currentStage = cleanStr(rawArgs?.current_stage, 80) || 'تجهيز الموقع';
+      const unitType = cleanStr(rawArgs?.unit_type, 60);
+      const unitArea = cleanNum(rawArgs?.unit_area);
+      const contractValue = cleanNum(rawArgs?.contract_value) ?? 0;
+      const estimatedBudget = cleanNum(rawArgs?.estimated_budget) ?? 0;
+      const downPayment = cleanNum(rawArgs?.down_payment) ?? 0;
+      const projectManager = cleanStr(rawArgs?.project_manager, 100);
+      const engineerInCharge = cleanStr(rawArgs?.engineer_in_charge, 100);
+      const engineerPhone = cleanStr(rawArgs?.engineer_phone, 40);
+      const locationAddress = cleanStr(rawArgs?.location_address, 200);
+      const startDate = cleanDate(rawArgs?.start_date);
+      const endDate = cleanDate(rawArgs?.end_date);
+      const notes = cleanStr(rawArgs?.notes, 500);
+
+      const payload = {
+        project_code: projectCode,
+        Property: propertyName,
+        project_name: propertyName,
+        client_id: clientId,
+        client_name: clientName,
+        unit_type: unitType,
+        unit_area: unitArea,
+        contract_value: contractValue,
+        estimated_budget: estimatedBudget,
+        down_payment: downPayment,
+        project_manager: projectManager,
+        engineer_in_charge: engineerInCharge,
+        engineer_phone: engineerPhone,
+        location_address: locationAddress,
+        start_date: startDate,
+        end_date: endDate,
+        status,
+        current_stage: currentStage,
+        notes,
+        warranty_period_months: 12,
+        company_id: companyId,
+      };
+
+      try {
+        const res = await fetchImpl(restBase + 'projects', {
+          method: 'POST',
+          headers: {
+            apikey: supabaseKey,
+            Authorization: 'Bearer ' + authToken,
+            'x-company-id': companyId,
+            'Content-Type': 'application/json',
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify(payload),
+          redirect: 'error',
+          signal: AbortSignal.timeout(12000),
+        });
+
+        if (!res.ok) {
+          return { success: false, error: 'تعذر حفظ المشروع الجديد في قاعدة البيانات.' };
+        }
+
+        const data = await res.json();
+        const created = Array.isArray(data) ? data[0] : data;
+
+        const opNumber = registerOperation({
+          operationType: 'project',
+          recordId: created?.id,
+          recordCode: created?.project_code || projectCode,
+          summary: `مشروع: ${propertyName}`,
+          siteRef: propertyName,
+          amount: contractValue,
+        });
+
+        return {
+          success: true,
+          created: true,
+          record: {
+            id: created?.id,
+            project_code: created?.project_code || projectCode,
+            Property: created?.Property || propertyName,
+            client_id: clientId,
+            client_name: clientName,
+            unit_type: unitType,
+            unit_area: unitArea,
+            contract_value: contractValue,
+            estimated_budget: estimatedBudget,
+            down_payment: downPayment,
+            project_manager: projectManager,
+            engineer_in_charge: engineerInCharge,
+            engineer_phone: engineerPhone,
+            location_address: locationAddress,
+            start_date: startDate,
+            end_date: endDate,
+            status,
+            current_stage: currentStage,
+            notes,
+            op_number: opNumber,
+          },
+        };
+      } catch (err) {
+        return { success: false, error: 'فشل الاتصال بقاعدة البيانات لحفظ المشروع الجديد.' };
+      }
+    },
+
     // 9. تعديل وتحديث مسودة أو عملية سابقة عبر رقم العملية المختصر (#101) أو الكود أو الرد
     async update_operation_draft(rawArgs = {}) {
       if (!hasDataScope()) return { success: false, error: MISSING_DATA_SCOPE };

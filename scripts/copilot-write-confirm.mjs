@@ -10,6 +10,7 @@ export const WRITE_TOOL_NAMES = Object.freeze(new Set([
   'add_journal_entry_draft',
   'add_job_order_draft',
   'add_partner',
+  'add_project',
   'update_operation_draft',
 ]));
 
@@ -25,17 +26,23 @@ const TOOL_TITLES = Object.freeze({
   add_journal_entry_draft: '📒 قيد يومية',
   add_job_order_draft: '📋 أمر شغل',
   add_partner: '🤝 شريك جديد',
+  add_project: '🏗️ مشروع جديد',
   update_operation_draft: '✏️ تعديل عملية',
 });
 
 // الترتيب هنا = ترتيب العرض. أي حقل مش هنا بيظهر في الآخر باسمه.
 const FIELD_LABELS = Object.freeze({
   record_identifier: 'العملية',
+  property_name: 'اسم المشروع / العقار', project_code: 'كود المشروع', client_name: 'العميل المالك',
+  unit_type: 'نوع النموذج', unit_area: 'المساحة (م²)',
+  contract_value: 'قيمة التعاقد', estimated_budget: 'الميزانية التقديرية', down_payment: 'الدفعة المقدمة',
+  project_manager: 'مدير المشروع', engineer_in_charge: 'المهندس المسؤول', engineer_phone: 'جوال المهندس',
+  location_address: 'عنوان الموقع', status: 'الحالة', current_stage: 'المرحلة الحالية',
   worker_name: 'العامل', helper_name: 'المساعد', name: 'الاسم', job_role: 'المهنة', partner_type: 'النوع',
   contractor_name: 'المقاول', sub_contractor: 'مقاول الباطن', payee_name: 'المستفيد', executor_type: 'نوع التنفيذ',
   site_ref: 'الفيلا / المشروع', job_order: 'أمر الشغل', job_order_id: 'معرّف أمر الشغل',
   work_item: 'البند', description: 'البيان', main_category: 'التصنيف',
-  work_date: 'التاريخ', exp_date: 'التاريخ', entry_date: 'التاريخ', date: 'التاريخ', start_date: 'تاريخ البدء',
+  work_date: 'التاريخ', exp_date: 'التاريخ', entry_date: 'التاريخ', date: 'التاريخ', start_date: 'تاريخ البدء', end_date: 'تاريخ الانتهاء',
   attendance_value: 'الحضور', skill_level: 'المستوى', tareeha: 'الطريحة', productivity: 'الإنتاجية', unit: 'الوحدة',
   quantity: 'الكمية', assigned_qty: 'الكمية', unit_price: 'سعر الوحدة',
   daily_wage: 'اليومية', helper_wage: 'يومية المساعد', amount: 'المبلغ', total_price: 'الإجمالي', vat_amount: 'الضريبة',

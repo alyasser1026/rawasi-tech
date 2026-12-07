@@ -17,6 +17,7 @@ const TOOL_MARKERS = new Map([
   ['add_journal_entry_draft', 'كان الطلب السابق تسجيل مسودة قيد يومية.'],
   ['add_job_order_draft', 'كان الطلب السابق تسجيل مسودة أمر شغل.'],
   ['add_partner', 'كان الطلب السابق إضافة شريك جديد.'],
+  ['add_project', 'كان الطلب السابق إضافة مشروع جديد.'],
   ['update_operation_draft', 'كان الطلب السابق تعديل عملية مسجلة.'],
   ['write_confirmation', 'عرض البوت ملخص عملية تسجيل وطلب التأكيد بالأزرار. لا تعتبر العملية متسجلة إلا بعد التأكيد.'],
   ['get_villa_and_budget_details', 'كان الطلب السابق استعلامًا عن بيانات وميزانية فيلا أو مشروع. أعد الاستعلام بالأداة عند طلب تحديث.'],
@@ -43,7 +44,7 @@ const isMessageId = id => Number.isSafeInteger(id) && id > 0;
 const ENTITY_FIELDS = Object.freeze([
   ['contractor_name', 'المقاول'], ['new_contractor', 'المقاول'], ['sub_contractor', 'مقاول الباطن'],
   ['worker_name', 'العامل'], ['helper_name', 'المساعد'], ['payee_name', 'المستفيد'], ['name', 'الاسم'],
-  ['site_ref', 'الفيلا/المشروع'], ['new_site_ref', 'الفيلا/المشروع'], ['villa_filter', 'الفيلا/المشروع'],
+  ['site_ref', 'الفيلا/المشروع'], ['new_site_ref', 'الفيلا/المشروع'], ['villa_filter', 'الفيلا/المشروع'], ['property_name', 'الفيلا/المشروع'], ['client_name', 'العميل'],
   ['job_order', 'أمر الشغل'], ['work_item', 'البند'],
   ['date', 'التاريخ'], ['work_date', 'التاريخ'], ['exp_date', 'التاريخ'], ['entry_date', 'التاريخ'],
   ['start_date', 'من'], ['end_date', 'إلى'],
