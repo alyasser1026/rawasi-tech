@@ -918,6 +918,43 @@ export function preflightValidateAndResolveWrites(calls = [], catalog = null) {
         }
       }
     }
+
+    // ─────────────────────────────────────────────
+    // 7. إضافة بند ميزانية تقديرية (add_boq_budget): التحقق من المشروع وعدم تكرار البند
+    // ─────────────────────────────────────────────
+    if (call.name === 'add_boq_budget') {
+      const siteRef = String(args.site_ref || '').replace(/\s+/g, ' ').trim();
+      const workItem = String(args.work_item || '').replace(/\s+/g, ' ').trim();
+      if (!siteRef) {
+        addError(`bgt:proj:empty:${idx}`, 'يرجى تحديد المشروع أو الفيلا لإضافة الميزانية.');
+        continue;
+      }
+      if (!workItem) {
+        addError(`bgt:item:empty:${idx}`, 'يرجى تحديد اسم بند الميزانية.');
+        continue;
+      }
+      const matchedProj = findMatchingProject(projects, siteRef);
+      if (!matchedProj) {
+        addError(
+          `bgt:proj:404:${normalizeArabic(siteRef)}`,
+          `المشروع «${siteRef}» غير مسجل في قاعدة البيانات (projects).${availableVillasHint ? `\n   ← المشاريع المسجلة: ${availableVillasHint}` : ''}`
+        );
+        continue;
+      }
+      args.site_ref = projectLabel(matchedProj);
+
+      // فحص عدم تكرار البند داخل نفس المشروع
+      const normWork = normalizeArabic(workItem);
+      const dupBoq = boqBudget.find(
+        (b) => b.project_id === matchedProj.id && normalizeArabic(b.work_item || '') === normWork
+      );
+      if (dupBoq) {
+        addError(
+          `bgt:dup:${matchedProj.id}:${normWork}`,
+          `البند «${shortBoqLabel(dupBoq.work_item, 42)}» مسجّل بالفعل في ميزانية «${args.site_ref}».`
+        );
+      }
+    }
   }
 
   if (errorMap.size > 0) {

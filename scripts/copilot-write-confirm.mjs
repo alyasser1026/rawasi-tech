@@ -11,6 +11,7 @@ export const WRITE_TOOL_NAMES = Object.freeze(new Set([
   'add_job_order_draft',
   'add_partner',
   'add_project',
+  'add_boq_budget',
   'update_operation_draft',
 ]));
 
@@ -27,6 +28,7 @@ const TOOL_TITLES = Object.freeze({
   add_job_order_draft: '📋 أمر شغل',
   add_partner: '🤝 شريك جديد',
   add_project: '🏗️ مشروع جديد',
+  add_boq_budget: '📊 بند ميزانية ومقايسة',
   update_operation_draft: '✏️ تعديل عملية',
 });
 
@@ -38,6 +40,10 @@ const FIELD_LABELS = Object.freeze({
   contract_value: 'قيمة التعاقد', estimated_budget: 'الميزانية التقديرية', down_payment: 'الدفعة المقدمة',
   project_manager: 'مدير المشروع', engineer_in_charge: 'المهندس المسؤول', engineer_phone: 'جوال المهندس',
   location_address: 'عنوان الموقع', status: 'الحالة', current_stage: 'المرحلة الحالية',
+  contract_quantity: 'الكمية التعاقدية', unit_contract_price: 'سعر الوحدة التعاقدي', retention_percentage: 'نسبة الاستقطاع (%)',
+  estimated_labor_cost: 'ميزانية العمالة', estimated_material_cost: 'ميزانية الخامات',
+  estimated_subcontractor_cost: 'ميزانية مقاول الباطن', estimated_expenses_cost: 'ميزانية المصروفات',
+  sub_category: 'التصنيف الفرعي',
   worker_name: 'العامل', helper_name: 'المساعد', name: 'الاسم', job_role: 'المهنة', partner_type: 'النوع',
   contractor_name: 'المقاول', sub_contractor: 'مقاول الباطن', payee_name: 'المستفيد', executor_type: 'نوع التنفيذ',
   site_ref: 'الفيلا / المشروع', job_order: 'أمر الشغل', job_order_id: 'معرّف أمر الشغل',

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
@@ -41,6 +42,7 @@ import {
   KNOWN_COMPANIES, getActiveCompany, setActiveCompany as _setActiveCompany,
 } from './copilot-bot-settings.mjs';
 import { buildMainMenuMarkup, resolveMenuAction, buildReportFollowUpMarkup, resolveReportAction, BOT_COMMANDS } from './copilot-main-menu.mjs';
+import { buildModelTemplates, formatTemplateDetails } from './copilot-project-templates.mjs';
 import { createAlertStore, createAlertRunner } from './copilot-alerts.mjs';
 import { createReportScheduleStore, createScheduledReportRunner } from './copilot-scheduled-reports.mjs';
 import { hasModulePermission } from './copilot-tool-policy.mjs';
@@ -1853,6 +1855,46 @@ async function processUserPromptWithGemini(userPrompt, actor) {
       };
     }
 
+    // لو المستخدم بعت رسالة سريعة زي «ضيف مشروع فيلا 912 نموذج AM» من غير مساحة ولا تعاقد،
+    // نعرضله قوالب مشابهة من نفس النموذج يختار منها بضغطة واحدة لملء البيانات قبل التأكيد.
+    if (preflight.calls.length === 1 && preflight.calls[0].name === 'add_project') {
+      const projArgs = preflight.calls[0].args || {};
+      const hasModel = typeof projArgs.unit_type === 'string' && projArgs.unit_type.trim().length > 0;
+      const missingKeyData = !projArgs.unit_area && !projArgs.contract_value;
+      if (hasModel && missingKeyData && Array.isArray(catalog.projects) && catalog.projects.length > 0) {
+        const templates = buildModelTemplates(catalog.projects, projArgs.unit_type, 5);
+        if (templates.length > 0) {
+          const tplId = createPendingProjectTemplate({
+            chatId: actor.chatId,
+            userId: actor.userId,
+            companyId: verified.companyId,
+            companyName: verified.companyName || '',
+            call: preflight.calls[0],
+            templates,
+          });
+          const details = templates.map((t, i) => formatTemplateDetails(t, i + 1)).join('\n');
+          const text = [
+            `✨ لقيت ${templates.length} نماذج بيانات مشابهة لنموذج «${projArgs.unit_type}» لمشروع «${projArgs.property_name}»:`,
+            '────────────────────────────',
+            details,
+            '────────────────────────────',
+            'اختار قالب لنسخ المساحة والبيانات المشابهة تلقائياً، أو سجّل بالبيانات المكتوبة فقط:',
+          ].join('\n');
+          const inline_keyboard = [
+            ...templates.map((t, i) => [{ text: t.label, callback_data: `ptpl:${tplId}:${i}` }]),
+            [{ text: '✅ تسجيل بالبيانات المكتوبة فقط', callback_data: `ptpl:${tplId}:raw` }],
+            [{ text: '✖️ إلغاء', callback_data: `ptpl:${tplId}:x` }],
+          ];
+          audit({ event: 'project_template_prompt', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, unitType: projArgs.unit_type });
+          return {
+            text,
+            replyMarkup: { inline_keyboard },
+            memory: { ...memory, toolName: 'project_template_pick', entities: extractEntities(preflight.calls) },
+          };
+        }
+      }
+    }
+
     const entry = pendingWrites.create({ chatId: actor.chatId, userId: actor.userId, companyId: verified.companyId, calls: preflight.calls });
     audit({ event: 'write_proposed', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: preflight.calls.map(c => c.name) });
     return {
@@ -2070,7 +2112,59 @@ async function handleAddPartnerFromContact(actor, fullName, phone, details, mess
   });
 }
 
-async function handleDirectWizardWrite(actor, call, messageId) {
+const pendingProjectTemplates = new Map();
+const PROJECT_TEMPLATE_TTL_MS = 10 * 60 * 1000;
+
+function createPendingProjectTemplate(payload) {
+  const now = Date.now();
+  for (const [k, v] of pendingProjectTemplates.entries()) {
+    if (now - v.createdAt >= PROJECT_TEMPLATE_TTL_MS) pendingProjectTemplates.delete(k);
+  }
+  const id = crypto.randomBytes(8).toString('hex');
+  pendingProjectTemplates.set(id, { ...payload, createdAt: now });
+  return id;
+}
+
+async function loadCompanyProjectTemplates(actor) {
+  try {
+    const verified = await resolveLiveCompanyAccess(actor);
+    if (!verified?.companyId) return [];
+    const tools = createCopilotTools({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: verified.allowServiceRole ? SUPABASE_SERVICE_KEY : SUPABASE_PUBLIC_KEY,
+      accessToken: verified.accessToken,
+      companyId: verified.companyId,
+      detailedReads: true,
+      allowServiceRole: Boolean(verified.allowServiceRole),
+    });
+    const res = await tools.get_project_templates_catalog();
+    return res?.success && Array.isArray(res.projects) ? res.projects : [];
+  } catch {
+    return [];
+  }
+}
+
+async function loadCompanyBudgetCatalog(actor) {
+  try {
+    const verified = await resolveLiveCompanyAccess(actor);
+    if (!verified?.companyId) return null;
+    const tools = createCopilotTools({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: verified.allowServiceRole ? SUPABASE_SERVICE_KEY : SUPABASE_PUBLIC_KEY,
+      accessToken: verified.accessToken,
+      companyId: verified.companyId,
+      detailedReads: true,
+      allowServiceRole: Boolean(verified.allowServiceRole),
+    });
+    const res = await tools.get_budget_templates_catalog();
+    return res?.success ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleDirectWizardWrite(actor, callOrCalls, messageId) {
+  const callsList = Array.isArray(callOrCalls) ? callOrCalls : [callOrCalls];
   const verified = await resolveLiveCompanyAccess(actor);
   if (!verified?.companyId || !Number.isSafeInteger(actor?.userId) || actor.userId <= 0) {
     await sendTelegramMessage(actor.chatId, 'التسجيل من البوت مش متاح بالإعدادات والصلاحيات الحالية.', messageId, {
@@ -2079,8 +2173,9 @@ async function handleDirectWizardWrite(actor, call, messageId) {
     });
     return;
   }
-  if (!isToolAllowed(verified.telegramRole, call.name)) {
-    audit({ event: 'denied_tool', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tool: call.name });
+  const denied = callsList.find((c) => !isToolAllowed(verified.telegramRole, c.name));
+  if (denied) {
+    audit({ event: 'denied_tool', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tool: denied.name });
     await sendTelegramMessage(
       actor.chatId,
       `🔒 التسجيل ده مش متاح لدورك (${ROLES[verified.telegramRole]?.label || 'غير محدد'}).`,
@@ -2106,9 +2201,9 @@ async function handleDirectWizardWrite(actor, call, messageId) {
     catalog = { success: false };
   }
 
-  const preflight = preflightValidateAndResolveWrites([call], catalog);
+  const preflight = preflightValidateAndResolveWrites(callsList, catalog);
   if (!preflight.ok) {
-    audit({ event: 'write_preflight_blocked', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: [call.name] });
+    audit({ event: 'write_preflight_blocked', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: callsList.map((c) => c.name) });
     await sendTelegramMessage(actor.chatId, preflight.warningText, messageId, {
       html: false,
       replyMarkup: { remove_keyboard: true },
@@ -2122,7 +2217,7 @@ async function handleDirectWizardWrite(actor, call, messageId) {
     companyId: verified.companyId,
     calls: preflight.calls,
   });
-  audit({ event: 'write_proposed', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: [call.name] });
+  audit({ event: 'write_proposed', uid: actor.userId, role: verified.telegramRole, chat: actor.chatId, tools: preflight.calls.map((c) => c.name) });
   await sendTelegramMessage(actor.chatId, formatConfirmationText(entry.calls, { companyLabel: verified.companyName || '' }), messageId, {
     html: false,
     replyMarkup: buildConfirmMarkup(entry.id),
@@ -2146,11 +2241,21 @@ async function processTelegramMessage(msg) {
 
   const actorRole = userStore.roleOf(actor.userId);
   const entryText = typeof msg.text === 'string' ? privateCommandText(msg.text) : '';
-  const entry = entryForms.handle(actor, entryText, { canAddProject: actorRole === 'admin' });
+  const needsProjectCatalog = actorRole === 'admin' && entryForms.isProjectFlow(entryText, actor);
+  const needsBudgetCatalog = actorRole === 'admin' && entryForms.isBudgetFlow(entryText, actor);
+  const [companyProjects, budgetCatalog] = await Promise.all([
+    needsProjectCatalog ? loadCompanyProjectTemplates(actor) : Promise.resolve(null),
+    needsBudgetCatalog ? loadCompanyBudgetCatalog(actor) : Promise.resolve(null),
+  ]);
+  const entry = entryForms.handle(actor, entryText, {
+    canAddProject: actorRole === 'admin',
+    companyProjects,
+    budgetCatalog,
+  });
   if (entry) {
-    if (entry.submitCall) {
+    if (entry.submitCalls || entry.submitCall) {
       await sendTelegramMessage(chatId, entry.text, messageId, { html: false, replyMarkup: entry.replyMarkup });
-      await handleDirectWizardWrite(actor, entry.submitCall, messageId);
+      await handleDirectWizardWrite(actor, entry.submitCalls || entry.submitCall, messageId);
       return;
     }
     await sendTelegramMessage(chatId, entry.text, messageId, { html: false, replyMarkup: entry.replyMarkup });
@@ -2916,6 +3021,56 @@ async function handleCallbackQuery(cb) {
     }
     await answerCb('⏳ جارٍ التجهيز...');
     return processTelegramMessage({ chat: cb.message?.chat, from: cb.from, message_id: messageId, text: action.phrase });
+  }
+
+  if (data.startsWith('ptpl:')) {
+    const parts = data.split(':');
+    const tplId = parts[1];
+    const choice = parts[2];
+    const uid = cb.from?.id || 0;
+    const item = pendingProjectTemplates.get(tplId);
+    if (!item || Date.now() - item.createdAt >= PROJECT_TEMPLATE_TTL_MS) {
+      pendingProjectTemplates.delete(tplId);
+      await answerCb('انتهت صلاحية الاختيار — ابعت الطلب تاني');
+      return;
+    }
+    if (item.chatId !== chatId || item.userId !== uid) {
+      await answerCb('الاختيار ده لصاحب الطلب بس');
+      return;
+    }
+    pendingProjectTemplates.delete(tplId);
+    if (choice === 'x') {
+      await answerCb('تم الإلغاء');
+      await editMessage('✖️ تم إلغاء إضافة المشروع.');
+      return;
+    }
+    const baseCall = structuredClone(item.call);
+    let pickedLabel = null;
+    if (choice !== 'raw') {
+      const idx = Number(choice);
+      const tpl = Number.isInteger(idx) ? item.templates[idx] : null;
+      if (!tpl) {
+        await answerCb('خيار غير صالح');
+        return;
+      }
+      // دمج بيانات القالب مع الحفاظ على أي خانة كتبها المستخدم بالفعل
+      baseCall.args = {
+        ...tpl.values,
+        ...baseCall.args,
+      };
+      pickedLabel = tpl.sourceName;
+    }
+    await answerCb(pickedLabel ? `✅ تم نسخ بيانات ${pickedLabel}` : '✅ جاهز للتأكيد');
+    const entry = pendingWrites.create({
+      chatId: item.chatId,
+      userId: item.userId,
+      companyId: item.companyId,
+      calls: [baseCall],
+    });
+    audit({ event: 'write_proposed', uid, role: userStore.roleOf(uid), chat: chatId, tools: ['add_project'] });
+    const note = pickedLabel ? `✨ تم نسخ بيانات «${pickedLabel}» تلقائياً.\n\n` : '';
+    await editMessage(note + formatConfirmationText(entry.calls, { companyLabel: item.companyName || '' }), buildConfirmMarkup(entry.id));
+    return;
   }
 
   if (data.startsWith('menu:')) {

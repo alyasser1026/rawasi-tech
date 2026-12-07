@@ -12,6 +12,12 @@ import {
   getExpenseNetAmount,
   isExpenseEligibleForDailyWorkerAllocation,
 } from '@/lib/dailyWorkerExpenseAllocation';
+import {
+  computeBoqItemFinancials,
+  resolveAuthoritativeProjectBudget,
+  resolveAuthoritativeProjectContract,
+  roundMoney2,
+} from '@/lib/projectBudgetCalculations';
 
 // دالة تطهير النصوص لضمان تطابق البحث في المصروفات
 const normalizeArabic = (str: string) => {
@@ -219,6 +225,7 @@ export function useProjectsLogic() {
     onSuccess: () => {
         setIsBoqModalOpen(false);
         if (selectedProject) loadProjectDetails(selectedProject);
+        void fetchData();
         showToast("تم حفظ البند بنجاح", "success");
     },
     onError: (err: any) => {
@@ -233,7 +240,8 @@ export function useProjectsLogic() {
       },
       onSuccess: () => {
           showToast("تم حذف البند من المقايسة بنجاح", "success");
-          if (selectedProject) loadProjectDetails(selectedProject); 
+          if (selectedProject) loadProjectDetails(selectedProject);
+          void fetchData();
       },
       onError: (err: any) => showToast(`خطأ في الحذف: ${err.message}`, "error")
   });
@@ -356,7 +364,10 @@ export function useProjectsLogic() {
 
          const rawProjectBudget = Number(p.estimated_budget) || 0;
          const boqDashboardBudget = Number(dStats.estimated_budget) || 0;
-         const effectiveBudget = rawProjectBudget > 0 ? rawProjectBudget : boqDashboardBudget;
+         const effectiveBudget = resolveAuthoritativeProjectBudget(boqDashboardBudget, rawProjectBudget);
+         const rawProjectContract = Number(p.contract_value) || 0;
+         const boqDashboardContract = Number(dStats.contract_value) || 0;
+         const effectiveContract = resolveAuthoritativeProjectContract(boqDashboardContract, rawProjectContract);
 
          return {
            ...p,
@@ -364,6 +375,7 @@ export function useProjectsLogic() {
            raw_project_estimated_budget: rawProjectBudget,
            boq_estimated_budget: boqDashboardBudget,
            estimated_budget: effectiveBudget,
+           contract_value: effectiveContract,
            allocated_labor_cost: Math.round((totalAllocatedAbc + Number.EPSILON) * 100) / 100,
            allocated_expenses_cost: Math.round((totalAllocatedAbc + Number.EPSILON) * 100) / 100,
            total_cost: updatedTotalCost,
@@ -436,7 +448,7 @@ export function useProjectsLogic() {
           }
       });
 
-      const round2 = (n: number) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+      const round2 = roundMoney2;
 
       const boqDataWithAllocations = rawBoqData.map((item: any) => {
           if (item.item_type === 'فرعي' || !item.item_type) {
@@ -445,30 +457,28 @@ export function useProjectsLogic() {
                 .filter(
                   (e: any) =>
                     !isExpenseEligibleForDailyWorkerAllocation(e) &&
-                    (String(e.job_order_boq_id) === String(item.id) ||
-                      (item.boq_item_id && String(e.job_order_boq_id) === String(item.boq_item_id)))
+                    (String(e.boq_budget_id) === String(item.id) ||
+                      String(e.job_order_boq_id) === String(item.id) ||
+                      (item.boq_item_id &&
+                        (String(e.boq_budget_id) === String(item.boq_item_id) ||
+                          String(e.job_order_boq_id) === String(item.boq_item_id))))
                 )
                 .reduce((sum: number, e: any) => sum + getExpenseNetAmount(e), 0);
               const subClaimForBoq = Number(item.actual_subcontractor_cost || 0);
               const directPlusSubOnly = round2(directForBoq + subClaimForBoq);
 
-              const totalEstimated =
-                Number(item.estimated_labor_cost || 0) +
-                Number(item.estimated_material_cost || 0) +
-                Number(item.estimated_expenses_cost || 0) +
-                Number(item.estimated_subcontractor_cost || 0);
-              const totalActual =
-                Number(item.actual_labor_cost || 0) +
-                Number(item.actual_material_cost || 0) +
-                directPlusSubOnly +
-                allocated;
-
-              return {
+              const enrichedRow = {
                   ...item,
                   actual_expenses_cost: directPlusSubOnly,
                   allocated_expenses: allocated,
-                  total_budget_variance: round2(totalEstimated - totalActual),
-                  item_net_profit: round2(Number(item.actual_revenue || 0) - totalActual),
+              };
+              const fin = computeBoqItemFinancials(enrichedRow);
+
+              return {
+                  ...enrichedRow,
+                  total_contract_amount: fin.contractAmount,
+                  total_budget_variance: fin.remainingBudget,
+                  item_net_profit: fin.itemNetProfit,
               };
           }
           return item; 
@@ -664,19 +674,28 @@ export function useProjectsLogic() {
 
   const kpis = useMemo(() => {
     if (!selectedProject) return null;
-    const totalContract = Number(selectedProject.contract_value) || 0;
-    const totalEstimatedBudget = Number(selectedProject.estimated_budget) || 0;
-    
+    let boqContractTotal = 0, boqBudgetTotal = 0;
     let totalActualLabor = 0, totalActualMaterial = 0, totalDirectExpenses = 0, totalABCAllocated = 0;
 
-    const leafItems = projectDetails.boq.filter((b: any) => !projectDetails.boq.some((child: any) => child.parent_id === b.id));
+    const leafItems = projectDetails.boq.filter(
+      (b: any) => b.item_type !== 'رئيسي' && !projectDetails.boq.some((child: any) => child.parent_id === b.id)
+    );
     
     leafItems.forEach((item: any) => {
+      const fin = computeBoqItemFinancials(item);
+      boqContractTotal += fin.contractAmount;
+      boqBudgetTotal += fin.totalEstimated;
       totalActualLabor += Number(item.actual_labor_cost || 0);
       totalActualMaterial += Number(item.actual_material_cost || 0);
       totalABCAllocated += Number(item.allocated_expenses || 0);
       totalDirectExpenses += Number(item.actual_expenses_cost || 0);
     });
+
+    const totalContract = resolveAuthoritativeProjectContract(boqContractTotal, selectedProject.contract_value);
+    const totalEstimatedBudget = resolveAuthoritativeProjectBudget(
+      boqBudgetTotal,
+      selectedProject.raw_project_estimated_budget ?? selectedProject.estimated_budget
+    );
 
     const actualCost = totalActualLabor + totalActualMaterial + totalDirectExpenses + totalABCAllocated;
     const totalRevenue = projectDetails.invoices

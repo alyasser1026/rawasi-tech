@@ -1,4 +1,15 @@
 import { getCopilotDate } from './copilot-tool-policy.mjs';
+import {
+  buildFieldSuggestions,
+  buildModelTemplates,
+  formatTemplateDetails,
+} from './copilot-project-templates.mjs';
+import {
+  buildBudgetFieldSuggestions,
+  buildBudgetTemplates,
+  findProjectFromChoice,
+  formatBudgetTemplateDetails,
+} from './copilot-budget-templates.mjs';
 
 const ENTRY_TTL_MS = 20 * 60 * 1000;
 const APP_URL = 'https://rawasi-tech.vercel.app';
@@ -8,6 +19,8 @@ const SKIP = '⏭️ تخطّي';
 const KEEP = '✓ كما هو';
 const DONE = '✓ إنهاء المعاينة';
 const SUBMIT_DIRECT = '✅ تجهيز للتأكيد والحفظ';
+const MANUAL_ENTRY = '✏️ إدخال البيانات يدوياً';
+const EDIT_FIELD = '✏️ تعديل خانة';
 const TODAY = 'اليوم';
 const NO_KEYBOARD = { remove_keyboard: true };
 
@@ -28,18 +41,37 @@ const forms = {
     directSubmitTool: 'add_project',
     fields: [
       { key: 'property_name', label: 'اسم المشروع / الفيلا', prompt: 'اكتب اسم المشروع أو الفيلا (مثال: فيلا 912 أو برج النيل).' },
-      { key: 'client_name', label: 'العميل المالك', prompt: 'اكتب اسم العميل المالك (سيتم ربطه تلقائياً بسجل الشركاء لو مسجل)، أو اختار تخطّي.', optional: true },
-      { key: 'unit_type', label: 'نوع النموذج (Type)', prompt: 'اكتب نوع النموذج مثل AE أو Type A أو فيلا مزدوجة، أو اختار تخطّي.', optional: true },
-      { ...optionalNumber, key: 'unit_area', label: 'المساحة (م²)', prompt: 'اكتب المساحة بالمتر المربع بالأرقام (مثال: 450)، أو اختار تخطّي.', optional: true },
-      { ...optionalNumber, key: 'contract_value', label: 'قيمة التعاقد', prompt: 'اكتب قيمة التعاقد بالأرقام (مثال: 1500000)، أو اختار تخطّي.', optional: true },
-      { ...optionalNumber, key: 'estimated_budget', label: 'الميزانية التقديرية', prompt: 'اكتب الميزانية التقديرية بالأرقام، أو اختار تخطّي.', optional: true },
-      { key: 'project_manager', label: 'مدير المشروع', prompt: 'اكتب اسم مدير المشروع (مثال: م/ كريم)، أو اختار تخطّي.', optional: true },
-      { key: 'engineer_in_charge', label: 'المهندس المسؤول بالموقع', prompt: 'اكتب اسم المهندس المشرف بالموقع، أو اختار تخطّي.', optional: true },
-      { key: 'location_address', label: 'عنوان الموقع', prompt: 'اكتب عنوان أو موقع المشروع، أو اختار تخطّي.', optional: true },
+      { key: 'unit_type', label: 'نوع النموذج (Type)', prompt: 'اختار النموذج من الأزرار أو اكتب نموذج جديد (مثل AM أو AE أو C)، أو اختار تخطّي.', optional: true },
+      { ...optionalNumber, key: 'unit_area', label: 'المساحة (م²)', prompt: 'اختار مساحة مشابهة أو اكتب المساحة بالمتر المربع (مثال: 523.27)، أو اختار تخطّي.', optional: true },
+      { key: 'client_name', label: 'العميل المالك', prompt: 'اختار العميل أو اكتب اسم العميل المالك (يُربط تلقائياً بسجل الشركاء لو مسجل)، أو اختار تخطّي.', optional: true },
+      { ...optionalNumber, key: 'contract_value', label: 'قيمة التعاقد', prompt: 'اختار قيمة مشابهة أو اكتب قيمة التعاقد بالأرقام، أو اختار تخطّي.', optional: true },
+      { key: 'project_manager', label: 'مدير المشروع', prompt: 'اختار مدير المشروع أو اكتب اسمه، أو اختار تخطّي.', optional: true },
+      { key: 'engineer_in_charge', label: 'المهندس المسؤول بالموقع', prompt: 'اختار المهندس المشرف أو اكتب اسمه، أو اختار تخطّي.', optional: true },
+      { key: 'location_address', label: 'عنوان الموقع', prompt: 'اختار الموقع أو اكتب العنوان، أو اختار تخطّي.', optional: true },
       { key: 'status', label: 'حالة المشروع', prompt: 'اختار حالة المشروع (الافتراضي: قيد التنفيذ)، أو اختار تخطّي.', options: ['قيد التنفيذ', 'قيد الدراسة', 'جاري تجهيز الموقع', 'متوقف مؤقتا'], optional: true },
       { key: 'notes', label: 'ملاحظات', prompt: 'اكتب أي ملاحظات إضافية، أو اختار تخطّي.', optional: true },
     ],
-    finish: 'اضغط «✅ تجهيز للتأكيد والحفظ» لعرض كارت التأكيد النهائي وحفظ المشروع مباشرة في قاعدة البيانات.',
+    finish: 'اضغط «✅ تجهيز للتأكيد والحفظ» لعرض كارت التأكيد النهائي، أو «✏️ تعديل خانة» لتغيير أي قيمة.',
+  },
+  budget: {
+    label: 'ميزانية مشروع',
+    path: '/projects',
+    button: 'حفظ بند الميزانية',
+    adminOnly: true,
+    directSubmitTool: 'add_boq_budget',
+    fields: [
+      { key: 'site_ref', label: 'المشروع / الفيلا', prompt: 'اختار المشروع أو الفيلا من الأزرار أو اكتب اسمها (مثال: فيلا 602).' },
+      { key: 'work_item', label: 'البند الهندسي', prompt: 'اختار البند من الأزرار أو اكتب اسم البند (مثال: تأسيس حوائط وأسقف دهان أو أعمال تقفيل مساطر).' },
+      { ...optionalNumber, key: 'contract_quantity', label: 'الكمية التعاقدية', prompt: 'اختار الكمية (مساحة المشروع أو كمية مشابهة) أو اكتبها بالأرقام.', optional: true },
+      { key: 'unit', label: 'وحدة القياس', prompt: 'اختار وحدة القياس أو اكتبها.', options: ['م2', 'مقطوعية', 'متر طولي', 'عدد', 'م3'], optional: true },
+      { ...optionalNumber, key: 'unit_contract_price', label: 'سعر الوحدة التعاقدي', prompt: 'اختار سعر مشابه أو اكتب سعر الوحدة التعاقدي بالأرقام.', optional: true },
+      { ...optionalNumber, key: 'retention_percentage', label: 'نسبة الاستقطاع (%)', prompt: 'اختار نسبة الاستقطاع المئوية أو اكتبها (الافتراضي 10%).', options: ['10', '5', '0'], optional: true },
+      { ...optionalNumber, key: 'estimated_labor_cost', label: 'ميزانية العمالة', prompt: 'اختار قيمة مشابهة أو اكتب تكلفة العمالة التقديرية (أو 0 / تخطّي).', optional: true },
+      { ...optionalNumber, key: 'estimated_material_cost', label: 'ميزانية الخامات', prompt: 'اختار قيمة مشابهة أو اكتب تكلفة الخامات التقديرية (أو 0 / تخطّي).', optional: true },
+      { ...optionalNumber, key: 'estimated_subcontractor_cost', label: 'ميزانية مقاول الباطن', prompt: 'اختار قيمة مشابهة أو اكتب تكلفة مقاول الباطن التقديرية (أو 0 / تخطّي).', optional: true },
+      { ...optionalNumber, key: 'estimated_expenses_cost', label: 'ميزانية المصروفات', prompt: 'اختار قيمة مشابهة أو اكتب تكلفة المصروفات التقديرية (أو 0 / تخطّي).', optional: true },
+    ],
+    finish: 'اضغط «✅ تجهيز للتأكيد والحفظ» لعرض كارت التأكيد النهائي، أو «✏️ تعديل خانة» لتغيير أي قيمة.',
   },
   expense: {
     label: 'مصروف', path: '/expenses', button: 'إضافة مصروف جديد',
@@ -89,17 +121,27 @@ function keyboard(rows) {
   return { keyboard: rows, resize_keyboard: true, one_time_keyboard: true };
 }
 
+function chunkButtons(items, perRow = 2) {
+  const rows = [];
+  for (let i = 0; i < items.length; i += perRow) {
+    rows.push(items.slice(i, i + perRow));
+  }
+  return rows;
+}
+
 function formType(value) {
   if (value === 'يوميه') return 'labor';
   if (['مشروع', 'مشروع جديد', 'فيلا', 'فيلا جديده', 'عقار', 'عقار جديد', 'project'].includes(value)) return 'project';
+  if (['ميزانيه', 'ميزانيه مشروع', 'ميزانيه جديده', 'مقايسه', 'بند ميزانيه', 'budget'].includes(value)) return 'budget';
   return Object.keys(forms).find(key => value === key || value === normalize(forms[key].label) || value === normalize(forms[key].label + ' جديد'));
 }
 
 function startCommand(value) {
   if (value === '/add_project' || value === '/addproject') return 'project';
+  if (value === '/add_budget' || value === '/addbudget') return 'budget';
   const command = value.match(/^\/add(?:\s+(.*))?$/);
   if (command) return command[1] ?? '';
-  return value.match(/^(?:اضافه|اضف|اضيف|ضيف|عاوز اضيف|عايز اضيف)\s+(عمليه|مستند|مصروف|سند قبض|سند صرف|يوميه عامل|يوميه|مشروع|مشروع جديد)$/)?.[1];
+  return value.match(/^(?:اضافه|اضف|اضيف|ضيف|عاوز اضيف|عايز اضيف)\s+(عمليه|مستند|مصروف|سند قبض|سند صرف|يوميه عامل|يوميه|مشروع|مشروع جديد|ميزانيه|ميزانيه مشروع|مقايسه)$/)?.[1];
 }
 
 function readValue(field, input, now) {
@@ -114,13 +156,20 @@ function readValue(field, input, now) {
     return /^\d{1,12}(?:\.\d{1,2})?$/.test(value) && Number(value) > 0 ? Number(value).toFixed(2) : null;
   }
   if (field.type === 'optional_number') {
-    const value = asciiDigits(input).replace(/[,،\s]/g, '').replace('٫', '.');
+    const value = asciiDigits(input).replace(/[,،\s%]/g, '').replace('٫', '.');
     return /^\d{1,12}(?:\.\d{1,2})?$/.test(value) && Number(value) >= 0 ? Number(value) : null;
   }
   if (field.options) {
     const value = normalize(input);
     if (field === voucherMethod && ['كاش', 'نقدي (كاش)'].includes(value)) return 'نقدي';
-    return field.options.find(option => normalize(option) === value) ?? null;
+    const optMatch = field.options.find(option => normalize(option) === value);
+    if (optMatch) return optMatch;
+    // للوحدة في الميزانية نسمح بكتابة أي وحدة مخصصة
+    if (field.key === 'unit') {
+      const custom = input.replace(/\s+/g, ' ').trim();
+      return custom && custom.length <= 40 ? custom : null;
+    }
+    return null;
   }
   const value = input.replace(/\s+/g, ' ').trim();
   return value && value.length <= 200 ? value : null;
@@ -138,36 +187,136 @@ function buildDirectSubmitArgs(form, values) {
       args[field.key] = val;
     }
   }
+  for (const extraKey of [
+    'down_payment', 'engineer_phone', 'current_stage',
+    'main_category', 'sub_category', 'boq_item_id',
+    'tech_count', 'tech_daily_wage', 'tech_days',
+    'helper_count', 'helper_daily_wage', 'helper_days',
+  ]) {
+    const val = values[extraKey];
+    if (val !== null && val !== undefined && val !== '') {
+      args[extraKey] = val;
+    }
+  }
   return args;
+}
+
+function showTemplatePicker(session, notice = '') {
+  const templates = session.templates || [];
+  if (session.type === 'budget') {
+    const targetName = session.values.site_ref || 'المشروع';
+    const modelNote = session.targetProject?.unit_type ? ` (نموذج ${session.targetProject.unit_type})` : '';
+    const details = templates.map((tpl, idx) => formatBudgetTemplateDetails(tpl, idx + 1)).join('\n');
+    const rows = [
+      ...templates.map((tpl) => [tpl.label]),
+      [MANUAL_ENTRY],
+      [BACK, CANCEL],
+    ];
+    return {
+      text: [
+        `${notice}✨ لقيت ${templates.length} قوالب ميزانية مشابهة لـ «${targetName}»${modelNote}:`,
+        '────────────────────────────',
+        details,
+        '────────────────────────────',
+        'اختار 📦 لنسخ كامل بنود ميزانية فيلا مشابهة دفعة واحدة، أو 📋 لنسخ بند واحد وتعديله، أو «✏️ إدخال البيانات يدوياً».',
+      ].join('\n'),
+      replyMarkup: keyboard(rows),
+    };
+  }
+
+  const unitType = session.values.unit_type || '';
+  const details = templates.map((tpl, idx) => formatTemplateDetails(tpl, idx + 1)).join('\n');
+  const rows = [
+    ...templates.map((tpl) => [tpl.label]),
+    [MANUAL_ENTRY],
+    [BACK, CANCEL],
+  ];
+  return {
+    text: [
+      `${notice}✨ لقيت ${templates.length} نماذج بيانات مشابهة لنموذج «${unitType}» في الشركة:`,
+      '────────────────────────────',
+      details,
+      '────────────────────────────',
+      'اختار أي نموذج من الأزرار عشان نملألك المساحة والبيانات تلقائياً (وتقدر تعدل أي خانة بعدها)، أو اختار «✏️ إدخال البيانات يدوياً».',
+    ].join('\n'),
+    replyMarkup: keyboard(rows),
+  };
+}
+
+function showEditFieldPicker(session, notice = '') {
+  const form = forms[session.type];
+  const fields = visibleFields(form, session.values);
+  const titleName = session.values.property_name || session.values.site_ref || form.label;
+  const rows = [
+    ...chunkButtons(fields.map((f) => f.label), 2),
+    [BACK, CANCEL],
+  ];
+  return {
+    text: `${notice}✏️ اختار الخانة اللي عايز تعدّلها في «${titleName}»:`,
+    replyMarkup: keyboard(rows),
+  };
+}
+
+function buildBudgetCalcSummaryLines(values) {
+  const qty = Number(values.contract_quantity || 0);
+  const price = Number(values.unit_contract_price || 0);
+  const totalContract = qty * price;
+  const totalEst =
+    Number(values.estimated_labor_cost || 0) +
+    Number(values.estimated_material_cost || 0) +
+    Number(values.estimated_subcontractor_cost || 0) +
+    Number(values.estimated_expenses_cost || 0);
+  const profit = totalContract - totalEst;
+  const margin = totalContract > 0 ? `${((profit / totalContract) * 100).toFixed(1)}%` : '0%';
+  const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return [
+    '────────────────────────────',
+    `💵 إجمالي التعاقد: ${fmt(totalContract)}`,
+    `💰 إجمالي الميزانية التقديرية: ${fmt(totalEst)}`,
+    `📈 الربح المتوقع: ${fmt(profit)} (هامش ${margin})`,
+  ];
 }
 
 function show(session, notice = '', { canAddProject = true } = {}) {
   if (!session.type) {
     const rows = [
       ['مصروف', 'سند قبض', 'سند صرف'],
-      canAddProject ? ['يومية عامل', 'مشروع جديد'] : ['يومية عامل'],
+      canAddProject ? ['يومية عامل', 'مشروع جديد', 'ميزانية مشروع'] : ['يومية عامل'],
       [CANCEL],
     ];
     return { text: notice + 'اختار نوع العملية عشان تبدأ.', replyMarkup: keyboard(rows) };
   }
 
+  if (session.phase === 'template_pick' && Array.isArray(session.templates) && session.templates.length > 0) {
+    return showTemplatePicker(session, notice);
+  }
+
+  if (session.phase === 'edit_pick') {
+    return showEditFieldPicker(session, notice);
+  }
+
   const form = forms[session.type];
   const fields = visibleFields(form, session.values);
-  const field = fields[session.index];
+  const field = session.phase === 'edit_field'
+    ? fields.find((f) => f.key === session.editFieldKey)
+    : fields[session.index];
+
   if (!field) {
     const rows = fields
-      .filter(item => session.values[item.key] !== null && session.values[item.key] !== undefined)
+      .filter(item => session.values[item.key] !== null && session.values[item.key] !== undefined && session.values[item.key] !== '')
       .map(item => `• ${item.label}: ${session.values[item.key]}`);
     if (form.directSubmitTool) {
+      const icon = session.type === 'budget' ? '📊' : '🏗️';
+      const calcLines = session.type === 'budget' ? buildBudgetCalcSummaryLines(session.values) : [];
       return {
         text: [
-          notice + `🏗️ مراجعة بيانات ${form.label}`,
+          notice + `${icon} مراجعة بيانات ${form.label}`,
           ...rows,
+          ...calcLines,
           '',
           form.finish,
-          'تقدر ترجع لتعديل أي خانة أو تلغي.',
         ].join('\n'),
-        replyMarkup: keyboard([[BACK, SUBMIT_DIRECT], [CANCEL]]),
+        replyMarkup: keyboard([[SUBMIT_DIRECT], [EDIT_FIELD, BACK], [CANCEL]]),
       };
     }
     const allRows = fields.map(item => `• ${item.label}: ${session.values[item.key] ?? '—'}`);
@@ -184,12 +333,34 @@ function show(session, notice = '', { canAddProject = true } = {}) {
   }
 
   const previous = session.values[field.key];
-  const choices = field.options ?? (field.type === 'date' ? [TODAY] : []);
+  let choices = field.options ?? (field.type === 'date' ? [TODAY] : []);
+  if (session.type === 'project' && (!choices || choices.length === 0) && Array.isArray(session.companyProjects) && session.companyProjects.length > 0) {
+    choices = buildFieldSuggestions(session.companyProjects, field.key, session.values.unit_type || '', 6);
+  } else if (session.type === 'budget' && (!choices || choices.length === 0) && session.budgetCatalog) {
+    choices = buildBudgetFieldSuggestions({
+      fieldKey: field.key,
+      targetProject: session.targetProject,
+      workItem: session.values.work_item || '',
+      projects: session.budgetCatalog.projects,
+      boqBudgets: session.budgetCatalog.boqBudgets,
+      boqItems: session.budgetCatalog.boqItems,
+      limit: field.key === 'site_ref' ? 8 : 6,
+    });
+  }
+
+  const perRow =
+    field.key === 'work_item' ? 1
+      : field.key === 'unit_type' || field.type === 'optional_number' || field.key === 'unit' ? 3
+        : 2;
+  const choiceRows = choices.length > 0 ? chunkButtons(choices, perRow) : [];
   const controls = [...(field.optional ? [SKIP] : []), ...(previous ? [KEEP] : []), BACK, CANCEL];
   const suffix = previous ? `\nالقيمة الحالية: ${previous}` : '';
+  const header = session.phase === 'edit_field'
+    ? `${notice}✏️ تعديل: ${field.label}`
+    : `${notice}${form.label} · خطوة ${session.index + 1} من ${fields.length}\n${field.label}`;
   return {
-    text: `${notice}${form.label} · خطوة ${session.index + 1} من ${fields.length}\n${field.label}\n${field.prompt}${suffix}`,
-    replyMarkup: keyboard([...(choices.length ? [choices] : []), controls]),
+    text: `${header}\n${field.prompt}${suffix}`,
+    replyMarkup: keyboard([...choiceRows, controls]),
   };
 }
 
@@ -203,7 +374,45 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
     return true;
   }
 
-  function handle({ chatId, userId }, input = '', { canAddProject = true } = {}) {
+  function hasActiveSession({ chatId, userId }) {
+    return Boolean(active && active.chatId === chatId && active.userId === userId);
+  }
+
+  function isProjectFlow(input = '', actor = null) {
+    if (actor && active && active.chatId === actor.chatId && active.userId === actor.userId && active.type === 'project') {
+      return true;
+    }
+    const v = normalize(String(input || '').trim());
+    if (v === '/add_project' || v === '/addproject') return true;
+    const cmd = startCommand(v);
+    if (cmd !== undefined) {
+      const t = formType(cmd);
+      return t === 'project' || cmd === '';
+    }
+    if (actor && active && active.chatId === actor.chatId && active.userId === actor.userId && !active.type) {
+      return formType(v) === 'project';
+    }
+    return false;
+  }
+
+  function isBudgetFlow(input = '', actor = null) {
+    if (actor && active && active.chatId === actor.chatId && active.userId === actor.userId && active.type === 'budget') {
+      return true;
+    }
+    const v = normalize(String(input || '').trim());
+    if (v === '/add_budget' || v === '/addbudget') return true;
+    const cmd = startCommand(v);
+    if (cmd !== undefined) {
+      const t = formType(cmd);
+      return t === 'budget' || cmd === '';
+    }
+    if (actor && active && active.chatId === actor.chatId && active.userId === actor.userId && !active.type) {
+      return formType(v) === 'budget';
+    }
+    return false;
+  }
+
+  function handle({ chatId, userId }, input = '', { canAddProject = true, companyProjects = null, budgetCatalog = null } = {}) {
     if (!Number.isSafeInteger(chatId) || chatId < 1 || chatId !== userId) return null;
     const text = input.trim();
     const value = normalize(text);
@@ -214,11 +423,11 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
 
     if (['/new', '/reset', '/help', '/start', '/menu'].includes(value) || /^\/ask\s+\S/.test(value)) return null;
     if (text === CANCEL || value === '/cancel') {
-      return { text: clear({ chatId, userId }) ? 'ألغيت خطوات الإدخال.' : 'مفيش عملية مفتوحة. اكتب /add أو /add_project للبدء.', replyMarkup: NO_KEYBOARD };
+      return { text: clear({ chatId, userId }) ? 'ألغيت خطوات الإدخال.' : 'مفيش عملية مفتوحة. اكتب /add أو /add_project أو /add_budget للبدء.', replyMarkup: NO_KEYBOARD };
     }
     if (session && time - session.updatedAt >= ENTRY_TTL_MS) {
       clear({ chatId, userId });
-      if (!starting) return { text: 'انتهت مدة الإدخال. اكتب /add أو /add_project عشان تبدأ من جديد.', replyMarkup: NO_KEYBOARD };
+      if (!starting) return { text: 'انتهت مدة الإدخال. اكتب /add أو /add_project أو /add_budget عشان تبدأ من جديد.', replyMarkup: NO_KEYBOARD };
     } else if (starting && session?.type) {
       return show(session, 'فيه خطوات إدخال مفتوحة حالياً. كمّلها أو اختار «إلغاء» قبل ما تبدأ واحدة جديدة.\n\n', { canAddProject });
     }
@@ -226,31 +435,163 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
     if (starting) {
       const requestedType = formType(command);
       if (requestedType && forms[requestedType]?.adminOnly && !canAddProject) {
-        return { text: '🔒 إضافة المشاريع الجديدة متاحة للمدير فقط.', replyMarkup: NO_KEYBOARD };
+        const msg = requestedType === 'budget'
+          ? '🔒 إضافة ميزانيات المشاريع متاحة للمدير فقط.'
+          : '🔒 إضافة المشاريع الجديدة متاحة للمدير فقط.';
+        return { text: msg, replyMarkup: NO_KEYBOARD };
       }
-      active = { chatId, userId, type: requestedType, index: 0, values: {}, updatedAt: time };
+      active = {
+        chatId,
+        userId,
+        type: requestedType,
+        index: 0,
+        phase: 'field',
+        values: {},
+        templates: [],
+        targetProject: null,
+        editFieldKey: null,
+        companyProjects: Array.isArray(companyProjects) ? companyProjects : [],
+        budgetCatalog: budgetCatalog || null,
+        updatedAt: time,
+      };
       return show(active, '', { canAddProject });
     }
     if (!session) {
-      return [BACK, DONE, SUBMIT_DIRECT, KEEP, SKIP, '/back', '/done', '/skip', '/resume'].includes(text)
-        ? { text: 'مفيش عملية مفتوحة. اكتب /add أو /add_project للبدء.', replyMarkup: NO_KEYBOARD }
+      return [BACK, DONE, SUBMIT_DIRECT, MANUAL_ENTRY, EDIT_FIELD, KEEP, SKIP, '/back', '/done', '/skip', '/resume'].includes(text)
+        ? { text: 'مفيش عملية مفتوحة. اكتب /add أو /add_project أو /add_budget للبدء.', replyMarkup: NO_KEYBOARD }
         : null;
     }
+
     session.updatedAt = time;
+    if (Array.isArray(companyProjects) && companyProjects.length > 0 && (!session.companyProjects || session.companyProjects.length === 0)) {
+      session.companyProjects = companyProjects;
+    }
+    if (budgetCatalog && !session.budgetCatalog) {
+      session.budgetCatalog = budgetCatalog;
+    }
     if (value === '/resume') return show(session, '', { canAddProject });
 
     if (!session.type) {
       const picked = formType(value);
       if (picked && forms[picked]?.adminOnly && !canAddProject) {
         clear({ chatId, userId });
-        return { text: '🔒 إضافة المشاريع الجديدة متاحة للمدير فقط.', replyMarkup: NO_KEYBOARD };
+        const msg = picked === 'budget'
+          ? '🔒 إضافة ميزانيات المشاريع متاحة للمدير فقط.'
+          : '🔒 إضافة المشاريع الجديدة متاحة للمدير فقط.';
+        return { text: msg, replyMarkup: NO_KEYBOARD };
       }
       session.type = picked;
       return show(session, session.type ? '' : 'اختار نوع من القائمة.\n\n', { canAddProject });
     }
 
     const form = forms[session.type];
-    const field = visibleFields(form, session.values)[session.index];
+    const fields = visibleFields(form, session.values);
+
+    // 1) شاشة اختيار قالب مشابه (للنموذج في المشاريع أو للبند/الحزمة في الميزانية)
+    if (session.phase === 'template_pick') {
+      if (text === BACK || value === '/back') {
+        session.phase = 'field';
+        session.templates = [];
+        const backKey = session.type === 'budget' ? 'site_ref' : 'unit_type';
+        session.index = Math.max(0, fields.findIndex((f) => f.key === backKey));
+        return show(session, '', { canAddProject });
+      }
+      if (text === MANUAL_ENTRY || value === 'يدوي' || value === 'يدويا') {
+        session.phase = 'field';
+        session.templates = [];
+        return show(session, 'تمام، هنكمل الإدخال خانة بخانة مع اقتراحات سريعة:\n\n', { canAddProject });
+      }
+      const numPick = Number(asciiDigits(text));
+      const matchedTpl =
+        session.templates.find((t) => t.label === text || normalize(t.label) === value) ||
+        (Number.isInteger(numPick) && numPick >= 1 && numPick <= session.templates.length ? session.templates[numPick - 1] : null);
+      if (!matchedTpl) {
+        return show(session, 'اختار قالب من الأزرار أو اضغط «✏️ إدخال البيانات يدوياً».\n\n', { canAddProject });
+      }
+
+      // حالة حزمة ميزانية كاملة (نسخ عدة بنود من فيلا مشابهة دفعة واحدة)
+      if (session.type === 'budget' && matchedTpl.kind === 'bundle') {
+        const siteRef = session.values.site_ref;
+        const submitCalls = matchedTpl.items.map((itemArgs) => ({
+          name: 'add_boq_budget',
+          args: { site_ref: siteRef, ...itemArgs },
+        }));
+        clear({ chatId, userId });
+        return {
+          text: `⏳ تم تجهيز ${submitCalls.length} بند من ميزانية «${matchedTpl.sourceName}» للعرض والتأكيد...`,
+          replyMarkup: NO_KEYBOARD,
+          submitCalls,
+        };
+      }
+
+      // حالة قالب بند ميزانية فردي
+      if (session.type === 'budget') {
+        const keepSite = session.values.site_ref;
+        session.values = {
+          ...matchedTpl.values,
+          site_ref: keepSite,
+        };
+        session.phase = 'field';
+        session.templates = [];
+        session.index = fields.length;
+        return show(session, `✅ تم نسخ بيانات بند الميزانية من «${matchedTpl.sourceName}»!\n\n`, { canAddProject });
+      }
+
+      // حالة قالب مشروع مشابه
+      const keepName = session.values.property_name;
+      const keepType = session.values.unit_type || matchedTpl.values.unit_type;
+      session.values = {
+        ...matchedTpl.values,
+        property_name: keepName,
+        ...(keepType ? { unit_type: keepType } : {}),
+      };
+      session.phase = 'field';
+      session.templates = [];
+      session.index = fields.length;
+      return show(session, `✅ تم نسخ المساحة والبيانات المشابهة من «${matchedTpl.sourceName}»!\n\n`, { canAddProject });
+    }
+
+    // 2) شاشة اختيار خانة للتعديل من المراجعة النهائية
+    if (session.phase === 'edit_pick') {
+      if (text === BACK || value === '/back') {
+        session.phase = 'field';
+        session.index = fields.length;
+        return show(session, '', { canAddProject });
+      }
+      const pickedField = fields.find((f) => f.label === text || normalize(f.label) === value || f.key === value);
+      if (!pickedField) {
+        return show(session, 'اختار اسم الخانة من الأزرار.\n\n', { canAddProject });
+      }
+      session.phase = 'edit_field';
+      session.editFieldKey = pickedField.key;
+      return show(session, '', { canAddProject });
+    }
+
+    // 3) تعديل خانة واحدة ثم الرجوع مباشرة للمراجعة
+    if (session.phase === 'edit_field') {
+      const targetField = fields.find((f) => f.key === session.editFieldKey);
+      if (!targetField || text === BACK || value === '/back') {
+        session.phase = 'field';
+        session.editFieldKey = null;
+        session.index = fields.length;
+        return show(session, '', { canAddProject });
+      }
+      const skipping = text === SKIP || value === '/skip';
+      if (skipping && !targetField.optional) {
+        return show(session, 'الخانة دي مطلوبة.\n\n', { canAddProject });
+      }
+      const next = skipping ? null : text === KEEP ? session.values[targetField.key] : readValue(targetField, text, time);
+      if (next == null && !skipping) {
+        return show(session, 'اكتب قيمة صحيحة للخانة دي.\n\n', { canAddProject });
+      }
+      session.values[targetField.key] = next;
+      session.phase = 'field';
+      session.editFieldKey = null;
+      session.index = fields.length;
+      return show(session, `✓ تم تحديث «${targetField.label}».\n\n`, { canAddProject });
+    }
+
+    const field = fields[session.index];
     if (text === BACK || value === '/back') {
       if (session.index > 0) session.index--;
       else if (Object.keys(session.values).length === 0) session.type = null;
@@ -258,6 +599,10 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
       return show(session, '', { canAddProject });
     }
     if (!field) {
+      if (form.directSubmitTool && text === EDIT_FIELD) {
+        session.phase = 'edit_pick';
+        return show(session, '', { canAddProject });
+      }
       if (form.directSubmitTool && (text === SUBMIT_DIRECT || text === DONE || value === '/done')) {
         const submitCall = {
           name: form.directSubmitTool,
@@ -277,7 +622,7 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
       return show(
         session,
         form.directSubmitTool
-          ? 'اختار «رجوع» للتعديل أو «✅ تجهيز للتأكيد والحفظ».\n\n'
+          ? 'اختار «✅ تجهيز للتأكيد والحفظ» أو «✏️ تعديل خانة» أو «رجوع».\n\n'
           : 'اختار «رجوع» للتعديل أو «إنهاء المعاينة».\n\n',
         { canAddProject }
       );
@@ -290,15 +635,66 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
     if (text === DONE || text === SUBMIT_DIRECT || (value.startsWith('/') && !skipping)) {
       return show(session, 'كمّل الخانة الحالية، أو اختار رجوع أو إلغاء.\n\n', { canAddProject });
     }
-    const next = skipping ? null : text === KEEP ? previous : readValue(field, text, time);
+    let next = skipping ? null : text === KEEP ? previous : readValue(field, text, time);
     if (next == null && !skipping) return show(session, 'اكتب قيمة صحيحة للخانة دي.\n\n', { canAddProject });
+
+    // لو المستخدم اختار مشروعاً من أزرار الميزانية مثل «فيلا 602 (AM)» -> نطبّعه للاسم الرسمي ونربط targetProject
+    if (session.type === 'budget' && field.key === 'site_ref' && next) {
+      const matched = findProjectFromChoice(session.budgetCatalog?.projects || [], next);
+      if (matched) {
+        session.targetProject = matched;
+        next = matched.Property || matched.project_name || next;
+      } else {
+        session.targetProject = null;
+        next = next.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      }
+    }
+
     if (next !== previous) {
       session.values[field.key] = next;
       for (const dependent of form.fields.filter(item => item.dependsOn === field.key)) delete session.values[dependent.key];
     }
     session.index++;
+
+    // 1) في المشاريع: بعد إدخال نوع النموذج (unit_type) -> اعرض قوالب المشاريع المشابهة
+    if (
+      session.type === 'project' &&
+      field.key === 'unit_type' &&
+      next &&
+      Array.isArray(session.companyProjects) &&
+      session.companyProjects.length > 0
+    ) {
+      const templates = buildModelTemplates(session.companyProjects, next, 6);
+      if (templates.length > 0) {
+        session.templates = templates;
+        session.phase = 'template_pick';
+        return show(session, '', { canAddProject });
+      }
+    }
+
+    // 2) في الميزانية: بعد اختيار المشروع (site_ref) -> اعرض قوالب الميزانية المشابهة (نفس النموذج أولاً!)
+    if (
+      session.type === 'budget' &&
+      field.key === 'site_ref' &&
+      next &&
+      session.budgetCatalog &&
+      Array.isArray(session.budgetCatalog.boqBudgets) &&
+      session.budgetCatalog.boqBudgets.length > 0
+    ) {
+      const templates = buildBudgetTemplates({
+        targetProject: session.targetProject,
+        projects: session.budgetCatalog.projects,
+        boqBudgets: session.budgetCatalog.boqBudgets,
+      });
+      if (templates.length > 0) {
+        session.templates = templates;
+        session.phase = 'template_pick';
+        return show(session, '', { canAddProject });
+      }
+    }
+
     return show(session, '', { canAddProject });
   }
 
-  return { handle, clear };
+  return { handle, clear, hasActiveSession, isProjectFlow, isBudgetFlow };
 }

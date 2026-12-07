@@ -51,7 +51,7 @@ export default function ProjectReportModal({ isOpen, onClose, logic, boqStats, f
     .reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
   const projectBudget = Number(project?.raw_project_estimated_budget ?? project?.estimated_budget ?? 0);
   const boqBudget = Number(boqStats?.totalEstimatedCosts || 0);
-  const approvedBudget = projectBudget > 0 ? projectBudget : boqBudget;
+  const approvedBudget = boqBudget > 0 ? boqBudget : projectBudget;
   const today = new Date().toISOString().split('T')[0];
 
   // حساب إجمالي المصروفات الفعلية لتذييل الجدول

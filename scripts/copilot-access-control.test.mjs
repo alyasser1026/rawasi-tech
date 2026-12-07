@@ -41,10 +41,18 @@ await test('tool allowlists per role', () => {
   assert.equal(isToolAllowed('accountant', 'add_project'), false);
   assert.equal(isToolAllowed('engineer', 'add_project'), false);
   assert.equal(isToolAllowed('viewer', 'add_project'), false);
+  assert.equal(isToolAllowed('admin', 'add_boq_budget'), true);
+  assert.equal(isToolAllowed('accountant', 'add_boq_budget'), false);
+  assert.equal(isToolAllowed('engineer', 'add_boq_budget'), false);
+  assert.equal(isToolAllowed('viewer', 'add_boq_budget'), false);
   assert.equal(canUseCallback('admin', 'menu:add_project'), true);
   assert.equal(canUseCallback('accountant', 'menu:add_project'), false);
   assert.equal(canUseCallback('engineer', 'menu:add_project'), false);
   assert.equal(canUseCallback('viewer', 'menu:add_project'), false);
+  assert.equal(canUseCallback('admin', 'menu:add_budget'), true);
+  assert.equal(canUseCallback('accountant', 'menu:add_budget'), false);
+  assert.equal(canUseCallback('engineer', 'menu:add_budget'), false);
+  assert.equal(canUseCallback('viewer', 'menu:add_budget'), false);
   assert.equal(isToolAllowed('accountant', 'some_future_tool'), false, 'deny by default');
   assert.equal(isToolAllowed('nobody', 'get_labor_daily_logs'), false);
 });

@@ -339,7 +339,7 @@ export function buildEvmAnalysis(
   const totalContractAmount = boqContractAmount > 0 ? boqContractAmount : round2(toNum(project?.contract_value));
   const boqBac = round2(rows.reduce((s, r) => s + r.budgetCost, 0));
   const projectEstimatedBudget = round2(toNum(project?.raw_project_estimated_budget ?? project?.estimated_budget));
-  const bac = projectEstimatedBudget > 0 ? projectEstimatedBudget : boqBac;
+  const bac = boqBac > 0 ? boqBac : projectEstimatedBudget;
   const plannedValue = round2(rows.reduce((s, r) => s + r.plannedValueToDate, 0));
   const earnedValue = round2(rows.reduce((s, r) => s + r.earnedValue, 0));
   const directActualCost = round2(rows.reduce((s, r) => s + r.directActual, 0));

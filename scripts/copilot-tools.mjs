@@ -3235,7 +3235,7 @@ export function createCopilotTools({
       const unitType = cleanStr(rawArgs?.unit_type, 60);
       const unitArea = cleanNum(rawArgs?.unit_area);
       const contractValue = cleanNum(rawArgs?.contract_value) ?? 0;
-      const estimatedBudget = cleanNum(rawArgs?.estimated_budget) ?? 0;
+      const estimatedBudget = 0; // الميزانية التقديرية تُحسب وتُدخل من شاشة المقايسة المخصصة
       const downPayment = cleanNum(rawArgs?.down_payment) ?? 0;
       const projectManager = cleanStr(rawArgs?.project_manager, 100);
       const engineerInCharge = cleanStr(rawArgs?.engineer_in_charge, 100);
@@ -3328,6 +3328,247 @@ export function createCopilotTools({
         };
       } catch (err) {
         return { success: false, error: 'فشل الاتصال بقاعدة البيانات لحفظ المشروع الجديد.' };
+      }
+    },
+
+    // 8.7 إضافة بند ميزانية تقديرية ومقايسة (boq_budget) لمشروع — للمدير فقط
+    async add_boq_budget(rawArgs = {}) {
+      if (!hasDataScope()) return { success: false, error: MISSING_DATA_SCOPE };
+
+      const siteRef = String(rawArgs?.site_ref || '').replace(/\s+/g, ' ').trim();
+      const rawWorkItem = String(rawArgs?.work_item || '').replace(/\s+/g, ' ').trim();
+      if (!siteRef) return { success: false, error: 'يرجى تحديد المشروع أو الفيلا المراد إضافة الميزانية لها.' };
+      if (!rawWorkItem) return { success: false, error: 'يرجى تحديد اسم البند الهندسي المراد إضافته للميزانية.' };
+
+      const cleanStr = (v, max = 180) => {
+        if (typeof v !== 'string') return null;
+        const s = v.replace(/\s+/g, ' ').trim();
+        return s ? s.slice(0, max) : null;
+      };
+      const cleanNum = (v, fallback = 0) => {
+        if (v === null || v === undefined || v === '') return fallback;
+        const n = Number(v);
+        return Number.isFinite(n) && n >= 0 ? n : fallback;
+      };
+
+      // 1) مطابقة المشروع داخل الشركة النشطة
+      const projRes = await fetchScopedRows('projects', {
+        select: 'id,Property,project_name,project_code,status,unit_type,unit_area',
+        limit: '250',
+      });
+      const projects = projRes.ok && Array.isArray(projRes.data) ? projRes.data : [];
+      const projPick = resolveProject(projects, siteRef);
+      const matchedProject = projPick?.match || projects.find(
+        (p) => normalizeArabic(p.Property || p.project_name || '') === normalizeArabic(siteRef)
+      );
+      if (!matchedProject?.id) {
+        return { success: false, error: `المشروع «${siteRef}» غير مسجل في الشركة الحالية.` };
+      }
+      const projectLabelStr = matchedProject.Property || matchedProject.project_name || siteRef;
+
+      // 2) مطابقة البند في دليل boq_items لإكمال boq_item_id والتصنيف والوحدة تلقائياً
+      const [existingBoqRes, boqItemsRes] = await Promise.all([
+        fetchScopedRows('boq_budget', {
+          project_id: 'eq.' + matchedProject.id,
+          select: 'id,item_type,work_item,main_category,sub_category,budget_code,contract_quantity,unit_contract_price,estimated_labor_cost,estimated_material_cost,estimated_subcontractor_cost,estimated_expenses_cost',
+          limit: '300',
+        }),
+        fetchScopedRows('boq_items', {
+          select: 'id,item_code,item_name,main_category,sub_category,unit_of_measure',
+          limit: '500',
+        }),
+      ]);
+
+      const projectBoq = existingBoqRes.ok && Array.isArray(existingBoqRes.data) ? existingBoqRes.data : [];
+      const catalogItems = boqItemsRes.ok && Array.isArray(boqItemsRes.data) ? boqItemsRes.data : [];
+
+      const wantedWorkNorm = normalizeArabic(rawWorkItem);
+      const catalogMatch =
+        (rawArgs?.boq_item_id ? catalogItems.find((b) => b.id === rawArgs.boq_item_id) : null) ||
+        catalogItems.find((b) => normalizeArabic(b.item_name || '') === wantedWorkNorm) ||
+        catalogItems.find((b) => {
+          const arPart = String(b.item_name || '').split(/\s+\/\s+/)[0].trim();
+          const arNorm = normalizeArabic(arPart);
+          return arNorm && (arNorm === wantedWorkNorm || arNorm.includes(wantedWorkNorm) || wantedWorkNorm.includes(arNorm));
+        });
+
+      const workItem = catalogMatch?.item_name || rawWorkItem;
+      const workItemNorm = normalizeArabic(workItem);
+
+      // منع تكرار نفس البند الفرعي داخل نفس المشروع
+      const duplicateItem = projectBoq.find(
+        (b) => b.item_type === 'فرعي' && normalizeArabic(b.work_item || '') === workItemNorm
+      );
+      if (duplicateItem) {
+        return {
+          success: true,
+          already_exists: true,
+          record: {
+            id: duplicateItem.id,
+            budget_code: duplicateItem.budget_code,
+            site_ref: projectLabelStr,
+            work_item: duplicateItem.work_item,
+            contract_quantity: duplicateItem.contract_quantity,
+            unit_contract_price: duplicateItem.unit_contract_price,
+          },
+        };
+      }
+
+      const mainCategory = cleanStr(rawArgs?.main_category, 120) || catalogMatch?.main_category || 'أعمال التشطيبات';
+      const subCategory = cleanStr(rawArgs?.sub_category, 120) || catalogMatch?.sub_category || 'عام';
+      const unit = cleanStr(rawArgs?.unit, 40) || catalogMatch?.unit_of_measure || 'م2';
+      const boqItemId = cleanStr(rawArgs?.boq_item_id, 60) || catalogMatch?.id || null;
+
+      // 3) إيجاد أو إنشاء المرحلة الرئيسية (item_type = 'رئيسي') مثل projects_logic.ts تماماً
+      let parentId = null;
+      const existingPhase = projectBoq.find(
+        (b) =>
+          b.item_type === 'رئيسي' &&
+          (normalizeArabic(b.work_item || '') === normalizeArabic(mainCategory) ||
+            normalizeArabic(b.main_category || '') === normalizeArabic(mainCategory))
+      );
+      if (existingPhase?.id) {
+        parentId = existingPhase.id;
+      } else {
+        try {
+          const phaseRes = await fetchImpl(restBase + 'boq_budget', {
+            method: 'POST',
+            headers: {
+              apikey: supabaseKey,
+              Authorization: 'Bearer ' + authToken,
+              'x-company-id': companyId,
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation',
+            },
+            body: JSON.stringify({
+              project_id: matchedProject.id,
+              Property: projectLabelStr,
+              item_type: 'رئيسي',
+              work_item: mainCategory,
+              main_category: mainCategory,
+              sub_category: 'عام',
+              unit: 'مقطوعية',
+              execution_status: 'لم يتم البدئ',
+              company_id: companyId,
+            }),
+            redirect: 'error',
+            signal: AbortSignal.timeout(12000),
+          });
+          if (phaseRes.ok) {
+            const pData = await phaseRes.json();
+            const createdPhase = Array.isArray(pData) ? pData[0] : pData;
+            parentId = createdPhase?.id || null;
+          }
+        } catch {
+          // continue without parent if phase creation fails
+        }
+      }
+
+      const contractQty = cleanNum(rawArgs?.contract_quantity, 0);
+      const unitPrice = cleanNum(rawArgs?.unit_contract_price, 0);
+      const retentionPct = cleanNum(rawArgs?.retention_percentage, 10);
+      const estLabor = cleanNum(rawArgs?.estimated_labor_cost, 0);
+      const estMaterial = cleanNum(rawArgs?.estimated_material_cost, 0);
+      const estSub = cleanNum(rawArgs?.estimated_subcontractor_cost, 0);
+      const estExpenses = cleanNum(rawArgs?.estimated_expenses_cost, 0);
+      const techCount = cleanNum(rawArgs?.tech_count, 0);
+      const techWage = cleanNum(rawArgs?.tech_daily_wage, 0);
+      const techDays = cleanNum(rawArgs?.tech_days, 0);
+      const helperCount = cleanNum(rawArgs?.helper_count, 0);
+      const helperWage = cleanNum(rawArgs?.helper_daily_wage, 0);
+      const helperDays = cleanNum(rawArgs?.helper_days, 0);
+      const laborDays = Math.max(techDays, helperDays);
+
+      const payload = {
+        project_id: matchedProject.id,
+        parent_id: parentId,
+        Property: projectLabelStr,
+        item_type: 'فرعي',
+        work_item: workItem,
+        unit,
+        contract_quantity: contractQty,
+        unit_contract_price: unitPrice,
+        retention_percentage: retentionPct,
+        tech_count: techCount,
+        tech_daily_wage: techWage,
+        tech_days: techDays,
+        helper_count: helperCount,
+        helper_daily_wage: helperWage,
+        helper_days: helperDays,
+        labor_days: laborDays,
+        estimated_labor_cost: estLabor,
+        subcontractor_rebar_cost: 0,
+        subcontractor_concrete_cost: 0,
+        subcontractor_other_cost: estSub,
+        estimated_subcontractor_cost: estSub,
+        estimated_material_cost: estMaterial,
+        estimated_expenses_cost: estExpenses,
+        main_category: mainCategory,
+        sub_category: subCategory,
+        execution_status: 'لم يتم البدئ',
+        company_id: companyId,
+        ...(boqItemId ? { boq_item_id: boqItemId } : {}),
+      };
+
+      try {
+        const res = await fetchImpl(restBase + 'boq_budget', {
+          method: 'POST',
+          headers: {
+            apikey: supabaseKey,
+            Authorization: 'Bearer ' + authToken,
+            'x-company-id': companyId,
+            'Content-Type': 'application/json',
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify(payload),
+          redirect: 'error',
+          signal: AbortSignal.timeout(12000),
+        });
+
+        if (!res.ok) {
+          return { success: false, error: 'تعذر حفظ بند الميزانية في قاعدة البيانات.' };
+        }
+
+        const data = await res.json();
+        const created = Array.isArray(data) ? data[0] : data;
+        const totalContract = Number((contractQty * unitPrice).toFixed(2));
+        const totalEstimated = Number((estLabor + estMaterial + estSub + estExpenses).toFixed(2));
+        const expectedProfit = Number((totalContract - totalEstimated).toFixed(2));
+
+        const opNumber = registerOperation({
+          operationType: 'boq_budget',
+          recordId: created?.id,
+          recordCode: created?.budget_code || 'BGT',
+          summary: `ميزانية: ${workItem} (${projectLabelStr})`,
+          siteRef: projectLabelStr,
+          amount: totalEstimated,
+        });
+
+        return {
+          success: true,
+          created: true,
+          record: {
+            id: created?.id,
+            budget_code: created?.budget_code || null,
+            site_ref: projectLabelStr,
+            work_item: workItem,
+            main_category: mainCategory,
+            unit,
+            contract_quantity: contractQty,
+            unit_contract_price: unitPrice,
+            total_contract_amount: totalContract,
+            retention_percentage: retentionPct,
+            estimated_labor_cost: estLabor,
+            estimated_material_cost: estMaterial,
+            estimated_subcontractor_cost: estSub,
+            estimated_expenses_cost: estExpenses,
+            total_estimated_budget: totalEstimated,
+            expected_profit: expectedProfit,
+            op_number: opNumber,
+          },
+        };
+      } catch (err) {
+        return { success: false, error: 'فشل الاتصال بقاعدة البيانات لحفظ بند الميزانية.' };
       }
     },
 
@@ -3697,12 +3938,66 @@ export function createCopilotTools({
       };
     },
 
+    async get_budget_templates_catalog() {
+      if (!hasDataScope()) {
+        return { success: false, projects: [], boqBudgets: [], boqItems: [], error: MISSING_DATA_SCOPE };
+      }
+      const [projRes, boqRes, itemsRes] = await Promise.all([
+        fetchScopedRows('projects', {
+          select: 'id,Property,project_name,project_code,unit_type,unit_area,status',
+          order: 'created_at.desc',
+          limit: '250',
+        }),
+        fetchScopedRows('boq_budget', {
+          select: 'id,project_id,Property,item_type,work_item,main_category,sub_category,boq_item_id,unit,contract_quantity,unit_contract_price,retention_percentage,estimated_labor_cost,estimated_material_cost,estimated_subcontractor_cost,estimated_expenses_cost,tech_count,tech_daily_wage,tech_days,helper_count,helper_daily_wage,helper_days',
+          order: 'created_at.desc',
+          limit: '500',
+        }),
+        fetchScopedRows('boq_items', {
+          select: 'id,item_code,item_name,main_category,sub_category,unit_of_measure',
+          order: 'item_code.asc',
+          limit: '400',
+        }),
+      ]);
+      if (!projRes.ok || !boqRes.ok) {
+        return { success: false, projects: [], boqBudgets: [], boqItems: [], error: SOURCE_UNAVAILABLE };
+      }
+      return {
+        success: true,
+        projects: Array.isArray(projRes.data) ? projRes.data : [],
+        boqBudgets: Array.isArray(boqRes.data) ? boqRes.data : [],
+        boqItems: itemsRes.ok && Array.isArray(itemsRes.data) ? itemsRes.data : [],
+      };
+    },
+
+    async get_project_templates_catalog() {
+      if (!hasDataScope()) {
+        return { success: false, projects: [], error: MISSING_DATA_SCOPE };
+      }
+      const projRes = await fetchScopedRows('projects', {
+        select: 'id,Property,project_name,project_code,unit_type,unit_area,client_name,contract_value,estimated_budget,down_payment,project_manager,engineer_in_charge,engineer_phone,location_address,status,current_stage',
+        order: 'created_at.desc',
+        limit: '250',
+      });
+      if (!projRes.ok) {
+        return { success: false, projects: [], error: SOURCE_UNAVAILABLE };
+      }
+      return {
+        success: true,
+        projects: Array.isArray(projRes.data) ? projRes.data : [],
+      };
+    },
+
     async get_write_preflight_catalog() {
       if (!hasDataScope()) {
         return { success: false, error: MISSING_DATA_SCOPE };
       }
       const [projRes, partRes, boqRes, joRes, accRes, expRes, matRes, logRes] = await Promise.all([
-        fetchScopedRows('projects', { select: 'id,Property,project_name,project_code,status', limit: '200' }),
+        fetchScopedRows('projects', {
+          select: 'id,Property,project_name,project_code,unit_type,unit_area,client_name,contract_value,estimated_budget,down_payment,project_manager,engineer_in_charge,engineer_phone,location_address,status,current_stage',
+          order: 'created_at.desc',
+          limit: '250',
+        }),
         fetchScopedRows('partners', { select: 'id,name,partner_type,code,job_role,phone,is_active', limit: '500' }),
         fetchScopedRows('boq_budget', { select: 'id,work_item,unit,project_id,boq_item_id,budget_code', limit: '500' }),
         fetchScopedRows('job_orders', { select: 'id,order_number,project_id,boq_budget_id,status,contractor_id,executor_type,notes', limit: '300' }),

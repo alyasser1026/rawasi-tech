@@ -6,6 +6,7 @@ import RawasiSmartTable from '@/components/rawasismarttable';
 import BoqFormModal from './BoqFormModal';
 import ProjectReportModal from './ProjectReportModal'; 
 import { Pencil, Trash2, Plus, Printer, ClipboardList } from 'lucide-react';
+import { computeBoqItemFinancials } from '@/lib/projectBudgetCalculations';
 
 // دالة تطهير النصوص خارج المكون لمنع الـ Loop وتنظيف الكلمات
 const normalizeArabic = (str: string) => {
@@ -31,11 +32,12 @@ export default function BoqTab({ logic, setDeleteAlert }: { logic: any, setDelet
       mains.forEach((main: any) => {
           const subs = boqList.filter((sub: any) => sub.parent_id === main.id);
           if (subs.length > 0) {
-            // تجميع القيم المالية للبنود الفرعية داخل المرحلة الرئيسية تلقائياً
+            // تجميع القيم المالية للبنود الفرعية داخل المرحلة الرئيسية تلقائياً (مع الاحتفاظ بالصف الأصلي للتعديل)
             const rolledUpMain = {
               ...main,
+              _rawRow: main,
               is_parent_phase: true,
-              total_contract_amount: subs.reduce((sum: number, s: any) => sum + Number(s.total_contract_amount || 0), 0),
+              total_contract_amount: subs.reduce((sum: number, s: any) => sum + computeBoqItemFinancials(s).contractAmount, 0),
               estimated_labor_cost: subs.reduce((sum: number, s: any) => sum + Number(s.estimated_labor_cost || 0), 0),
               estimated_subcontractor_cost: subs.reduce((sum: number, s: any) => sum + Number(s.estimated_subcontractor_cost || 0), 0),
               estimated_material_cost: subs.reduce((sum: number, s: any) => sum + Number(s.estimated_material_cost || 0), 0),
@@ -44,9 +46,9 @@ export default function BoqTab({ logic, setDeleteAlert }: { logic: any, setDelet
               actual_material_cost: subs.reduce((sum: number, s: any) => sum + Number(s.actual_material_cost || 0), 0),
               actual_expenses_cost: subs.reduce((sum: number, s: any) => sum + Number(s.actual_expenses_cost || 0), 0),
               allocated_expenses: subs.reduce((sum: number, s: any) => sum + Number(s.allocated_expenses || 0), 0),
-              total_budget_variance: subs.reduce((sum: number, s: any) => sum + Number(s.total_budget_variance || 0), 0),
+              total_budget_variance: subs.reduce((sum: number, s: any) => sum + computeBoqItemFinancials(s).remainingBudget, 0),
               actual_retention_amount: subs.reduce((sum: number, s: any) => sum + Number(s.actual_retention_amount || 0), 0),
-              item_net_profit: subs.reduce((sum: number, s: any) => sum + Number(s.item_net_profit || 0), 0),
+              item_net_profit: subs.reduce((sum: number, s: any) => sum + computeBoqItemFinancials(s).itemNetProfit, 0),
               subs_count: subs.length,
             };
             result.push(rolledUpMain);
@@ -225,9 +227,9 @@ export default function BoqTab({ logic, setDeleteAlert }: { logic: any, setDelet
     { 
         header: 'المتبقي من الميزانية', 
         render: (row: any) => {
-            const budget = Number(row.estimated_labor_cost || 0) + Number(row.estimated_subcontractor_cost || 0) + Number(row.estimated_material_cost || 0) + Number(row.estimated_expenses_cost || 0);
-            const actualTotal = Number(row.actual_labor_cost || 0) + Number(row.actual_material_cost || 0) + Number(row.actual_expenses_cost || 0);
-            const remaining = budget - actualTotal;
+            const fin = computeBoqItemFinancials(row);
+            const actualTotal = fin.totalActual;
+            const remaining = fin.remainingBudget;
             const isMain = row.item_type === 'رئيسي' || row.is_parent_phase;
 
             if (actualTotal === 0) {
@@ -266,10 +268,11 @@ export default function BoqTab({ logic, setDeleteAlert }: { logic: any, setDelet
     { 
         header: 'صافي ربح البند', 
         render: (row: any) => {
-            const netProfit = Number(row.item_net_profit || 0);
-            const totalContract = Number(row.total_contract_amount || 0);
+            const fin = computeBoqItemFinancials(row);
+            const netProfit = row.is_parent_phase ? Number(row.item_net_profit || 0) : fin.itemNetProfit;
+            const totalContract = fin.contractAmount;
             const isLoss = netProfit < 0;
-            const actualTotal = Number(row.actual_labor_cost || 0) + Number(row.actual_material_cost || 0) + Number(row.actual_expenses_cost || 0);
+            const actualTotal = fin.totalActual;
             const margin = totalContract > 0 ? ((netProfit / totalContract) * 100).toFixed(1) : '0.0';
             const isMain = row.item_type === 'رئيسي' || row.is_parent_phase;
 
@@ -326,7 +329,7 @@ export default function BoqTab({ logic, setDeleteAlert }: { logic: any, setDelet
         header: 'الإجراءات',
         render: (row: any) => (
             <div style={{ display: 'flex', gap: '0.625rem', justifyContent: 'center' }}>
-                <SecureAction module="boqbudget" action="edit"><button onClick={() => { logic.setCurrentBoqRecord(row); logic.setIsBoqModalOpen(true); }} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-lg)' }} title="تعديل البند"><Pencil size={14} aria-hidden="true" /></button></SecureAction>
+                <SecureAction module="boqbudget" action="edit"><button onClick={() => { const raw = row._rawRow || row; const { _rawRow: _drop, is_parent_phase: _p, subs_count: _sc, ...cleanRow } = raw; logic.setCurrentBoqRecord(cleanRow); logic.setIsBoqModalOpen(true); }} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-lg)' }} title="تعديل البند"><Pencil size={14} aria-hidden="true" /></button></SecureAction>
                 <SecureAction module="boqbudget" action="delete"><button onClick={() => { setDeleteAlert({ isOpen: true, type: 'boq', id: row.id, title: 'حذف بند مقايسة', message: `هل أنت متأكد من حذف البند "${row.work_item}"؟` }); }} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-lg)', opacity: 0.8 }} title="حذف البند"><Trash2 size={14} aria-hidden="true" /></button></SecureAction>
             </div>
         )

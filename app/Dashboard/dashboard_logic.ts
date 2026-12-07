@@ -4,6 +4,7 @@ import { useCompany } from '@/lib/CompanyContext';
 import { isLegacyDashboardFetchEnabled } from '@/lib/dashboard-flags';
 import { formatCurrency } from '@/lib/helpers';
 import { fetchPaginatedData, runWithConcurrency } from '@/lib/supabase-pagination';
+import { resolveJobOrderTargetBudget } from '@/lib/projectBudgetCalculations';
 
 // 🚀 دالة البلدوزر السريعة لسحب البيانات الضخمة (1000 صف ثم 1000 صف بدون تكرار)
 const fetchAllForDashboard = async (
@@ -39,7 +40,7 @@ export const useDashboardLogic = () => {
       // 1. 📡 سحب كافة البيانات بتزامن مضبوط (مع دعم مفتاح التراجع الفوري legacyMode)
       const [
         expenses, invoices, labor, payments, receipts, projects,
-        journalLines, accounts, subClaims, materialReceipts, jobOrders, materialIssueLines
+        journalLines, accounts, subClaims, materialReceipts, jobOrders, materialIssueLines, boqBudgets
       ] = await runWithConcurrency([
         () => fetchAllForDashboard('expenses', 'total_price, is_posted, main_category, job_order_id'),
         () => fetchAllForDashboard('invoices', 'total_amount, status'),
@@ -51,8 +52,9 @@ export const useDashboardLogic = () => {
         () => fetchAllForDashboard('accounts', 'id, account_type'),
         () => fetchAllForDashboard('sub_claims', 'net_amount, is_posted, status'),
         () => fetchAllForDashboard('material_receipts', 'total_amount, is_posted, status'),
-        () => fetchAllForDashboard('job_orders', 'id, order_number, assigned_qty, unit_price'),
-        () => fetchAllForDashboard('material_issue_lines', 'total_price, job_order_id')
+        () => fetchAllForDashboard('job_orders', 'id, order_number, boq_budget_id, assigned_qty, unit_price'),
+        () => fetchAllForDashboard('material_issue_lines', 'total_price, job_order_id'),
+        () => fetchAllForDashboard('boq_budget', 'id, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost')
       ], legacyMode ? 4 : 6);
 
       // --- 🏗️ تحليل حالات المشاريع والفلل ---
@@ -172,8 +174,12 @@ export const useDashboardLogic = () => {
         .slice(0, 5);
 
       // --- 📊 أداء أوامر الشغل (الميزانية مقابل الفعلي) ---
+      const boqBudgetMap = new Map<string, any>(
+        (boqBudgets || []).map((b: any) => [String(b.id), b])
+      );
       const jobOrdersPerformance = jobOrders.map(jo => {
-         const budget = (Number(jo.assigned_qty) || 0) * (Number(jo.unit_price) || 0);
+         const linkedBoq = jo.boq_budget_id ? boqBudgetMap.get(String(jo.boq_budget_id)) : null;
+         const budget = resolveJobOrderTargetBudget(jo, linkedBoq);
          const joExpenses = expenses.filter(e => e.job_order_id === jo.id).reduce((sum, e) => sum + Number(e.total_price || 0), 0);
          const joLabor = labor.filter(l => l.job_order_id === jo.id).reduce((sum, l) => sum + (Number(l.daily_wage || 0) * Number(l.attendance_value || 1)), 0);
          const joSubClaims = subClaims.filter(s => s.job_order_id === jo.id || (Array.isArray(s.job_order_ids) && s.job_order_ids.includes(jo.id))).reduce((sum, s) => sum + Number(s.net_amount || 0), 0);

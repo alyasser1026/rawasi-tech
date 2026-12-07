@@ -15,11 +15,11 @@ let seq = 0;
 const ids = () => (++seq).toString(16).padStart(16, '0');
 
 await test('write tool classification', () => {
-  for (const n of ['add_labor_daily_log_draft', 'add_expense_draft', 'add_payment_voucher_draft', 'add_journal_entry_draft', 'add_job_order_draft', 'add_partner', 'add_project', 'update_operation_draft']) {
+  for (const n of ['add_labor_daily_log_draft', 'add_expense_draft', 'add_payment_voucher_draft', 'add_journal_entry_draft', 'add_job_order_draft', 'add_partner', 'add_project', 'add_boq_budget', 'update_operation_draft']) {
     assert.ok(isWriteCall({ name: n }), n);
   }
   for (const n of ['get_daily_comprehensive_report', 'get_labor_daily_logs', 'switch_company', 'get_proactive_alert_data']) assert.equal(isWriteCall({ name: n }), false, n);
-  assert.equal(WRITE_TOOL_NAMES.size, 8);
+  assert.equal(WRITE_TOOL_NAMES.size, 9);
 });
 
 await test('nothing executes on create; confirm once only (double press)', () => {

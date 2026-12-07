@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { useToast } from '@/lib/toast-context'; 
 import SmartCombo from '@/components/SmartCombo'; 
 import { Plus, Trash2, Users } from 'lucide-react';
+import { computeBoqItemFinancials, resolveBoqEstimatedUnitCost } from '@/lib/projectBudgetCalculations';
 
 export default function JobOrderModal({ isOpen, onClose, record, setRecord, onSave, isSaving }: any) {
     const { showToast } = useToast(); 
@@ -64,19 +65,42 @@ export default function JobOrderModal({ isOpen, onClose, record, setRecord, onSa
         }
     }, [isOpen, record?.id]);
 
-    // 🚀 2. جلب بنود المقايسة ديناميكياً بناءً على المشروع المختار
+    // 🚀 2. جلب بنود المقايسة ديناميكياً بناءً على المشروع المختار مع إجمالي الميزانية التقديرية لكل بند
     useEffect(() => {
         const fetchBoqItems = async () => {
             if (!record?.project_id) {
                 setBoqItems([]);
                 return;
             }
-            const { data } = await supabase
-                .from('boq_budget_distinct')
-                .select('id, work_item, unit, contract_quantity, unit_contract_price')
-                .eq('project_id', record.project_id);
-                
-            if (data) setBoqItems(data);
+            const [{ data: distinctRows }, { data: budgetRows }] = await Promise.all([
+                supabase
+                    .from('boq_budget_distinct')
+                    .select('id, work_item, unit, contract_quantity, unit_contract_price')
+                    .eq('project_id', record.project_id),
+                supabase
+                    .from('boq_budget')
+                    .select('id, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost, total_contract_amount')
+                    .eq('project_id', record.project_id)
+            ]);
+
+            if (distinctRows) {
+                const budgetById = new Map<string, any>(
+                    (budgetRows || []).map((b: any) => [String(b.id), b])
+                );
+                setBoqItems(
+                    distinctRows.map((row: any) => {
+                        const budget = budgetById.get(String(row.id)) || {};
+                        return {
+                            ...row,
+                            estimated_labor_cost: budget.estimated_labor_cost ?? 0,
+                            estimated_material_cost: budget.estimated_material_cost ?? 0,
+                            estimated_subcontractor_cost: budget.estimated_subcontractor_cost ?? 0,
+                            estimated_expenses_cost: budget.estimated_expenses_cost ?? 0,
+                            total_contract_amount: budget.total_contract_amount ?? 0
+                        };
+                    })
+                );
+            }
         };
 
         if (isOpen) fetchBoqItems();
@@ -101,8 +125,12 @@ export default function JobOrderModal({ isOpen, onClose, record, setRecord, onSa
 
     if (!isOpen || !mounted) return null;
 
-    // حساب الإجمالي اللحظي
+    // حساب الإجمالي اللحظي وإجمالي الميزانية التقديرية للبند المربوط
     const totalAmount = Number(record.assigned_qty || 0) * Number(record.unit_price || 0);
+    const selectedBoqItem = boqItems.find((b) => String(b.id) === String(record.boq_budget_id)) || record.boq_budget || null;
+    const selectedBoqEstimatedBudget = selectedBoqItem
+        ? computeBoqItemFinancials(selectedBoqItem).totalEstimated
+        : 0;
 
     const modalContent = (
         <div className="warm-portal-overlay-fullscreen" onClick={onClose}>
@@ -202,7 +230,7 @@ export default function JobOrderModal({ isOpen, onClose, record, setRecord, onSa
                                     const executionType = record.executor_type || 'تنفيذ ذاتي';
                                     if (executionType === 'تنفيذ ذاتي') {
                                         updates.assigned_qty = selectedBoq.contract_quantity || 0;
-                                        updates.unit_price = selectedBoq.unit_contract_price || 0;
+                                        updates.unit_price = resolveBoqEstimatedUnitCost(selectedBoq);
                                     } else {
                                         updates.assigned_qty = selectedBoq.contract_quantity || 0;
                                         updates.unit_price = ''; // Reset price for manual entry
@@ -232,7 +260,7 @@ export default function JobOrderModal({ isOpen, onClose, record, setRecord, onSa
                                     if (selectedBoq) {
                                         if (newType === 'تنفيذ ذاتي') {
                                             updates.assigned_qty = selectedBoq.contract_quantity || 0;
-                                            updates.unit_price = selectedBoq.unit_contract_price || 0;
+                                            updates.unit_price = resolveBoqEstimatedUnitCost(selectedBoq);
                                         } else {
                                             updates.assigned_qty = selectedBoq.contract_quantity || 0;
                                             updates.unit_price = ''; // Reset price for manual entry
@@ -448,8 +476,12 @@ export default function JobOrderModal({ isOpen, onClose, record, setRecord, onSa
                         <div style={{ fontSize: 'var(--fs-xs)', color: '#94a3b8', fontWeight: 800 }}>سعر الوحدة ({currencySymbol()})</div>
                         <div style={{ fontSize: 'var(--fs-xl)', fontWeight: 900 }}>{formatCurrency(record.unit_price || 0)}</div>
                     </div>
+                    <div style={{ background: 'rgba(14, 165, 233, 0.14)', padding: '0.9375rem', borderRadius: '16px', border: '1px solid rgba(56, 189, 248, 0.35)' }}>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: '#7dd3fc', fontWeight: 900 }}>إجمالي ميزانية البند المربوط</div>
+                        <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 900, color: '#38bdf8' }}>{formatCurrency(selectedBoqEstimatedBudget)}</div>
+                    </div>
                     <div style={{ background: `linear-gradient(135deg, ${THEME.accent}40, transparent)`, padding: '0.9375rem', borderRadius: '16px', border: `1px solid ${THEME.accent}80`, boxShadow: `0 0 20px ${THEME.accent}20` }}>
-                        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 900, color: THEME.accentLight }}>التكلفة التقديرية للأمر</div>
+                        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 900, color: THEME.accentLight }}>قيمة الأمر (الكمية × السعر)</div>
                         <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 900, color: '#ffffff', textShadow: '0 2px 10px rgba(0,0,0,0.5)' }}>{formatCurrency(totalAmount)}</div>
                     </div>
                 </div>

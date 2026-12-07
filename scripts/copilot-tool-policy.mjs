@@ -24,6 +24,7 @@ const ADD_JOURNAL = 'add_journal_entry_draft';
 const ADD_JOB_ORDER = 'add_job_order_draft';
 const ADD_PARTNER = 'add_partner';
 const ADD_PROJECT = 'add_project';
+const ADD_BOQ_BUDGET = 'add_boq_budget';
 const UPDATE_OPERATION = 'update_operation_draft';
 const QUERY = 'query_company_data';
 const WEBSITE = 'get_public_website_info';
@@ -310,7 +311,6 @@ function getToolArgs(name, supplied, now) {
     const endDate = supplied.end_date !== undefined ? resolveDateToken(String(supplied.end_date), now) : null;
     const unitArea = posNum(supplied.unit_area);
     const contractValue = posNum(supplied.contract_value);
-    const estimatedBudget = posNum(supplied.estimated_budget);
     const downPayment = posNum(supplied.down_payment);
     return {
       property_name: propertyName,
@@ -319,7 +319,6 @@ function getToolArgs(name, supplied, now) {
       ...(safeText(supplied.unit_type, 60) ? { unit_type: safeText(supplied.unit_type, 60) } : {}),
       ...(unitArea !== null ? { unit_area: unitArea } : {}),
       ...(contractValue !== null ? { contract_value: contractValue } : {}),
-      ...(estimatedBudget !== null ? { estimated_budget: estimatedBudget } : {}),
       ...(downPayment !== null ? { down_payment: downPayment } : {}),
       ...(safeText(supplied.project_manager, 100) ? { project_manager: safeText(supplied.project_manager, 100) } : {}),
       ...(safeText(supplied.engineer_in_charge, 100) ? { engineer_in_charge: safeText(supplied.engineer_in_charge, 100) } : {}),
@@ -330,6 +329,47 @@ function getToolArgs(name, supplied, now) {
       ...(safeText(supplied.status, 60) ? { status: safeText(supplied.status, 60) } : {}),
       ...(safeText(supplied.current_stage, 80) ? { current_stage: safeText(supplied.current_stage, 80) } : {}),
       ...(safeText(supplied.notes, 500) ? { notes: safeText(supplied.notes, 500) } : {}),
+    };
+  }
+
+  if (name === ADD_BOQ_BUDGET) {
+    const siteRef = safeText(supplied.site_ref, 120);
+    const workItem = safeText(supplied.work_item, 180);
+    if (!siteRef || !workItem) return null;
+    const nonNeg = (v) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null);
+    const contractQuantity = nonNeg(supplied.contract_quantity);
+    const unitContractPrice = nonNeg(supplied.unit_contract_price);
+    const retentionPercentage = nonNeg(supplied.retention_percentage);
+    const estLabor = nonNeg(supplied.estimated_labor_cost);
+    const estMaterial = nonNeg(supplied.estimated_material_cost);
+    const estSub = nonNeg(supplied.estimated_subcontractor_cost);
+    const estExp = nonNeg(supplied.estimated_expenses_cost);
+    const techCount = nonNeg(supplied.tech_count);
+    const techWage = nonNeg(supplied.tech_daily_wage);
+    const techDays = nonNeg(supplied.tech_days);
+    const helperCount = nonNeg(supplied.helper_count);
+    const helperWage = nonNeg(supplied.helper_daily_wage);
+    const helperDays = nonNeg(supplied.helper_days);
+    return {
+      site_ref: siteRef,
+      work_item: workItem,
+      ...(safeText(supplied.unit, 40) ? { unit: safeText(supplied.unit, 40) } : {}),
+      ...(safeText(supplied.main_category, 120) ? { main_category: safeText(supplied.main_category, 120) } : {}),
+      ...(safeText(supplied.sub_category, 120) ? { sub_category: safeText(supplied.sub_category, 120) } : {}),
+      ...(safeText(supplied.boq_item_id, 60) ? { boq_item_id: safeText(supplied.boq_item_id, 60) } : {}),
+      ...(contractQuantity !== null ? { contract_quantity: contractQuantity } : {}),
+      ...(unitContractPrice !== null ? { unit_contract_price: unitContractPrice } : {}),
+      ...(retentionPercentage !== null ? { retention_percentage: retentionPercentage } : {}),
+      ...(estLabor !== null ? { estimated_labor_cost: estLabor } : {}),
+      ...(estMaterial !== null ? { estimated_material_cost: estMaterial } : {}),
+      ...(estSub !== null ? { estimated_subcontractor_cost: estSub } : {}),
+      ...(estExp !== null ? { estimated_expenses_cost: estExp } : {}),
+      ...(techCount !== null ? { tech_count: techCount } : {}),
+      ...(techWage !== null ? { tech_daily_wage: techWage } : {}),
+      ...(techDays !== null ? { tech_days: techDays } : {}),
+      ...(helperCount !== null ? { helper_count: helperCount } : {}),
+      ...(helperWage !== null ? { helper_daily_wage: helperWage } : {}),
+      ...(helperDays !== null ? { helper_days: helperDays } : {}),
     };
   }
 
@@ -1143,6 +1183,51 @@ function formatAddProjectReply(result, companyLabel, cur = 'ر.س') {
   ].filter(Boolean).join('\n');
 }
 
+function formatAddBoqBudgetReply(result, companyLabel, cur = 'ر.س') {
+  const s = getBotSettings();
+  const isMozza = Boolean(s.mozzaModeEnabled);
+  const pet = s.mozzaNickname || 'يا محاميحو';
+  const addr = isMozza ? pet : 'يا باشمهندس';
+  const rec = result.record || {};
+  const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+  if (result.already_exists) {
+    return [
+      `⚠️ تنبيه ${addr}!`,
+      `بند الميزانية «${rec.work_item || '—'}» مسجّل بالفعل في «${rec.site_ref || '—'}» (${companyLabel}).`,
+      rec.budget_code ? `• الكود: ${rec.budget_code}` : null,
+    ].filter(Boolean).join('\n');
+  }
+
+  const opTag = rec.op_number ? `#${rec.op_number}` : (rec.budget_code || '#');
+  const intro = isMozza
+    ? `💖 من عيوني ${pet}! سجلتلك بند الميزانية في مقايسة المشروع | العملية رقم [${opTag}]:`
+    : `✅ تم تسجيل بند الميزانية التقديرية بنجاح ${addr} | العملية رقم [${opTag}]:`;
+
+  const margin = rec.total_contract_amount > 0
+    ? `${((rec.expected_profit / rec.total_contract_amount) * 100).toFixed(1)}%`
+    : '0%';
+
+  return [
+    intro,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `🏢 الشركة: ${companyLabel}`,
+    `🏗️ المشروع: ${rec.site_ref || '—'}`,
+    rec.budget_code ? `🔢 كود الميزانية: ${rec.budget_code}` : null,
+    `📦 البند: ${rec.work_item || '—'}`,
+    `📐 الكمية: ${fmt(rec.contract_quantity)} ${rec.unit || ''} × ${fmt(rec.unit_contract_price)} ${cur} = ${fmt(rec.total_contract_amount)} ${cur}`,
+    rec.retention_percentage ? `🔒 الاستقطاع: ${rec.retention_percentage}%` : null,
+    `💰 التكاليف التقديرية (الإجمالي: ${fmt(rec.total_estimated_budget)} ${cur}):`,
+    rec.estimated_labor_cost ? `   • عمالة: ${fmt(rec.estimated_labor_cost)} ${cur}` : null,
+    rec.estimated_material_cost ? `   • خامات: ${fmt(rec.estimated_material_cost)} ${cur}` : null,
+    rec.estimated_subcontractor_cost ? `   • مقاول باطن: ${fmt(rec.estimated_subcontractor_cost)} ${cur}` : null,
+    rec.estimated_expenses_cost ? `   • مصروفات: ${fmt(rec.estimated_expenses_cost)} ${cur}` : null,
+    `📈 الربح المتوقع: ${fmt(rec.expected_profit)} ${cur} (هامش ${margin})`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `⚡ البند متاح الآن في مقايسة المشروع (/projects) وجاهز لربط أوامر الشغل واليوميات.`,
+  ].filter(Boolean).join('\n');
+}
+
 function formatUpdateOperationReply(result, companyLabel) {
   const u = result.updated || {};
   const opTag = u.op_number ? `#${u.op_number}` : (u.reference || '#');
@@ -1305,6 +1390,9 @@ export async function runEnabledCopilotTool(call, tools, access, now = new Date(
   }
   if (name === ADD_PROJECT) {
     return formatAddProjectReply(result, companyLabel, cur);
+  }
+  if (name === ADD_BOQ_BUDGET) {
+    return formatAddBoqBudgetReply(result, companyLabel, cur);
   }
   if (name === UPDATE_OPERATION) {
     return formatUpdateOperationReply(result, companyLabel);

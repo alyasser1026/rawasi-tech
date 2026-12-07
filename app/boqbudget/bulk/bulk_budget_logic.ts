@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import toast from 'react-hot-toast';
+import { resolveBoqEstimatedUnitCost } from '@/lib/projectBudgetCalculations';
 
 export function useBulkBudgetLogic() {
   const [types, setTypes] = useState<string[]>([]);
@@ -178,7 +179,7 @@ export function useBulkBudgetLogic() {
       if (inserts.length > 0) {
         const { data: inserted, error: insertError } = await supabase.from('boq_budget')
           .insert(inserts)
-          .select('id, contract_quantity, unit_contract_price');
+          .select('id, contract_quantity, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost');
         if (insertError) throw insertError;
         if (inserted) savedData = [...savedData, ...inserted];
       }
@@ -186,20 +187,29 @@ export function useBulkBudgetLogic() {
       if (updates.length > 0) {
         const { data: updated, error: updateError } = await supabase.from('boq_budget')
           .upsert(updates, { onConflict: 'id' })
-          .select('id, contract_quantity, unit_contract_price');
+          .select('id, contract_quantity, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost');
         if (updateError) throw updateError;
         if (updated) savedData = [...savedData, ...updated];
       }
 
-      // Update linked Job Orders
+      // تحديث الكمية المسندة على أوامر الشغل المربوطة، وسعر التكلفة التقديري لأوامر التنفيذ الذاتي فقط (بدون الكتابة فوق سعر مقاول الباطن بسعر التعاقد)
       if (savedData && savedData.length > 0) {
         for (const b of savedData) {
+          const estimatedUnitCost = resolveBoqEstimatedUnitCost(b);
           await supabase.from('job_orders')
-            .update({ 
-              assigned_qty: b.contract_quantity, 
-              unit_price: b.unit_contract_price 
+            .update({
+              assigned_qty: b.contract_quantity,
+              unit_price: estimatedUnitCost
             })
-            .eq('boq_budget_id', b.id);
+            .eq('boq_budget_id', b.id)
+            .eq('executor_type', 'تنفيذ ذاتي');
+
+          await supabase.from('job_orders')
+            .update({
+              assigned_qty: b.contract_quantity
+            })
+            .eq('boq_budget_id', b.id)
+            .neq('executor_type', 'تنفيذ ذاتي');
         }
       }
       toast.success("تم تطبيق التعديلات على جميع الفلل وتحديث أوامر الشغل بنجاح");

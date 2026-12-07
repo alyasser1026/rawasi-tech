@@ -52,10 +52,15 @@ export default function BoqFormModal({ isOpen, onClose, record, setRecord, onSav
     const totalTechBudget = totalTechDaily * (effectiveTechDays > 0 ? effectiveTechDays : (techCount > 0 ? 1 : 0));
     const totalHelperBudget = totalHelperDaily * (effectiveHelperDays > 0 ? effectiveHelperDays : (helperCount > 0 ? 1 : 0));
 
-    // 🤝 حسابات عقود مقاولي الباطن
+    // 🤝 حسابات عقود مقاولي الباطن (مع الحفاظ على القيمة المجمعة لو أُدخلت بدون تفصيل)
     const rebarSubcontractor = Number(record.subcontractor_rebar_cost || 0);
     const concreteSubcontractor = Number(record.subcontractor_concrete_cost || 0);
-    const otherSubcontractor = Number(record.subcontractor_other_cost || 0);
+    const rawOtherSubcontractor = Number(record.subcontractor_other_cost || 0);
+    const fallbackSubcontractor =
+      rebarSubcontractor === 0 && concreteSubcontractor === 0 && rawOtherSubcontractor === 0
+        ? Number(record.estimated_subcontractor_cost || 0)
+        : 0;
+    const otherSubcontractor = rawOtherSubcontractor || fallbackSubcontractor;
     const totalSubcontractors = rebarSubcontractor + concreteSubcontractor + otherSubcontractor;
 
     // 💰 حسابات الميزانية الإجمالية والأرباح اللحظية
@@ -90,12 +95,11 @@ export default function BoqFormModal({ isOpen, onClose, record, setRecord, onSav
         const tDays = Number(next.tech_days ?? fallbackDays);
         const hDays = Number(next.helper_days ?? fallbackDays);
 
-        const techSubtotal = (tc * tw) * (tDays > 0 ? tDays : 1);
-        const helperSubtotal = (hc * hw) * (hDays > 0 ? hDays : 1);
+        const techSubtotal = (tc * tw) * (tDays > 0 ? tDays : (tc > 0 && tw > 0 ? 1 : 0));
+        const helperSubtotal = (hc * hw) * (hDays > 0 ? hDays : (hc > 0 && hw > 0 ? 1 : 0));
 
-        if ((tc * tw) + (hc * hw) > 0) {
-            next.estimated_labor_cost = techSubtotal + helperSubtotal;
-        }
+        // دائماً نحدّث ميزانية العمالة من الحاسبة عند تعديل العدد/الأيام/اليومية (حتى لو أصبحت 0)
+        next.estimated_labor_cost = techSubtotal + helperSubtotal;
         setRecord(next);
     };
 
@@ -118,15 +122,16 @@ export default function BoqFormModal({ isOpen, onClose, record, setRecord, onSav
             return notify("تاريخ البداية لا يمكن أن يكون بعد تاريخ النهاية!");
         }
 
-        // التأكد من حفظ المجاميع المحسوبة وأيام الفنيين والمساعدين
+        // التأكد من حفظ المجاميع المحسوبة وأيام الفنيين والمساعدين بدون مسح قيمة مقاول الباطن
         const finalRecord = {
             ...record,
             tech_days: Number(record.tech_days ?? effectiveTechDays ?? 0),
             helper_days: Number(record.helper_days ?? effectiveHelperDays ?? 0),
             labor_days: Number(record.labor_days || Math.max(effectiveTechDays, effectiveHelperDays) || 0),
             retention_percentage: Number(record.retention_percentage ?? 0),
+            subcontractor_other_cost: otherSubcontractor,
             estimated_subcontractor_cost: totalSubcontractors,
-            estimated_labor_cost: Number(record.estimated_labor_cost || (totalTechBudget + totalHelperBudget) || 0)
+            estimated_labor_cost: Number(record.estimated_labor_cost ?? (totalTechBudget + totalHelperBudget)) || 0
         };
 
         onSave(finalRecord);
@@ -414,7 +419,7 @@ export default function BoqFormModal({ isOpen, onClose, record, setRecord, onSav
                             <div style={{ background: '#ffffff', padding: '0.75rem', borderRadius: '10px', border: '1px solid #f3e8ff' }}>
                                 <label style={{ fontSize: 'var(--fs-xs)', fontWeight: 900, color: '#6b21a8', display: 'block', marginBottom: '0.375rem' }}>عقود مقاولي بنود أخرى</label>
                                 <input type="number" step="any" min="0" dir="ltr" style={{ ...numInputStyle, width: '100%', padding: '0.625rem', borderRadius: '8px', border: '1px solid #d8b4fe', outline: 'none', color: '#6b21a8' }}
-                                       value={record.subcontractor_other_cost || ''} onChange={e => handleSubcontractorChange({ subcontractor_other_cost: e.target.value })} placeholder="0.00" />
+                                       value={otherSubcontractor || ''} onChange={e => handleSubcontractorChange({ subcontractor_other_cost: e.target.value })} placeholder="0.00" />
                             </div>
                         </div>
                     </div>

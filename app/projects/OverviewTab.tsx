@@ -2,6 +2,11 @@ import React, { useMemo } from 'react';
 import { THEME } from '@/lib/theme';
 import { formatCurrency } from '@/lib/helpers';
 import { KpiCard, ProgressBar } from './SharedUI';
+import {
+  computeBoqItemFinancials,
+  resolveAuthoritativeProjectBudget,
+  resolveAuthoritativeProjectContract,
+} from '@/lib/projectBudgetCalculations';
 
 export default function OverviewTab({ logic }: { logic: any }) {
   const { kpis, projectDetails } = logic;
@@ -18,35 +23,22 @@ export default function OverviewTab({ logic }: { logic: any }) {
     let totalAllocatedABC = 0; // 🎯 المتغير السحري لجمع مصروفات ABC
 
     boqList.forEach((item: any) => {
-      const hasChildren = boqList.some((child: any) => child.parent_id === item.id);
-      if (!hasChildren) {
-        // سحب المصاريف الموزعة اللي جهزناها في اللوجيك
-        const allocated = Number(item.allocated_expenses || 0);
-        totalAllocatedABC += allocated;
-
-        totalContract += Number(item.total_contract_amount || 0);
-        totalBudget += (
-          Number(item.estimated_labor_cost || 0) +
-          Number(item.estimated_material_cost || 0) +
-          Number(item.estimated_expenses_cost || 0) +
-          Number(item.estimated_subcontractor_cost || 0)
-        );
-        
-        // التكلفة الفعلية + التكاليف الموزعة
-        totalActualCost += (Number(item.actual_labor_cost || 0) + Number(item.actual_material_cost || 0) + Number(item.actual_expenses_cost || 0)) + allocated;
-        
+      const isParent = item.item_type === 'رئيسي' || boqList.some((child: any) => child.parent_id === item.id);
+      if (!isParent) {
+        const fin = computeBoqItemFinancials(item);
+        totalAllocatedABC += fin.allocatedAbc;
+        totalContract += fin.contractAmount;
+        totalBudget += fin.totalEstimated;
+        totalActualCost += fin.totalActual;
         totalRetention += Number(item.actual_retention_amount || 0);
-        
-        // الأرباح مخصوم منها التكاليف الموزعة أوتوماتيك في اللوجيك، فهنا نجمع مباشرة
-        totalNetProfit += Number(item.item_net_profit || 0);
-        totalVariance += Number(item.total_budget_variance || 0);
-        
+        totalNetProfit += fin.itemNetProfit;
+        totalVariance += fin.remainingBudget;
         totalVillaRevenue += Number(item.actual_revenue || 0);
       }
     });
 
     const effectiveRevenue = totalVillaRevenue || Number(kpis?.totalRevenue || 0);
-    const effectiveContract = totalContract || Number(kpis?.totalContract || 0);
+    const effectiveContract = resolveAuthoritativeProjectContract(totalContract, kpis?.totalContract);
     const financialProgress = effectiveContract > 0 ? (effectiveRevenue / effectiveContract) * 100 : 0;
     const profitMargin = effectiveContract > 0 ? ((totalNetProfit / effectiveContract) * 100).toFixed(1) : "0.0";
 
@@ -56,7 +48,7 @@ export default function OverviewTab({ logic }: { logic: any }) {
       kpis?.totalEstimatedBudget ??
       0
     );
-    const approvedBudget = projectBudget > 0 ? projectBudget : totalBudget;
+    const approvedBudget = resolveAuthoritativeProjectBudget(totalBudget, projectBudget);
     const effectiveActualCost = totalActualCost || Number(kpis?.actualCost || 0);
     const effectiveVariance = approvedBudget > 0 ? (approvedBudget - effectiveActualCost) : totalVariance;
 

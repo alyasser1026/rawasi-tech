@@ -19,6 +19,7 @@ import { printReportElement } from '@/lib/printReportElement';
 import { buildDocumentFileName } from '@/lib/documentFileName';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { fetchDailyWorkerExpenseAllocations } from '@/lib/dailyWorkerExpenseAllocation';
+import { resolveJobOrderTargetBudget } from '@/lib/projectBudgetCalculations';
 
 export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) {
     const [activeTab, setActiveTab] = useState('الكل');
@@ -196,15 +197,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             subClaimsTotal -
             penaltiesTotal;
 
-        const boqBudget =
-            Number(jobOrder?.boq_total_budget || 0) ||
-            (
-                Number(jobOrder?.boq_budget?.estimated_labor_cost || 0) +
-                Number(jobOrder?.boq_budget?.estimated_material_cost || 0) +
-                Number(jobOrder?.boq_budget?.estimated_expenses_cost || 0) +
-                Number(jobOrder?.boq_budget?.estimated_subcontractor_cost || 0)
-            ) ||
-            (Number(jobOrder?.assigned_qty || 1) * Number(jobOrder?.unit_price || 0));
+        const boqBudget = resolveJobOrderTargetBudget(jobOrder);
 
         const budgetRemaining = boqBudget - totalActualCost;
         const netCashFlow = totalCollectedRevenue - totalActualCost;

@@ -261,9 +261,6 @@ function parseProjectAttributes(segment, now) {
   const contract = takePattern(/(?:و?(?:قيمة\s*التعاقد|قيمه\s*التعاقد|قيمة\s*العقد|قيمه\s*العقد|التعاقد|تعاقد|العقد)\s*[:=]?\s*)(\d[\d,]*(?:\.\d+)?)\s*(?:ريال|ر\.س|جنيه|ج\.م)?/iu, (m) => Number(m[1].replace(/,/g, '')));
   if (Number.isFinite(contract) && contract > 0) attrs.contract_value = contract;
 
-  const budget = takePattern(/(?:و?(?:الميزانية\s*التقديرية|الميزانيه\s*التقديريه|الميزانية|الميزانيه|ميزانية|ميزانيه)\s*[:=]?\s*)(\d[\d,]*(?:\.\d+)?)\s*(?:ريال|ر\.س|جنيه|ج\.م)?/iu, (m) => Number(m[1].replace(/,/g, '')));
-  if (Number.isFinite(budget) && budget > 0) attrs.estimated_budget = budget;
-
   const down = takePattern(/(?:و?(?:الدفعة\s*المقدمة|الدفعه\s*المقدمه|دفعة\s*مقدمة|دفعه\s*مقدمه|مقدم)\s*[:=]?\s*)(\d[\d,]*(?:\.\d+)?)\s*(?:ريال|ر\.س|جنيه|ج\.م)?/iu, (m) => Number(m[1].replace(/,/g, '')));
   if (Number.isFinite(down) && down > 0) attrs.down_payment = down;
 

@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchAllSupabaseData } from '@/lib/helpers';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { fetchDailyWorkerExpenseAllocations } from '@/lib/dailyWorkerExpenseAllocation';
+import { resolveJobOrderTargetBudget, roundMoney2 } from '@/lib/projectBudgetCalculations';
 
 export function useJobOrdersLogic() {
     const { showToast } = useToast(); 
@@ -44,7 +45,7 @@ export function useJobOrdersLogic() {
                     *, 
                     projects:project_id(project_name, Property), 
                     partners!job_orders_contractor_id_fkey(name), 
-                    boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price),
+                    boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost),
                     contractor_assignments:contractor_assignments!contractor_assignments_job_order_id_fkey(
                         id,
                         contractor_id,
@@ -63,7 +64,7 @@ export function useJobOrdersLogic() {
                     *, 
                     projects:project_id(project_name, Property), 
                     partners!job_orders_contractor_id_fkey(name), 
-                    boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price)
+                    boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost)
                 `, 'created_at', false) || [];
 
                 try {
@@ -203,15 +204,21 @@ export function useJobOrdersLogic() {
             });
             const assignedContractors = Array.from(assignedContractorsMap.values());
             const itemProgress = computeJobOrderProgressAndTimeline(jo, baseJobOrders);
+            const linkedBoqBudget = resolveJobOrderTargetBudget(jo);
+            const finalEffectiveCost = roundMoney2(effectiveCost + subPaidTotal);
 
             return { 
                 ...jo, 
                 ...perf,
+                boq_total_budget: linkedBoqBudget, // إجمالي الميزانية التقديرية لبند المقايسة المربوط (وليس مبلغ التعاقد)
+                target_budget: linkedBoqBudget,
+                total_profit_or_loss: roundMoney2(linkedBoqBudget - finalEffectiveCost),
                 item_progress: itemProgress,
                 assigned_contractors: assignedContractors,
                 subcontractor_paid: subPaidTotal, // المبالغ النقدية للمقاول بعد التوزيع الدقيق للفيلا
                 total_allocated_overhead: totalAllocatedOverhead, // المصروفات العامة المحملة على أمر الشغل
-                final_effective_cost: effectiveCost + subPaidTotal // إجمالي المنصرف الحقيقي متضمناً العمالة والمقاول
+                effective_cost_with_overhead: roundMoney2(effectiveCost),
+                final_effective_cost: finalEffectiveCost // إجمالي المنصرف الحقيقي متضمناً العمالة والمقاول
             }; 
         });
     }, [baseJobOrders, joPerformance, generalAllocations]);
@@ -264,9 +271,9 @@ export function useJobOrdersLogic() {
 
             let matchesFinancial = true;
             if (financialFilter) {
-                const targetBudget = Number(jo.boq_budget?.total_price || jo.boq_total_budget || 0); 
+                const targetBudget = resolveJobOrderTargetBudget(jo); 
                 const finalCost = Number(jo.final_effective_cost || 0);
-                const calculatedProfit = targetBudget - finalCost;
+                const calculatedProfit = roundMoney2(targetBudget - finalCost);
 
                 if (financialFilter === 'رابح' && (calculatedProfit <= 0 || targetBudget === 0)) matchesFinancial = false;
                 if (financialFilter === 'خاسر' && calculatedProfit >= 0) matchesFinancial = false;

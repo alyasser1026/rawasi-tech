@@ -18,6 +18,7 @@ import JobOrderLedgerModal from './JobOrderLedgerModal';
 import LoadingScreen from '@/components/LoadingScreen';
 import { HardHat, Handshake, Activity, CircleCheck, CirclePause, ClipboardList, Building2, BookOpen, Edit3, CheckCircle2, Clock } from 'lucide-react';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
+import { resolveJobOrderTargetBudget, roundMoney2 } from '@/lib/projectBudgetCalculations';
 import KpiStrip from '@/components/KpiStrip';
 import PhiIcon from '@/components/PhiIcon';
 
@@ -213,11 +214,14 @@ export default function JobOrdersPage() {
                     ? `${contractorNames.join(' + ')} (${contractorNames.length} مقاولين)`
                     : (contractorNames[0] || row.partners?.name || 'غير محدد'));
               
-              const targetBudget = Number(row.boq_budget?.total_price || row.boq_total_budget || 0); 
-              const materialsAndExpenses = Number(row.effective_cost || 0); 
+              const targetBudget = resolveJobOrderTargetBudget(row); 
+              const materialsAndExpenses = Number(
+                row.effective_cost_with_overhead ??
+                  (Number(row.effective_cost || 0) + Number(row.total_allocated_overhead || 0))
+              ); 
               const subcontractorPaid = Number(row.subcontractor_paid || 0); 
-              const finalCost = row.executor_type === 'مقاول باطن' ? materialsAndExpenses + subcontractorPaid : materialsAndExpenses;
-              const calculatedProfit = targetBudget - finalCost;
+              const finalCost = roundMoney2(row.executor_type === 'مقاول باطن' ? materialsAndExpenses + subcontractorPaid : materialsAndExpenses);
+              const calculatedProfit = roundMoney2(targetBudget - finalCost);
               
               let usagePercent = targetBudget > 0 ? (finalCost / targetBudget) * 100 : 0;
               let progressColor = usagePercent > 95 ? '#ef4444' : (usagePercent > 80 ? '#f59e0b' : '#10b981');
