@@ -11,6 +11,47 @@ const toNum = (v: unknown): number => {
 export const roundMoney2 = (n: number): number =>
   Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 
+/**
+ * يستخرج المسمى الوظيفي المعتمد للعامل مع إعطاء الأولوية المطلقة
+ * لـ partners.job_role المسجل في قائمة الشركاء قبل skill_level على حركة اليومية.
+ */
+export function resolveAuthoritativeWorkerRole(
+  partnerJobRole?: unknown,
+  logSkillLevel?: unknown
+): string {
+  const cleanPartner = String(partnerJobRole || '').trim();
+  if (cleanPartner && cleanPartner !== 'بدون مسمى وظيفي') {
+    return cleanPartner;
+  }
+  const cleanLog = String(logSkillLevel || '').trim();
+  if (cleanLog && cleanLog !== 'بدون مسمى وظيفي') {
+    return cleanLog;
+  }
+  return cleanPartner || cleanLog || '';
+}
+
+/**
+ * يحدد هل العامل يُصنّف ضمن (العمال / المساعدين) أم (الفنيين / الصنايعية)
+ * اعتماداً على المسمى الوظيفي في قائمة الشركاء (partners.job_role) أولاً.
+ */
+export function isHelperOrGeneralWorkerRole(
+  partnerJobRole?: unknown,
+  logSkillLevel?: unknown,
+  workerCode?: unknown
+): boolean {
+  const codeText = String(workerCode || '').trim().toUpperCase();
+  if (codeText.startsWith('HLP-')) return true;
+
+  const role = resolveAuthoritativeWorkerRole(partnerJobRole, logSkillLevel);
+  if (!role) return false;
+
+  if (role.includes('مساعد')) return true;
+  if (/^(عامل|عامل\s+عادي|عامل\s+يومية|عامل\s+نظافة|مناول|شيال|عتال)$/u.test(role)) {
+    return true;
+  }
+  return false;
+}
+
 export interface ComputedBoqItemFinancials {
   contractAmount: number;
   totalEstimated: number;

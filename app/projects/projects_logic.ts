@@ -14,8 +14,10 @@ import {
 } from '@/lib/dailyWorkerExpenseAllocation';
 import {
   computeBoqItemFinancials,
+  isHelperOrGeneralWorkerRole,
   resolveAuthoritativeProjectBudget,
   resolveAuthoritativeProjectContract,
+  resolveAuthoritativeWorkerRole,
   roundMoney2,
 } from '@/lib/projectBudgetCalculations';
 
@@ -496,17 +498,15 @@ export function useProjectsLogic() {
           return item;
       });
 
-      const isHelperRole = (l: any) => {
-          const roleText = `${l.skill_level || ''} ${l.partner_job_role || ''}`.trim();
-          const codeText = String(l.worker_code || '').toUpperCase();
-          return roleText.includes('مساعد') || roleText.includes('عامل عادي') || codeText.startsWith('HLP-');
-      };
+      const isHelperRole = (l: any) =>
+          isHelperOrGeneralWorkerRole(l.partner_job_role, l.skill_level, l.worker_code);
 
       const synthesizedLaborLogs = rawLaborLogsData.map((l: any) => {
           const days = Number(l.attendance_value ?? 1);
           const wage = Number(l.daily_wage ?? 0);
           const totalAmount = days * wage;
           const isHelper = isHelperRole(l);
+          const displayRole = resolveAuthoritativeWorkerRole(l.partner_job_role, l.skill_level) || (isHelper ? 'مساعد' : 'فني');
           const dateStr = l.work_date ? String(l.work_date).split('T')[0] : '';
           return {
               ...l,
@@ -522,7 +522,7 @@ export function useProjectsLogic() {
               worker_role_type: isHelper ? 'helper' : 'tech',
               worker_category_label: isHelper ? 'يومية مساعدين' : 'يومية فنيين',
               main_category: isHelper ? 'أجور يومية المساعدين' : 'أجور يومية الفنيين',
-              description: `${l.worker_name || 'عامل'} (${l.skill_level || (isHelper ? 'مساعد' : 'فني')}) — ${days} يوم × ${wage} ${currencySymbol()}`,
+              description: `${l.worker_name || 'عامل'} (${displayRole}) — ${days} يوم × ${wage} ${currencySymbol()}`,
               payee_name: l.worker_name,
               payment_method: l.is_posted ? 'مرحل' : 'يومية ميدانية'
           };

@@ -1,4 +1,5 @@
 import { buildMilestoneSchedule, localToday, toDateStr, type ScheduleSummary } from './milestoneSchedule.ts';
+import { isHelperOrGeneralWorkerRole } from './projectBudgetCalculations.ts';
 
 export type ProjectVoucherKind = 'custody' | 'sub_claim' | 'expense' | 'advance' | 'labor_wage' | 'other';
 
@@ -31,9 +32,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function isHelperWorker(row: any): boolean {
   if (row?.is_helper === true || row?.worker_role_type === 'helper') return true;
   if (row?.is_helper === false || row?.worker_role_type === 'tech') return false;
-  const roleText = `${row?.skill_level || ''} ${row?.partner_job_role || ''}`.trim();
-  const codeText = String(row?.worker_code || '').toUpperCase();
-  return roleText.includes('مساعد') || roleText.includes('عامل عادي') || codeText.startsWith('HLP-');
+  return isHelperOrGeneralWorkerRole(row?.partner_job_role, row?.skill_level, row?.worker_code);
 }
 
 export function classifyProjectVoucher(v: any = {}, partner?: any, debitAccount?: any): ProjectVoucherKind {

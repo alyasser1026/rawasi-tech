@@ -21,6 +21,8 @@ import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { fetchDailyWorkerExpenseAllocations } from '@/lib/dailyWorkerExpenseAllocation';
 import {
     computeJobOrderBudgetComparison,
+    isHelperOrGeneralWorkerRole,
+    resolveAuthoritativeWorkerRole,
     resolveJobOrderTargetBudget,
     type JobOrderBudgetComparisonRow
 } from '@/lib/projectBudgetCalculations';
@@ -42,12 +44,42 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             setLoading(true);
             const targetId = jobOrder.id || jobOrder.job_order_id;
 
-            // 1. جلب السجل الموحد لأمر الشغل من الفيو
-            const { data: ledger } = await supabase
-                .from('job_order_ledger_view')
-                .select('*')
-                .eq('job_order_id', targetId)
-                .order('trans_date', { ascending: false });
+            // 1. جلب السجل الموحد لأمر الشغل من الفيو + سحب المسمى الوظيفي المعتمد من جدول الشركاء (partners.job_role)
+            const [{ data: ledger }, { data: laborLogMeta }] = await Promise.all([
+                supabase
+                    .from('job_order_ledger_view')
+                    .select('*')
+                    .eq('job_order_id', targetId)
+                    .order('trans_date', { ascending: false }),
+                supabase
+                    .from('labor_daily_logs')
+                    .select('id, skill_level, worker_partner_id, partners:worker_partner_id(job_role)')
+                    .eq('job_order_id', targetId)
+            ]);
+
+            const laborRoleByLogId = new Map<string, string>();
+            (laborLogMeta || []).forEach((logRow: any) => {
+                const partnerObj = Array.isArray(logRow.partners) ? logRow.partners[0] : logRow.partners;
+                const authoritativeRole = resolveAuthoritativeWorkerRole(partnerObj?.job_role, logRow?.skill_level);
+                if (logRow?.id && authoritativeRole) {
+                    laborRoleByLogId.set(String(logRow.id), authoritativeRole);
+                }
+            });
+
+            const normalizedLedger = (ledger || []).map((row: any) => {
+                if (row?.trans_type !== 'يوميات عمالة') return row;
+                const authoritativeRole = row?.source_id ? laborRoleByLogId.get(String(row.source_id)) : undefined;
+                if (!authoritativeRole) return row;
+                const rawDesc = String(row.trans_desc || '');
+                const updatedDesc = /\([^)]*\)/.test(rawDesc)
+                    ? rawDesc.replace(/\([^)]*\)/, `(${authoritativeRole})`)
+                    : rawDesc;
+                return {
+                    ...row,
+                    worker_role: authoritativeRole,
+                    trans_desc: updatedDesc
+                };
+            });
 
             // 2. جلب التحميل المالي (ABC) المرتبط بأمر الشغل حسب اليوم وعدد العمالة
             const allocatedOverheads = await fetchDailyWorkerExpenseAllocations(supabase, {
@@ -55,7 +87,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             });
 
             const allLedger = [
-                ...(ledger || []),
+                ...normalizedLedger,
                 ...(allocatedOverheads || [])
                     .filter((ao: any) => !ao.source_has_job_order)
                     .map((ao: any) => {
@@ -148,6 +180,18 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
         [liveBoqBudget, jobOrder]
     );
 
+    const isHelperWorker = (roleOrDesc: string, explicitRole?: string) => {
+        if (explicitRole && String(explicitRole).trim()) {
+            return isHelperOrGeneralWorkerRole(explicitRole);
+        }
+        const desc = String(roleOrDesc || '');
+        const match = desc.match(/\(([^)]+)\)/);
+        if (match?.[1]) {
+            return isHelperOrGeneralWorkerRole(match[1]);
+        }
+        return desc.includes('مساعد') || desc.includes('عامل عادي');
+    };
+
     // 👷 تحليل تفصيلي ليوميات الفنيين والمساعدين ولكافة بنود التكاليف والتحصيل
     const metrics = useMemo(() => {
         const laborRows = ledgerData.filter(d => d.trans_type === 'يوميات عمالة');
@@ -160,11 +204,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             const desc = String(row.trans_desc || '');
             const days = Number(row.qty || 1);
             const amt = Number(row.amount || 0);
-            const isHelper =
-                /\(\s*(مساعد|عامل|عامل عادي)\s*\)/.test(desc) ||
-                desc.includes('(مساعد') ||
-                desc.includes('عامل عادي') ||
-                desc.includes('مساعد)');
+            const isHelper = isHelperWorker(desc, row.worker_role);
             if (isHelper) {
                 helperDays += days;
                 helperCost += amt;
@@ -394,13 +434,9 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
         { id: 'تقرير الطباعة', label: 'معاينة وطباعة التقرير الشامل', icon: Printer, count: null }
     ];
 
-    const getTypeBadgeStyle = (type: string, desc: string = '') => {
+    const getTypeBadgeStyle = (type: string, desc: string = '', workerRole?: string) => {
         if (type === 'يوميات عمالة') {
-            const isHelper =
-                /\(\s*(مساعد|عامل|عامل عادي)\s*\)/.test(desc) ||
-                desc.includes('(مساعد') ||
-                desc.includes('عامل عادي') ||
-                desc.includes('مساعد)');
+            const isHelper = isHelperWorker(desc, workerRole);
             return isHelper
                 ? { bg: 'rgba(13, 148, 136, 0.12)', color: '#0f766e', border: 'rgba(13, 148, 136, 0.3)', label: '🤝 يومية مساعدين' }
                 : { bg: 'rgba(2, 132, 199, 0.12)', color: '#0369a1', border: 'rgba(2, 132, 199, 0.3)', label: '👷 يومية فنيين' };
@@ -1178,7 +1214,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                     <tbody>
                         {ledgerData.length > 0 ? (
                             ledgerData.map((row: any, idx: number) => {
-                                const badge = getTypeBadgeStyle(row.trans_type, row.trans_desc);
+                                const badge = getTypeBadgeStyle(row.trans_type, row.trans_desc, row.worker_role);
                                 const isReceipt = row.trans_type === 'سندات قبض';
                                 const isInvoice = row.trans_type === 'فواتير';
                                 return (
@@ -1808,7 +1844,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                                         <tbody>
                                             {tableRows.length > 0 ? (
                                                 tableRows.map((row: any, i: number) => {
-                                                    const badge = getTypeBadgeStyle(row.trans_type, row.trans_desc);
+                                                    const badge = getTypeBadgeStyle(row.trans_type, row.trans_desc, row.worker_role);
                                                     const isReceipt = row.trans_type === 'سندات قبض';
                                                     const isInvoice = row.trans_type === 'فواتير';
                                                     return (

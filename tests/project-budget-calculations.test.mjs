@@ -7,6 +7,8 @@ import {
   resolveJobOrderTargetBudget,
   resolveBoqEstimatedUnitCost,
   computeJobOrderBudgetComparison,
+  resolveAuthoritativeWorkerRole,
+  isHelperOrGeneralWorkerRole,
 } from '../lib/projectBudgetCalculations.ts';
 
 test('computeBoqItemFinancials includes ABC allocated expenses in remainingBudget and computes profit from contract value (not zero actual_revenue)', () => {
@@ -295,4 +297,23 @@ test('computeJobOrderBudgetComparison handles fractional days (tech & helper) an
   assert.equal(subOnly.totalPlanned, 580);
   assert.equal(subOnly.totalActual, 580);
   assert.equal(subOnly.totalVariance, 0);
+});
+
+test('worker classification prioritizes partners.job_role over stale log skill_level', () => {
+  // زناتي / منصور بس / هيثم: مسجلون في الشركاء كـ "عامل" حتى لو اليومية كانت مكتوبة خطأً "صنايعي"
+  assert.equal(resolveAuthoritativeWorkerRole('عامل', 'صنايعي'), 'عامل');
+  assert.equal(isHelperOrGeneralWorkerRole('عامل', 'صنايعي'), true);
+  assert.equal(isHelperOrGeneralWorkerRole('مساعد', 'صنايعي'), true);
+  assert.equal(isHelperOrGeneralWorkerRole('مساعد دهان', 'فني'), true);
+
+  // علاء الاسيوطي / محمد الاسيوطي: مسجلون في الشركاء كـ "فني دهان"
+  assert.equal(resolveAuthoritativeWorkerRole('فني دهان', 'صنايعي'), 'فني دهان');
+  assert.equal(isHelperOrGeneralWorkerRole('فني دهان', 'صنايعي'), false);
+  assert.equal(isHelperOrGeneralWorkerRole('فني دهانات', 'صنايعي'), false);
+  assert.equal(isHelperOrGeneralWorkerRole('نجار مسلح', 'صنايعي'), false);
+
+  // إذا كان job_role في الشركاء فارغاً أو "بدون مسمى وظيفي" يرجع إلى skill_level على اليومية
+  assert.equal(resolveAuthoritativeWorkerRole('', 'مساعد'), 'مساعد');
+  assert.equal(isHelperOrGeneralWorkerRole('بدون مسمى وظيفي', 'عامل'), true);
+  assert.equal(isHelperOrGeneralWorkerRole(null, 'صنايعي'), false);
 });

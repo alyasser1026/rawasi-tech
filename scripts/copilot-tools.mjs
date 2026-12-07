@@ -1822,7 +1822,9 @@ export function createCopilotTools({
       let siteRef = typeof rawArgs?.site_ref === 'string' && rawArgs.site_ref.trim() ? rawArgs.site_ref.trim() : null;
       let projectId = null;
       let workerPartnerId = null;
+      let workerJobRole = null;
       let helperPartnerId = null;
+      let helperJobRole = null;
       let matchedBoqId = null;
       let workItemId = null;
       let jobOrderId = null;
@@ -1881,6 +1883,9 @@ export function createCopilotTools({
         if (matchedTech) {
           workerPartnerId = matchedTech.id;
           workerName = matchedTech.name;
+          if (typeof matchedTech.job_role === 'string' && matchedTech.job_role.trim()) {
+            workerJobRole = matchedTech.job_role.trim();
+          }
           if (!dailyWage && matchedTech.job_role) {
             const wageInRole = matchedTech.job_role.match(/(?:يومية|يوميه|اجر|أجر)[\s:=]*(\d+(?:\.\d+)?)/u);
             if (wageInRole) dailyWage = Number(wageInRole[1]);
@@ -1905,6 +1910,9 @@ export function createCopilotTools({
           if (matchedH) {
             helperPartnerId = matchedH.id;
             helperName = matchedH.name;
+            if (typeof matchedH.job_role === 'string' && matchedH.job_role.trim()) {
+              helperJobRole = matchedH.job_role.trim();
+            }
           }
         }
       }
@@ -2062,8 +2070,11 @@ export function createCopilotTools({
       // هـ) حفظ المسودة أو المسودات (لو فني + مساعد معاً)
       if (helperName) {
         // إنشاء سجلين متوازيين: سجل للفني + سجل للمساعد
-        const techSkill = explicitSkillLevel || 'فني';
-        const helperSkill = 'مساعد';
+        const isGenericSkill = (s) => !s || s === 'صنايعي' || s === 'فني';
+        const techSkill = !isGenericSkill(explicitSkillLevel)
+          ? explicitSkillLevel
+          : (workerJobRole || explicitSkillLevel || 'فني');
+        const helperSkill = helperJobRole || 'مساعد';
         const helperActualWage = helperWage || (dailyWage > 0 ? Math.round(dailyWage * 0.6) : 0) || dailyWage;
 
         const techPayload = {
@@ -2191,7 +2202,12 @@ export function createCopilotTools({
         };
       }
 
-      // تسجيل يومية فردية لعامل أو فني
+      // تسجيل يومية فردية لعامل أو فني — أولوية المسمى الوظيفي المسجل في جدول الشركاء (partners.job_role)
+      const isGenericExplicitSkill = !explicitSkillLevel || explicitSkillLevel === 'صنايعي' || explicitSkillLevel === 'فني';
+      const resolvedSingleSkill = !isGenericExplicitSkill
+        ? explicitSkillLevel
+        : (workerJobRole || explicitSkillLevel || 'صنايعي');
+
       const payload = {
         work_date: workDate,
         worker_name: workerName,
@@ -2203,7 +2219,7 @@ export function createCopilotTools({
         work_item_id: workItemId,
         production_desc: workItem,
         unit,
-        skill_level: explicitSkillLevel || 'صنايعي',
+        skill_level: resolvedSingleSkill,
         daily_wage: dailyWage,
         attendance_value: attendanceValue,
         tareeha,
@@ -2239,7 +2255,7 @@ export function createCopilotTools({
           work_date: workDate,
           worker_name: workerName,
           worker_partner_id: workerPartnerId,
-          skill_level: explicitSkillLevel || 'صنايعي',
+          skill_level: resolvedSingleSkill,
           site_ref: siteRef || 'غير محدد',
           work_item: workItem || '—',
           job_order_number: jobOrderNumber,
