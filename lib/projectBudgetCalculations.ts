@@ -137,3 +137,306 @@ export function resolveBoqEstimatedUnitCost(boq: any): number {
   if (qty > 0) return roundMoney2(totalEstimated / qty);
   return totalEstimated;
 }
+
+export interface JobOrderBudgetComparisonRow {
+  key: 'tech_labor' | 'helper_labor' | 'total_labor' | 'materials' | 'subcontractors' | 'expenses' | 'penalties';
+  label: string;
+  subtitle?: string;
+  tabTarget?: string;
+  isSubRow?: boolean;
+  hasDays: boolean;
+  plannedDays: number | null;
+  actualDays: number | null;
+  daysVariance: number | null;
+  daysUsagePercent: number | null;
+  plannedAmount: number;
+  actualAmount: number;
+  amountVariance: number;
+  amountUsagePercent: number | null;
+  status: 'within' | 'warning' | 'over' | 'unbudgeted_spend' | 'idle';
+}
+
+export interface JobOrderBudgetComparisonResult {
+  plannedTechCount: number;
+  plannedTechDaysEach: number;
+  plannedTechDailyWage: number;
+  plannedTechManDays: number;
+  plannedTechCost: number;
+  plannedHelperCount: number;
+  plannedHelperDaysEach: number;
+  plannedHelperDailyWage: number;
+  plannedHelperManDays: number;
+  plannedHelperCost: number;
+  plannedTotalManDays: number;
+  actualTechManDays: number;
+  actualHelperManDays: number;
+  actualTotalManDays: number;
+  manDaysVariance: number;
+  rows: JobOrderBudgetComparisonRow[];
+  totalPlanned: number;
+  totalActual: number;
+  totalVariance: number;
+  totalUsagePercent: number | null;
+  hasBoqBreakdown: boolean;
+}
+
+function classifyBudgetStatus(
+  planned: number,
+  actual: number,
+  isDeduction = false
+): 'within' | 'warning' | 'over' | 'unbudgeted_spend' | 'idle' {
+  if (isDeduction) return 'within';
+  if (planned <= 0 && actual <= 0) return 'idle';
+  if (planned <= 0 && actual > 0) return 'unbudgeted_spend';
+  if (actual > planned) return 'over';
+  const pct = (actual / planned) * 100;
+  if (pct >= 85) return 'warning';
+  return 'within';
+}
+
+/**
+ * يقارن بين جميع بنود الميزانية التقديرية لبند المقايسة (عدد يوميات الفنيين والمساعدين وتكاليفهم،
+ * الخامات، مقاولي الباطن، المصروفات المباشرة والمحمّلة ABC) وبين المنصرف الفعلي في دفتر أستاذ أمر الشغل.
+ */
+export function computeJobOrderBudgetComparison(
+  boq: any,
+  actuals: {
+    techDays: number;
+    techCost: number;
+    helperDays: number;
+    helperCost: number;
+    materialsTotal: number;
+    subClaimsTotal: number;
+    directExpensesTotal: number;
+    allocatedExpensesTotal: number;
+    penaltiesTotal?: number;
+  }
+): JobOrderBudgetComparisonResult {
+  const b = boq && typeof boq === 'object' ? boq : null;
+  const hasBoqBreakdown = Boolean(b);
+
+  const plannedTechCount = toNum(b?.tech_count);
+  const plannedTechDailyWage = toNum(b?.tech_daily_wage);
+  const rawTechDays = b?.tech_days;
+  const fallbackLaborDays = toNum(b?.labor_days);
+  const plannedTechDaysEach =
+    rawTechDays !== null && rawTechDays !== undefined
+      ? toNum(rawTechDays)
+      : fallbackLaborDays;
+
+  const plannedHelperCount = toNum(b?.helper_count);
+  const plannedHelperDailyWage = toNum(b?.helper_daily_wage);
+  const rawHelperDays = b?.helper_days;
+  const plannedHelperDaysEach =
+    rawHelperDays !== null && rawHelperDays !== undefined
+      ? toNum(rawHelperDays)
+      : fallbackLaborDays;
+
+  // إجمالي عدد يوميات العمالة المخططة = عدد الأفراد × عدد أيام العمل
+  const plannedTechManDays =
+    plannedTechCount > 0 && plannedTechDaysEach > 0
+      ? roundMoney2(plannedTechCount * plannedTechDaysEach)
+      : 0;
+  const plannedHelperManDays =
+    plannedHelperCount > 0 && plannedHelperDaysEach > 0
+      ? roundMoney2(plannedHelperCount * plannedHelperDaysEach)
+      : 0;
+  const plannedTotalManDays = roundMoney2(plannedTechManDays + plannedHelperManDays);
+
+  const plannedTechCost = roundMoney2(plannedTechManDays * plannedTechDailyWage);
+  const plannedHelperCost = roundMoney2(plannedHelperManDays * plannedHelperDailyWage);
+
+  const rawEstLabor = roundMoney2(toNum(b?.estimated_labor_cost));
+  const plannedLaborCost =
+    rawEstLabor > 0 ? rawEstLabor : roundMoney2(plannedTechCost + plannedHelperCost);
+  const plannedMaterialCost = roundMoney2(toNum(b?.estimated_material_cost));
+  const plannedSubcontractorCost = roundMoney2(toNum(b?.estimated_subcontractor_cost));
+  const plannedExpensesCost = roundMoney2(toNum(b?.estimated_expenses_cost));
+
+  const actualTechManDays = roundMoney2(toNum(actuals.techDays));
+  const actualTechCost = roundMoney2(toNum(actuals.techCost));
+  const actualHelperManDays = roundMoney2(toNum(actuals.helperDays));
+  const actualHelperCost = roundMoney2(toNum(actuals.helperCost));
+  const actualTotalManDays = roundMoney2(actualTechManDays + actualHelperManDays);
+  const actualLaborCost = roundMoney2(actualTechCost + actualHelperCost);
+
+  const actualMaterials = roundMoney2(toNum(actuals.materialsTotal));
+  const actualSubClaims = roundMoney2(toNum(actuals.subClaimsTotal));
+  const actualDirectExpenses = roundMoney2(toNum(actuals.directExpensesTotal));
+  const actualAllocatedAbc = roundMoney2(toNum(actuals.allocatedExpensesTotal));
+  const actualExpensesCombined = roundMoney2(actualDirectExpenses + actualAllocatedAbc);
+  const actualPenalties = roundMoney2(toNum(actuals.penaltiesTotal));
+
+  const calcPct = (actual: number, planned: number): number | null => {
+    if (planned <= 0) return actual > 0 ? 100 : null;
+    return roundMoney2((actual / planned) * 100);
+  };
+
+  const rows: JobOrderBudgetComparisonRow[] = [
+    {
+      key: 'tech_labor',
+      label: 'يوميات الفنيين (صنايعية)',
+      subtitle:
+        plannedTechCount > 0 && plannedTechDaysEach > 0
+          ? `${plannedTechCount} فني × ${plannedTechDaysEach} يوم × ${plannedTechDailyWage} ر.س`
+          : undefined,
+      tabTarget: 'يوميات عمالة',
+      isSubRow: true,
+      hasDays: true,
+      plannedDays: plannedTechManDays,
+      actualDays: actualTechManDays,
+      daysVariance: roundMoney2(plannedTechManDays - actualTechManDays),
+      daysUsagePercent: calcPct(actualTechManDays, plannedTechManDays),
+      plannedAmount: plannedTechCost,
+      actualAmount: actualTechCost,
+      amountVariance: roundMoney2(plannedTechCost - actualTechCost),
+      amountUsagePercent: calcPct(actualTechCost, plannedTechCost),
+      status: classifyBudgetStatus(
+        plannedTechCost > 0 ? plannedTechCost : plannedTechManDays,
+        plannedTechCost > 0 ? actualTechCost : actualTechManDays
+      ),
+    },
+    {
+      key: 'helper_labor',
+      label: 'يوميات المساعدين (عمال)',
+      subtitle:
+        plannedHelperCount > 0 && plannedHelperDaysEach > 0
+          ? `${plannedHelperCount} مساعد × ${plannedHelperDaysEach} يوم × ${plannedHelperDailyWage} ر.س`
+          : undefined,
+      tabTarget: 'يوميات عمالة',
+      isSubRow: true,
+      hasDays: true,
+      plannedDays: plannedHelperManDays,
+      actualDays: actualHelperManDays,
+      daysVariance: roundMoney2(plannedHelperManDays - actualHelperManDays),
+      daysUsagePercent: calcPct(actualHelperManDays, plannedHelperManDays),
+      plannedAmount: plannedHelperCost,
+      actualAmount: actualHelperCost,
+      amountVariance: roundMoney2(plannedHelperCost - actualHelperCost),
+      amountUsagePercent: calcPct(actualHelperCost, plannedHelperCost),
+      status: classifyBudgetStatus(
+        plannedHelperCost > 0 ? plannedHelperCost : plannedHelperManDays,
+        plannedHelperCost > 0 ? actualHelperCost : actualHelperManDays
+      ),
+    },
+    {
+      key: 'total_labor',
+      label: 'إجمالي العمالة (يوميات وتكلفة)',
+      subtitle:
+        plannedTotalManDays === 0 && plannedLaborCost > 0
+          ? 'ميزانية عمالة إجمالية بدون تفصيل أيام'
+          : undefined,
+      tabTarget: 'يوميات عمالة',
+      hasDays: true,
+      plannedDays: plannedTotalManDays,
+      actualDays: actualTotalManDays,
+      daysVariance: roundMoney2(plannedTotalManDays - actualTotalManDays),
+      daysUsagePercent: calcPct(actualTotalManDays, plannedTotalManDays),
+      plannedAmount: plannedLaborCost,
+      actualAmount: actualLaborCost,
+      amountVariance: roundMoney2(plannedLaborCost - actualLaborCost),
+      amountUsagePercent: calcPct(actualLaborCost, plannedLaborCost),
+      status: classifyBudgetStatus(plannedLaborCost, actualLaborCost),
+    },
+    {
+      key: 'materials',
+      label: 'الخامات والمواد',
+      tabTarget: 'خامات مصروفة',
+      hasDays: false,
+      plannedDays: null,
+      actualDays: null,
+      daysVariance: null,
+      daysUsagePercent: null,
+      plannedAmount: plannedMaterialCost,
+      actualAmount: actualMaterials,
+      amountVariance: roundMoney2(plannedMaterialCost - actualMaterials),
+      amountUsagePercent: calcPct(actualMaterials, plannedMaterialCost),
+      status: classifyBudgetStatus(plannedMaterialCost, actualMaterials),
+    },
+    {
+      key: 'subcontractors',
+      label: 'مقاولي الباطن والمستخلصات',
+      tabTarget: 'دفعات مقاولين',
+      hasDays: false,
+      plannedDays: null,
+      actualDays: null,
+      daysVariance: null,
+      daysUsagePercent: null,
+      plannedAmount: plannedSubcontractorCost,
+      actualAmount: actualSubClaims,
+      amountVariance: roundMoney2(plannedSubcontractorCost - actualSubClaims),
+      amountUsagePercent: calcPct(actualSubClaims, plannedSubcontractorCost),
+      status: classifyBudgetStatus(plannedSubcontractorCost, actualSubClaims),
+    },
+    {
+      key: 'expenses',
+      label: 'المصروفات النثرية والتحميل (ABC)',
+      subtitle:
+        actualDirectExpenses > 0 || actualAllocatedAbc > 0
+          ? `مباشرة: ${actualDirectExpenses.toLocaleString('en-US')} | تحميل ABC: ${actualAllocatedAbc.toLocaleString('en-US')}`
+          : undefined,
+      tabTarget: 'مصروفات نثرية',
+      hasDays: false,
+      plannedDays: null,
+      actualDays: null,
+      daysVariance: null,
+      daysUsagePercent: null,
+      plannedAmount: plannedExpensesCost,
+      actualAmount: actualExpensesCombined,
+      amountVariance: roundMoney2(plannedExpensesCost - actualExpensesCombined),
+      amountUsagePercent: calcPct(actualExpensesCombined, plannedExpensesCost),
+      status: classifyBudgetStatus(plannedExpensesCost, actualExpensesCombined),
+    },
+  ];
+
+  if (actualPenalties > 0) {
+    rows.push({
+      key: 'penalties',
+      label: 'الجزاءات المخصومة من التكلفة',
+      tabTarget: 'جزاءات',
+      hasDays: false,
+      plannedDays: null,
+      actualDays: null,
+      daysVariance: null,
+      daysUsagePercent: null,
+      plannedAmount: 0,
+      actualAmount: -actualPenalties,
+      amountVariance: actualPenalties,
+      amountUsagePercent: null,
+      status: 'within',
+    });
+  }
+
+  const totalPlanned = roundMoney2(
+    plannedLaborCost + plannedMaterialCost + plannedSubcontractorCost + plannedExpensesCost
+  );
+  const totalActual = roundMoney2(
+    actualLaborCost + actualMaterials + actualSubClaims + actualExpensesCombined - actualPenalties
+  );
+  const totalVariance = roundMoney2(totalPlanned - totalActual);
+  const totalUsagePercent = calcPct(totalActual, totalPlanned);
+
+  return {
+    plannedTechCount,
+    plannedTechDaysEach,
+    plannedTechDailyWage,
+    plannedTechManDays,
+    plannedTechCost,
+    plannedHelperCount,
+    plannedHelperDaysEach,
+    plannedHelperDailyWage,
+    plannedHelperManDays,
+    plannedHelperCost,
+    plannedTotalManDays,
+    actualTechManDays,
+    actualHelperManDays,
+    actualTotalManDays,
+    manDaysVariance: roundMoney2(plannedTotalManDays - actualTotalManDays),
+    rows,
+    totalPlanned,
+    totalActual,
+    totalVariance,
+    totalUsagePercent,
+    hasBoqBreakdown,
+  };
+}

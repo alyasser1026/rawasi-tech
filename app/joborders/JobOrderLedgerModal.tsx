@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import {
     BookOpen, HardHat, Users, Package, Receipt, Wallet, AlertTriangle,
-    FileSpreadsheet, TrendingUp, X, Layers, CheckCircle2, Printer
+    FileSpreadsheet, TrendingUp, X, Layers, CheckCircle2, Printer, Scale
 } from 'lucide-react';
 import ReportOfficialHeader from '@/components/ReportOfficialHeader';
 import ReportContactFooter from '@/components/ReportContactFooter';
@@ -19,7 +19,11 @@ import { printReportElement } from '@/lib/printReportElement';
 import { buildDocumentFileName } from '@/lib/documentFileName';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { fetchDailyWorkerExpenseAllocations } from '@/lib/dailyWorkerExpenseAllocation';
-import { resolveJobOrderTargetBudget } from '@/lib/projectBudgetCalculations';
+import {
+    computeJobOrderBudgetComparison,
+    resolveJobOrderTargetBudget,
+    type JobOrderBudgetComparisonRow
+} from '@/lib/projectBudgetCalculations';
 
 export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) {
     const [activeTab, setActiveTab] = useState('الكل');
@@ -29,6 +33,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
     const [assignmentData, setAssignmentData] = useState<any[]>([]);
     const [claimsData, setClaimsData] = useState<any[]>([]);
     const [directPaymentsData, setDirectPaymentsData] = useState<any[]>([]);
+    const [liveBoqBudget, setLiveBoqBudget] = useState<any>(null);
 
     useEffect(() => {
         if (!isOpen || !(jobOrder?.id || jobOrder?.job_order_id)) return;
@@ -94,6 +99,23 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                 setDirectPaymentsData([]);
             }
 
+            // 5. جلب تفاصيل بند المقايسة المربوط مباشرة لضمان توافر كافة حقول الميزانية ويوميات العمالة المخططة
+            const linkedBoqId = jobOrder?.boq_budget_id || jobOrder?.boq_budget?.id || null;
+            if (linkedBoqId) {
+                try {
+                    const { data: freshBoq } = await supabase
+                        .from('boq_budget')
+                        .select('id, work_item, budget_code, contract_quantity, unit, unit_contract_price, total_contract_amount, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost, tech_count, tech_days, tech_daily_wage, helper_count, helper_days, helper_daily_wage, labor_days, subcontractor_rebar_cost, subcontractor_concrete_cost, subcontractor_other_cost')
+                        .eq('id', linkedBoqId)
+                        .maybeSingle();
+                    setLiveBoqBudget(freshBoq || null);
+                } catch (_) {
+                    setLiveBoqBudget(null);
+                }
+            } else {
+                setLiveBoqBudget(null);
+            }
+
             setLedgerData(allLedger);
 
             if (assignments) {
@@ -121,6 +143,11 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
         fetchData();
     }, [isOpen, jobOrder]);
 
+    const effectiveBoqBudget = useMemo(
+        () => liveBoqBudget || jobOrder?.boq_budget || null,
+        [liveBoqBudget, jobOrder]
+    );
+
     // 👷 تحليل تفصيلي ليوميات الفنيين والمساعدين ولكافة بنود التكاليف والتحصيل
     const metrics = useMemo(() => {
         const laborRows = ledgerData.filter(d => d.trans_type === 'يوميات عمالة');
@@ -133,7 +160,11 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             const desc = String(row.trans_desc || '');
             const days = Number(row.qty || 1);
             const amt = Number(row.amount || 0);
-            const isHelper = desc.includes('(مساعد') || desc.includes('عامل عادي') || desc.includes('مساعد)');
+            const isHelper =
+                /\(\s*(مساعد|عامل|عامل عادي)\s*\)/.test(desc) ||
+                desc.includes('(مساعد') ||
+                desc.includes('عامل عادي') ||
+                desc.includes('مساعد)');
             if (isHelper) {
                 helperDays += days;
                 helperCost += amt;
@@ -168,7 +199,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             .reduce((sum, item) => sum + Number(item.amount || 0), 0);
 
         const contractValue =
-            Number(jobOrder?.boq_budget?.total_contract_amount || 0) ||
+            Number(effectiveBoqBudget?.total_contract_amount || jobOrder?.boq_budget?.total_contract_amount || 0) ||
             (Number(jobOrder?.assigned_qty || 1) * Number(jobOrder?.unit_price || 0));
 
         const invoicesTotal = ledgerData
@@ -197,7 +228,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             subClaimsTotal -
             penaltiesTotal;
 
-        const boqBudget = resolveJobOrderTargetBudget(jobOrder);
+        const boqBudget = resolveJobOrderTargetBudget(jobOrder, effectiveBoqBudget);
 
         const budgetRemaining = boqBudget - totalActualCost;
         const netCashFlow = totalCollectedRevenue - totalActualCost;
@@ -225,7 +256,23 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             budgetRemaining,
             netCashFlow
         };
-    }, [ledgerData, claimsData, jobOrder]);
+    }, [ledgerData, claimsData, jobOrder, effectiveBoqBudget]);
+
+    const budgetComparison = useMemo(
+        () =>
+            computeJobOrderBudgetComparison(effectiveBoqBudget, {
+                techDays: metrics.techDays,
+                techCost: metrics.techCost,
+                helperDays: metrics.helperDays,
+                helperCost: metrics.helperCost,
+                materialsTotal: metrics.materialsTotal,
+                subClaimsTotal: metrics.subClaimsTotal,
+                directExpensesTotal: metrics.directExpensesTotal,
+                allocatedExpensesTotal: metrics.allocatedExpensesTotal,
+                penaltiesTotal: metrics.penaltiesTotal
+            }),
+        [effectiveBoqBudget, metrics]
+    );
 
     const itemProgress = useMemo(() => {
         return jobOrder?.item_progress || computeJobOrderProgressAndTimeline(jobOrder, []);
@@ -335,6 +382,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
 
     const tabs = [
         { id: 'الكل', label: 'الكل (دفتر الأستاذ)', icon: BookOpen, count: countByType('الكل') },
+        { id: 'مقارنة الميزانية', label: 'مقارنة الميزانية بالفعلي', icon: Scale, count: budgetComparison.rows.length },
         { id: 'يوميات عمالة', label: 'يوميات العمالة', icon: Users, count: countByType('يوميات عمالة') },
         { id: 'دفعات مقاولين', label: 'مستخلصات المقاولين', icon: HardHat, count: countByType('دفعات مقاولين') },
         { id: 'مصروفات نثرية', label: 'المصروفات المباشرة', icon: Wallet, count: countByType('مصروفات نثرية') },
@@ -348,7 +396,11 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
 
     const getTypeBadgeStyle = (type: string, desc: string = '') => {
         if (type === 'يوميات عمالة') {
-            const isHelper = desc.includes('(مساعد') || desc.includes('مساعد)');
+            const isHelper =
+                /\(\s*(مساعد|عامل|عامل عادي)\s*\)/.test(desc) ||
+                desc.includes('(مساعد') ||
+                desc.includes('عامل عادي') ||
+                desc.includes('مساعد)');
             return isHelper
                 ? { bg: 'rgba(13, 148, 136, 0.12)', color: '#0f766e', border: 'rgba(13, 148, 136, 0.3)', label: '🤝 يومية مساعدين' }
                 : { bg: 'rgba(2, 132, 199, 0.12)', color: '#0369a1', border: 'rgba(2, 132, 199, 0.3)', label: '👷 يومية فنيين' };
@@ -376,6 +428,368 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
         const str = String(d);
         if (str.includes('T')) return str.split('T')[0];
         return str.slice(0, 10);
+    };
+
+    const formatDaysNum = (val: number | null | undefined) => {
+        if (val === null || val === undefined) return '—';
+        const n = Number(val);
+        if (!Number.isFinite(n)) return '0';
+        return Number.isInteger(n) ? n.toLocaleString('en-US') : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    };
+
+    const getComparisonStatusMeta = (row: JobOrderBudgetComparisonRow) => {
+        if (row.key === 'penalties') {
+            return { color: '#059669', bg: 'rgba(16, 185, 129, 0.12)', label: 'خصم جزاءات' };
+        }
+        if (row.status === 'over') {
+            return { color: '#dc2626', bg: 'rgba(239, 68, 68, 0.14)', label: 'تجاوز الميزانية' };
+        }
+        if (row.status === 'unbudgeted_spend') {
+            return { color: '#dc2626', bg: 'rgba(239, 68, 68, 0.14)', label: 'صرف بدون بند ميزانية' };
+        }
+        if (row.status === 'warning') {
+            return { color: '#d97706', bg: 'rgba(245, 158, 11, 0.14)', label: 'قارب على الحد' };
+        }
+        if (row.status === 'idle') {
+            return { color: '#64748b', bg: 'rgba(100, 116, 139, 0.12)', label: 'لا يوجد' };
+        }
+        return { color: '#059669', bg: 'rgba(16, 185, 129, 0.12)', label: 'ضمن الميزانية' };
+    };
+
+    const budgetCategoryChartData = [
+        {
+            category: 'العمالة',
+            'الميزانية التقديرية': budgetComparison.rows.find(r => r.key === 'total_labor')?.plannedAmount || 0,
+            'المنصرف الفعلي': budgetComparison.rows.find(r => r.key === 'total_labor')?.actualAmount || 0
+        },
+        {
+            category: 'الخامات',
+            'الميزانية التقديرية': budgetComparison.rows.find(r => r.key === 'materials')?.plannedAmount || 0,
+            'المنصرف الفعلي': budgetComparison.rows.find(r => r.key === 'materials')?.actualAmount || 0
+        },
+        {
+            category: 'مقاولي الباطن',
+            'الميزانية التقديرية': budgetComparison.rows.find(r => r.key === 'subcontractors')?.plannedAmount || 0,
+            'المنصرف الفعلي': budgetComparison.rows.find(r => r.key === 'subcontractors')?.actualAmount || 0
+        },
+        {
+            category: 'المصروفات وABC',
+            'الميزانية التقديرية': budgetComparison.rows.find(r => r.key === 'expenses')?.plannedAmount || 0,
+            'المنصرف الفعلي': budgetComparison.rows.find(r => r.key === 'expenses')?.actualAmount || 0
+        }
+    ];
+
+    const renderBudgetComparisonPanel = (showChart = false) => {
+        const totalOver = budgetComparison.totalVariance < 0;
+        const daysOver = budgetComparison.manDaysVariance < 0;
+        const totalPct = budgetComparison.totalUsagePercent ?? 0;
+
+        return (
+            <div
+                style={{
+                    marginBottom: '1.25rem',
+                    borderRadius: '16px',
+                    background: 'var(--surface-subcard, #f8fafc)',
+                    boxShadow: 'var(--shadow-ambient, 0 8px 24px rgba(15, 23, 42, 0.08))',
+                    padding: '1.15rem 1.25rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '1rem'
+                }}
+            >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: 'var(--fs-md)', fontWeight: 900, color: 'var(--text-primary, #0f172a)' }}>
+                            <Scale size={18} color={THEME.goldAccent} />
+                            <span>مقارنة الميزانية التقديرية بالمنصرف الفعلي (يوميات العمالة وكل بنود البند)</span>
+                        </div>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary, #64748b)', fontWeight: 700, marginTop: '0.2rem' }}>
+                            اضغط على أي بند في الجدول للانتقال مباشرةً إلى تفاصيل حركاته في دفتر الأستاذ
+                        </div>
+                    </div>
+                    <div
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            padding: '0.35rem 0.85rem',
+                            borderRadius: '999px',
+                            background: totalOver ? 'rgba(239, 68, 68, 0.14)' : 'rgba(16, 185, 129, 0.14)',
+                            color: totalOver ? '#dc2626' : '#059669',
+                            fontSize: 'var(--fs-xs)',
+                            fontWeight: 900,
+                            fontVariantNumeric: 'tabular-nums'
+                        }}
+                    >
+                        <span>{totalOver ? 'تجاوز إجمالي:' : 'وفر متبقي:'}</span>
+                        <span dir="ltr">
+                            {totalOver ? '-' : '+'}{formatCurrency(Math.abs(budgetComparison.totalVariance))}
+                        </span>
+                    </div>
+                </div>
+
+                {/* 4 مؤشرات سريعة لمقارنة اليوميات والميزانية */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(12.5rem, 1fr))', gap: '0.75rem' }}>
+                    <div style={{ background: 'var(--surface-card, #ffffff)', borderRadius: '12px', padding: '0.85rem 1rem', boxShadow: 'var(--shadow-elevation, 0 2px 10px rgba(15, 23, 42, 0.05))' }}>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary, #64748b)', fontWeight: 800 }}>👷 يوميات العمالة (فعلي / ميزانية)</div>
+                        <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: daysOver ? '#dc2626' : '#0284c7', marginTop: '0.25rem', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                            {formatDaysNum(budgetComparison.actualTotalManDays)} / {formatDaysNum(budgetComparison.plannedTotalManDays)} يومية
+                        </div>
+                        <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 800, color: daysOver ? '#dc2626' : '#059669', marginTop: '0.2rem', fontVariantNumeric: 'tabular-nums' }}>
+                            {budgetComparison.manDaysVariance < 0
+                                ? `زيادة ${formatDaysNum(Math.abs(budgetComparison.manDaysVariance))} يومية عن الميزانية`
+                                : budgetComparison.manDaysVariance > 0
+                                    ? `متبقي ${formatDaysNum(budgetComparison.manDaysVariance)} يومية بالميزانية`
+                                    : 'مطابق تماماً للميزانية'}
+                        </div>
+                    </div>
+
+                    <div style={{ background: 'var(--surface-card, #ffffff)', borderRadius: '12px', padding: '0.85rem 1rem', boxShadow: 'var(--shadow-elevation, 0 2px 10px rgba(15, 23, 42, 0.05))' }}>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary, #64748b)', fontWeight: 800 }}>🎯 إجمالي ميزانية البند</div>
+                        <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: 'var(--text-primary, #0f172a)', marginTop: '0.25rem', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                            {formatCurrency(budgetComparison.totalPlanned)}
+                        </div>
+                        <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--text-secondary, #64748b)', marginTop: '0.2rem' }}>
+                            عمالة + خامات + مقاولين + مصروفات
+                        </div>
+                    </div>
+
+                    <div style={{ background: 'var(--surface-card, #ffffff)', borderRadius: '12px', padding: '0.85rem 1rem', boxShadow: 'var(--shadow-elevation, 0 2px 10px rgba(15, 23, 42, 0.05))' }}>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary, #64748b)', fontWeight: 800 }}>🛑 إجمالي المنصرف الفعلي</div>
+                        <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: '#dc2626', marginTop: '0.25rem', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                            {formatCurrency(budgetComparison.totalActual)}
+                        </div>
+                        <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 800, color: totalPct > 100 ? '#dc2626' : '#0284c7', marginTop: '0.2rem', fontVariantNumeric: 'tabular-nums' }}>
+                            استهلاك الميزانية: {totalPct.toFixed(1)}%
+                        </div>
+                    </div>
+
+                    <div style={{ background: 'var(--surface-card, #ffffff)', borderRadius: '12px', padding: '0.85rem 1rem', boxShadow: 'var(--shadow-elevation, 0 2px 10px rgba(15, 23, 42, 0.05))' }}>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary, #64748b)', fontWeight: 800 }}>⚖️ صافي الانحراف المالي</div>
+                        <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: totalOver ? '#dc2626' : '#059669', marginTop: '0.25rem', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                            {totalOver ? '-' : '+'}{formatCurrency(Math.abs(budgetComparison.totalVariance))}
+                        </div>
+                        <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 800, color: totalOver ? '#dc2626' : '#059669', marginTop: '0.2rem' }}>
+                            {totalOver ? 'تجاوز عن الميزانية التقديرية' : 'وفر متبقي من الميزانية'}
+                        </div>
+                    </div>
+                </div>
+
+                {/* جدول المقارنة التفصيلي لكل بنود الميزانية */}
+                <div style={{ borderRadius: '14px', overflowX: 'auto', background: 'var(--surface-card, #ffffff)', boxShadow: 'var(--shadow-elevation, 0 2px 12px rgba(15, 23, 42, 0.05))' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', minWidth: '46rem' }}>
+                        <thead>
+                            <tr style={{ background: 'var(--surface-sunken, #f1f5f9)', color: 'var(--text-secondary, #475569)', fontSize: 'var(--fs-xs)', fontWeight: 900 }}>
+                                <th style={{ padding: '0.75rem 0.9rem' }}>بند الميزانية</th>
+                                <th style={{ padding: '0.75rem 0.7rem', textAlign: 'center' }}>يوميات الميزانية</th>
+                                <th style={{ padding: '0.75rem 0.7rem', textAlign: 'center' }}>يوميات فعلية</th>
+                                <th style={{ padding: '0.75rem 0.7rem', textAlign: 'center' }}>فرق اليوميات</th>
+                                <th style={{ padding: '0.75rem 0.7rem', textAlign: 'left' }}>ميزانية البند</th>
+                                <th style={{ padding: '0.75rem 0.7rem', textAlign: 'left' }}>المنصرف الفعلي</th>
+                                <th style={{ padding: '0.75rem 0.7rem', textAlign: 'left' }}>الفرق (وفر / تجاوز)</th>
+                                <th style={{ padding: '0.75rem 0.85rem', textAlign: 'center', width: '9.5rem' }}>نسبة الاستهلاك</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {budgetComparison.rows.map((row) => {
+                                const meta = getComparisonStatusMeta(row);
+                                const pct = row.amountUsagePercent ?? row.daysUsagePercent ?? 0;
+                                const barColor =
+                                    row.status === 'over' || row.status === 'unbudgeted_spend'
+                                        ? '#ef4444'
+                                        : row.status === 'warning'
+                                            ? '#f59e0b'
+                                            : '#10b981';
+                                const isTotalLabor = row.key === 'total_labor';
+                                const daysDiffColor =
+                                    row.daysVariance === null
+                                        ? 'var(--text-muted, #94a3b8)'
+                                        : row.daysVariance < 0
+                                            ? '#dc2626'
+                                            : row.daysVariance > 0
+                                                ? '#059669'
+                                                : 'var(--text-secondary, #475569)';
+                                const amtDiffColor =
+                                    row.amountVariance < 0
+                                        ? '#dc2626'
+                                        : row.amountVariance > 0
+                                            ? '#059669'
+                                            : 'var(--text-secondary, #475569)';
+
+                                return (
+                                    <tr
+                                        key={row.key}
+                                        onClick={() => row.tabTarget && setActiveTab(row.tabTarget)}
+                                        style={{
+                                            cursor: row.tabTarget ? 'pointer' : 'default',
+                                            background: isTotalLabor
+                                                ? 'rgba(2, 132, 199, 0.06)'
+                                                : row.isSubRow
+                                                    ? 'transparent'
+                                                    : 'var(--surface-card, #ffffff)',
+                                            fontSize: 'var(--fs-xs)',
+                                            fontWeight: isTotalLabor ? 900 : 800,
+                                            color: 'var(--text-primary, #1e293b)',
+                                            transition: 'background 0.15s ease'
+                                        }}
+                                        title={row.tabTarget ? `اضغط لعرض تفاصيل: ${row.tabTarget}` : undefined}
+                                    >
+                                        <td style={{ padding: row.isSubRow ? '0.6rem 1.75rem 0.6rem 0.9rem' : '0.75rem 0.9rem' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                                <span>{row.isSubRow ? `↳ ${row.label}` : row.label}</span>
+                                                <span
+                                                    style={{
+                                                        fontSize: '11px',
+                                                        fontWeight: 800,
+                                                        padding: '0.12rem 0.45rem',
+                                                        borderRadius: '999px',
+                                                        background: meta.bg,
+                                                        color: meta.color
+                                                    }}
+                                                >
+                                                    {meta.label}
+                                                </span>
+                                            </div>
+                                            {row.subtitle && (
+                                                <div style={{ fontSize: '11.5px', color: 'var(--text-secondary, #64748b)', fontWeight: 700, marginTop: '0.18rem', fontVariantNumeric: 'tabular-nums' }}>
+                                                    {row.subtitle}
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td style={{ padding: '0.65rem 0.7rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary, #475569)' }} dir="ltr">
+                                            {row.hasDays ? formatDaysNum(row.plannedDays) : '—'}
+                                        </td>
+                                        <td style={{ padding: '0.65rem 0.7rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums', fontWeight: 900 }} dir="ltr">
+                                            {row.hasDays ? formatDaysNum(row.actualDays) : '—'}
+                                        </td>
+                                        <td style={{ padding: '0.65rem 0.7rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums', fontWeight: 900, color: daysDiffColor }} dir="ltr">
+                                            {row.hasDays && row.daysVariance !== null
+                                                ? `${row.daysVariance > 0 ? '+' : ''}${formatDaysNum(row.daysVariance)}`
+                                                : '—'}
+                                        </td>
+                                        <td style={{ padding: '0.65rem 0.7rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary, #475569)' }} dir="ltr">
+                                            {formatCurrency(row.plannedAmount)}
+                                        </td>
+                                        <td style={{ padding: '0.65rem 0.7rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', fontWeight: 900 }} dir="ltr">
+                                            {formatCurrency(row.actualAmount)}
+                                        </td>
+                                        <td style={{ padding: '0.65rem 0.7rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', fontWeight: 900, color: amtDiffColor }} dir="ltr">
+                                            {row.amountVariance > 0 ? '+' : row.amountVariance < 0 ? '-' : ''}
+                                            {formatCurrency(Math.abs(row.amountVariance))}
+                                        </td>
+                                        <td style={{ padding: '0.65rem 0.85rem', textAlign: 'center' }}>
+                                            {row.amountUsagePercent !== null || row.daysUsagePercent !== null ? (
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                                                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: barColor, fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                                                        {pct.toFixed(0)}%
+                                                    </div>
+                                                    <div style={{ width: '100%', height: '6px', background: 'var(--surface-sunken, #e2e8f0)', borderRadius: '999px', overflow: 'hidden' }}>
+                                                        <div
+                                                            style={{
+                                                                width: `${Math.min(100, Math.max(0, pct))}%`,
+                                                                height: '100%',
+                                                                background: barColor,
+                                                                borderRadius: '999px',
+                                                                transition: 'width 0.3s ease'
+                                                            }}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <span style={{ color: 'var(--text-muted, #94a3b8)' }}>—</span>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                        <tfoot>
+                            <tr style={{ background: 'var(--surface-sunken, #f1f5f9)', fontWeight: 900, fontSize: 'var(--fs-sm)', color: 'var(--text-primary, #0f172a)' }}>
+                                <td style={{ padding: '0.8rem 0.9rem' }}>الإجمالي الكلي لميزانية أمر الشغل</td>
+                                <td style={{ padding: '0.8rem 0.7rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                                    {formatDaysNum(budgetComparison.plannedTotalManDays)}
+                                </td>
+                                <td style={{ padding: '0.8rem 0.7rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                                    {formatDaysNum(budgetComparison.actualTotalManDays)}
+                                </td>
+                                <td
+                                    style={{
+                                        padding: '0.8rem 0.7rem',
+                                        textAlign: 'center',
+                                        fontVariantNumeric: 'tabular-nums',
+                                        color: daysOver ? '#dc2626' : '#059669'
+                                    }}
+                                    dir="ltr"
+                                >
+                                    {budgetComparison.manDaysVariance > 0 ? '+' : ''}
+                                    {formatDaysNum(budgetComparison.manDaysVariance)}
+                                </td>
+                                <td style={{ padding: '0.8rem 0.7rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                                    {formatCurrency(budgetComparison.totalPlanned)}
+                                </td>
+                                <td style={{ padding: '0.8rem 0.7rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: '#dc2626' }} dir="ltr">
+                                    {formatCurrency(budgetComparison.totalActual)}
+                                </td>
+                                <td
+                                    style={{
+                                        padding: '0.8rem 0.7rem',
+                                        textAlign: 'left',
+                                        fontVariantNumeric: 'tabular-nums',
+                                        color: totalOver ? '#dc2626' : '#059669'
+                                    }}
+                                    dir="ltr"
+                                >
+                                    {totalOver ? '-' : '+'}
+                                    {formatCurrency(Math.abs(budgetComparison.totalVariance))}
+                                </td>
+                                <td
+                                    style={{
+                                        padding: '0.8rem 0.85rem',
+                                        textAlign: 'center',
+                                        fontVariantNumeric: 'tabular-nums',
+                                        color: totalPct > 100 ? '#dc2626' : '#0284c7'
+                                    }}
+                                    dir="ltr"
+                                >
+                                    {totalPct.toFixed(1)}%
+                                </td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+
+                {showChart && (
+                    <div style={{ background: 'var(--surface-card, #ffffff)', borderRadius: '14px', padding: '1rem 1.25rem', boxShadow: 'var(--shadow-elevation, 0 2px 12px rgba(15, 23, 42, 0.05))' }}>
+                        <div style={{ fontWeight: 900, fontSize: 'var(--fs-sm)', color: 'var(--text-primary, #0f172a)', marginBottom: '0.75rem' }}>
+                            📊 مقارنة بصرية بين الميزانية التقديرية والمنصرف الفعلي لكل بند
+                        </div>
+                        <div style={{ height: '18rem', width: '100%' }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={budgetCategoryChartData} margin={{ top: 10, right: 20, left: 20, bottom: 5 }}>
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148, 163, 184, 0.2)" />
+                                    <XAxis dataKey="category" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontWeight: 800, fontSize: 12 }} />
+                                    <YAxis axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontWeight: 800, fontSize: 11 }} tickFormatter={(val) => Number(val).toLocaleString('en-US')} />
+                                    <Tooltip
+                                        formatter={(value: any) => formatCurrency(Number(value || 0))}
+                                        contentStyle={{
+                                            borderRadius: '12px',
+                                            border: 'none',
+                                            boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                                            background: 'var(--surface-card, #ffffff)',
+                                            color: 'var(--text-primary, #1e293b)',
+                                            fontWeight: 800
+                                        }}
+                                    />
+                                    <Legend wrapperStyle={{ paddingTop: '10px', fontWeight: 900, fontSize: '12.5px' }} iconType="circle" />
+                                    <Bar dataKey="الميزانية التقديرية" fill="#0284c7" radius={[8, 8, 0, 0]} barSize={32} />
+                                    <Bar dataKey="المنصرف الفعلي" fill="#e11d48" radius={[8, 8, 0, 0]} barSize={32} />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </div>
+                )}
+            </div>
+        );
     };
 
     const renderPrintableDocument = () => (
@@ -650,6 +1064,91 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                         {formatCurrency(metrics.directExpensesTotal + metrics.allocatedExpensesTotal)}
                     </div>
                 </div>
+            </div>
+
+            {/* 4.5️⃣ جدول مقارنة الميزانية التقديرية بالمنصرف الفعلي (يوميات العمالة وكل البنود) */}
+            <div style={{ marginBottom: '1.25rem', pageBreakInside: 'avoid' }}>
+                <div style={{ fontWeight: 900, fontSize: '13px', color: '#0f172a', marginBottom: '0.55rem' }}>
+                    ⚖️ جدول مطابقة بنود الميزانية التقديرية مقابل المنصرف الفعلي (اليوميات والتكاليف)
+                </div>
+                <table
+                    style={{
+                        width: '100%',
+                        borderCollapse: 'collapse',
+                        textAlign: 'right',
+                        border: '1.5px solid #94a3b8',
+                        fontSize: '11px'
+                    }}
+                >
+                    <thead>
+                        <tr style={{ background: '#f1f5f9', color: '#1e293b', fontWeight: 900, borderBottom: '2px solid #94a3b8' }}>
+                            <th style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1' }}>بند الميزانية</th>
+                            <th style={{ padding: '0.5rem 0.55rem', textAlign: 'center', border: '1px solid #cbd5e1' }}>يوميات الميزانية</th>
+                            <th style={{ padding: '0.5rem 0.55rem', textAlign: 'center', border: '1px solid #cbd5e1' }}>يوميات فعلية</th>
+                            <th style={{ padding: '0.5rem 0.55rem', textAlign: 'center', border: '1px solid #cbd5e1' }}>فرق اليوميات</th>
+                            <th style={{ padding: '0.5rem 0.65rem', textAlign: 'left', border: '1px solid #cbd5e1' }}>ميزانية البند ({currencySymbol()})</th>
+                            <th style={{ padding: '0.5rem 0.65rem', textAlign: 'left', border: '1px solid #cbd5e1' }}>المنصرف الفعلي ({currencySymbol()})</th>
+                            <th style={{ padding: '0.5rem 0.65rem', textAlign: 'left', border: '1px solid #cbd5e1' }}>الفرق ({currencySymbol()})</th>
+                            <th style={{ padding: '0.5rem 0.55rem', textAlign: 'center', border: '1px solid #cbd5e1' }}>الاستهلاك %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {budgetComparison.rows.map((row) => (
+                            <tr
+                                key={`print-${row.key}`}
+                                style={{
+                                    background: row.key === 'total_labor' ? '#eff6ff' : '#ffffff',
+                                    fontWeight: row.key === 'total_labor' ? 900 : 700,
+                                    color: '#0f172a'
+                                }}
+                            >
+                                <td style={{ padding: '0.45rem 0.65rem', border: '1px solid #e2e8f0' }}>
+                                    {row.isSubRow ? `↳ ${row.label}` : row.label}
+                                    {row.subtitle ? <div style={{ fontSize: '9.5px', color: '#64748b' }}>{row.subtitle}</div> : null}
+                                </td>
+                                <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', border: '1px solid #e2e8f0' }} dir="ltr">
+                                    {row.hasDays ? formatDaysNum(row.plannedDays) : '—'}
+                                </td>
+                                <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: 900, border: '1px solid #e2e8f0' }} dir="ltr">
+                                    {row.hasDays ? formatDaysNum(row.actualDays) : '—'}
+                                </td>
+                                <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: 900, border: '1px solid #e2e8f0', color: (row.daysVariance ?? 0) < 0 ? '#dc2626' : '#059669' }} dir="ltr">
+                                    {row.hasDays && row.daysVariance !== null ? `${row.daysVariance > 0 ? '+' : ''}${formatDaysNum(row.daysVariance)}` : '—'}
+                                </td>
+                                <td style={{ padding: '0.45rem 0.65rem', textAlign: 'left', border: '1px solid #e2e8f0' }} dir="ltr">
+                                    {formatCurrency(row.plannedAmount)}
+                                </td>
+                                <td style={{ padding: '0.45rem 0.65rem', textAlign: 'left', fontWeight: 900, border: '1px solid #e2e8f0' }} dir="ltr">
+                                    {formatCurrency(row.actualAmount)}
+                                </td>
+                                <td style={{ padding: '0.45rem 0.65rem', textAlign: 'left', fontWeight: 900, border: '1px solid #e2e8f0', color: row.amountVariance < 0 ? '#dc2626' : '#059669' }} dir="ltr">
+                                    {row.amountVariance > 0 ? '+' : row.amountVariance < 0 ? '-' : ''}{formatCurrency(Math.abs(row.amountVariance))}
+                                </td>
+                                <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: 900, border: '1px solid #e2e8f0' }} dir="ltr">
+                                    {row.amountUsagePercent !== null ? `${row.amountUsagePercent.toFixed(0)}%` : '—'}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                    <tfoot>
+                        <tr style={{ background: '#f1f5f9', fontWeight: 900, borderTop: '2px solid #94a3b8' }}>
+                            <td style={{ padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1' }}>الإجمالي الكلي لأمر الشغل</td>
+                            <td style={{ padding: '0.55rem 0.55rem', textAlign: 'center', border: '1px solid #cbd5e1' }} dir="ltr">{formatDaysNum(budgetComparison.plannedTotalManDays)}</td>
+                            <td style={{ padding: '0.55rem 0.55rem', textAlign: 'center', border: '1px solid #cbd5e1' }} dir="ltr">{formatDaysNum(budgetComparison.actualTotalManDays)}</td>
+                            <td style={{ padding: '0.55rem 0.55rem', textAlign: 'center', border: '1px solid #cbd5e1', color: budgetComparison.manDaysVariance < 0 ? '#dc2626' : '#059669' }} dir="ltr">
+                                {budgetComparison.manDaysVariance > 0 ? '+' : ''}{formatDaysNum(budgetComparison.manDaysVariance)}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.65rem', textAlign: 'left', border: '1px solid #cbd5e1' }} dir="ltr">{formatCurrency(budgetComparison.totalPlanned)}</td>
+                            <td style={{ padding: '0.55rem 0.65rem', textAlign: 'left', border: '1px solid #cbd5e1', color: '#dc2626' }} dir="ltr">{formatCurrency(budgetComparison.totalActual)}</td>
+                            <td style={{ padding: '0.55rem 0.65rem', textAlign: 'left', border: '1px solid #cbd5e1', color: budgetComparison.totalVariance < 0 ? '#dc2626' : '#059669' }} dir="ltr">
+                                {budgetComparison.totalVariance > 0 ? '+' : budgetComparison.totalVariance < 0 ? '-' : ''}{formatCurrency(Math.abs(budgetComparison.totalVariance))}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.55rem', textAlign: 'center', border: '1px solid #cbd5e1' }} dir="ltr">
+                                {(budgetComparison.totalUsagePercent ?? 0).toFixed(1)}%
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
             </div>
 
             {/* 5️⃣ جدول كشف الحركات المالي التفصيلي */}
@@ -973,17 +1472,33 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                             </div>
                         </div>
 
-                        <div style={{ background: 'rgba(255, 255, 255, 0.1)', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.18)' }}>
-                            <div style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.78)', fontWeight: 800 }}>👷 يومية الفنيين (صنايعية)</div>
-                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#7dd3fc' }}>
-                                {metrics.techDays} يوم — {formatCurrency(metrics.techCost)}
+                        <div style={{ background: 'rgba(14, 165, 233, 0.2)', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid rgba(56, 189, 248, 0.42)' }}>
+                            <div style={{ fontSize: '11px', color: '#bae6fd', fontWeight: 800 }}>🎯 الميزانية التقديرية للبند</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#7dd3fc', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatCurrency(metrics.boqBudget)}
+                            </div>
+                            <div style={{ fontSize: '11px', fontWeight: 800, marginTop: '0.15rem', color: metrics.budgetRemaining < 0 ? '#fca5a5' : '#86efac', fontVariantNumeric: 'tabular-nums' }}>
+                                {metrics.budgetRemaining < 0 ? `تجاوز: ${formatCurrency(Math.abs(metrics.budgetRemaining))}` : `متبقي: ${formatCurrency(metrics.budgetRemaining)}`}
                             </div>
                         </div>
 
                         <div style={{ background: 'rgba(255, 255, 255, 0.1)', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.18)' }}>
-                            <div style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.78)', fontWeight: 800 }}>🤝 يومية المساعدين (عمال)</div>
-                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#5eead4' }}>
-                                {metrics.helperDays} يوم — {formatCurrency(metrics.helperCost)}
+                            <div style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.78)', fontWeight: 800 }}>👷 يوميات الفنيين (فعلي / ميزانية)</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#7dd3fc', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatDaysNum(metrics.techDays)} / {formatDaysNum(budgetComparison.plannedTechManDays)} يوم
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.82)', fontWeight: 800, marginTop: '0.15rem', fontVariantNumeric: 'tabular-nums' }}>
+                                فعلي: {formatCurrency(metrics.techCost)} | ميزانية: {formatCurrency(budgetComparison.plannedTechCost)}
+                            </div>
+                        </div>
+
+                        <div style={{ background: 'rgba(255, 255, 255, 0.1)', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.18)' }}>
+                            <div style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.78)', fontWeight: 800 }}>🤝 يوميات المساعدين (فعلي / ميزانية)</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#5eead4', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatDaysNum(metrics.helperDays)} / {formatDaysNum(budgetComparison.plannedHelperManDays)} يوم
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.82)', fontWeight: 800, marginTop: '0.15rem', fontVariantNumeric: 'tabular-nums' }}>
+                                فعلي: {formatCurrency(metrics.helperCost)} | ميزانية: {formatCurrency(budgetComparison.plannedHelperCost)}
                             </div>
                         </div>
 
@@ -1087,32 +1602,43 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                     })}
                 </div>
 
-                {/* 4️⃣ شريط تفصيلي إضافي عند فتح تبويب يوميات العمالة */}
+                {/* 4️⃣ شريط تفصيلي إضافي عند فتح تبويب يوميات العمالة (مقارنة الميزانية مقابل الفعلي) */}
                 {activeTab === 'يوميات عمالة' && (
                     <div
                         style={{
                             display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(15rem, 1fr))',
                             gap: '0.75rem',
                             padding: '1rem 1.5rem 0 1.5rem'
                         }}
                     >
-                        <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'rgba(2, 132, 199, 0.08)', border: '1px solid rgba(2, 132, 199, 0.25)' }}>
-                            <div style={{ fontSize: 'var(--fs-xs)', color: '#0369a1', fontWeight: 900 }}>👷 إجمالي أيام وتكلفة يومية الفنيين</div>
-                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: '#0284c7', marginTop: '0.2rem' }}>
-                                {metrics.techDays} يوم عمل — {formatCurrency(metrics.techCost)}
+                        <div style={{ padding: '0.9rem 1rem', borderRadius: '12px', background: 'rgba(2, 132, 199, 0.08)', boxShadow: 'var(--shadow-elevation, 0 2px 10px rgba(0,0,0,0.04))' }}>
+                            <div style={{ fontSize: 'var(--fs-xs)', color: '#0369a1', fontWeight: 900 }}>👷 يوميات الفنيين (فعلي مقابل الميزانية)</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: '#0284c7', marginTop: '0.25rem', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatDaysNum(metrics.techDays)} / {formatDaysNum(budgetComparison.plannedTechManDays)} يومية — {formatCurrency(metrics.techCost)}
+                            </div>
+                            <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 800, marginTop: '0.2rem', color: (budgetComparison.plannedTechManDays - metrics.techDays) < 0 ? '#dc2626' : '#059669', fontVariantNumeric: 'tabular-nums' }}>
+                                الميزانية: {formatCurrency(budgetComparison.plannedTechCost)} | الفرق: {(budgetComparison.plannedTechManDays - metrics.techDays) >= 0 ? '+' : ''}{formatDaysNum(budgetComparison.plannedTechManDays - metrics.techDays)} يومية
                             </div>
                         </div>
-                        <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'rgba(13, 148, 136, 0.08)', border: '1px solid rgba(13, 148, 136, 0.25)' }}>
-                            <div style={{ fontSize: 'var(--fs-xs)', color: '#0f766e', fontWeight: 900 }}>🤝 إجمالي أيام وتكلفة يومية المساعدين</div>
-                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: '#0d9488', marginTop: '0.2rem' }}>
-                                {metrics.helperDays} يوم عمل — {formatCurrency(metrics.helperCost)}
+                        <div style={{ padding: '0.9rem 1rem', borderRadius: '12px', background: 'rgba(13, 148, 136, 0.08)', boxShadow: 'var(--shadow-elevation, 0 2px 10px rgba(0,0,0,0.04))' }}>
+                            <div style={{ fontSize: 'var(--fs-xs)', color: '#0f766e', fontWeight: 900 }}>🤝 يوميات المساعدين (فعلي مقابل الميزانية)</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: '#0d9488', marginTop: '0.25rem', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatDaysNum(metrics.helperDays)} / {formatDaysNum(budgetComparison.plannedHelperManDays)} يومية — {formatCurrency(metrics.helperCost)}
+                            </div>
+                            <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 800, marginTop: '0.2rem', color: (budgetComparison.plannedHelperManDays - metrics.helperDays) < 0 ? '#dc2626' : '#059669', fontVariantNumeric: 'tabular-nums' }}>
+                                الميزانية: {formatCurrency(budgetComparison.plannedHelperCost)} | الفرق: {(budgetComparison.plannedHelperManDays - metrics.helperDays) >= 0 ? '+' : ''}{formatDaysNum(budgetComparison.plannedHelperManDays - metrics.helperDays)} يومية
                             </div>
                         </div>
-                        <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'var(--surface-sunken, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)' }}>
-                            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary, #475569)', fontWeight: 900 }}>📊 إجمالي يوميات العمالة على أمر الشغل</div>
-                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: 'var(--text-primary, #0f172a)', marginTop: '0.2rem' }}>
-                                {metrics.totalLaborDays} يوم عمل — {formatCurrency(metrics.laborTotal)}
+                        <div style={{ padding: '0.9rem 1rem', borderRadius: '12px', background: 'var(--surface-subcard, #f8fafc)', boxShadow: 'var(--shadow-elevation, 0 2px 10px rgba(0,0,0,0.04))' }}>
+                            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary, #475569)', fontWeight: 900 }}>📊 إجمالي يوميات العمالة (فعلي / ميزانية)</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, color: 'var(--text-primary, #0f172a)', marginTop: '0.25rem', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatDaysNum(metrics.totalLaborDays)} / {formatDaysNum(budgetComparison.plannedTotalManDays)} يومية — {formatCurrency(metrics.laborTotal)}
+                            </div>
+                            <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 800, marginTop: '0.2rem', color: budgetComparison.manDaysVariance < 0 ? '#dc2626' : '#059669', fontVariantNumeric: 'tabular-nums' }}>
+                                {budgetComparison.manDaysVariance < 0
+                                    ? `تجاوز بـ ${formatDaysNum(Math.abs(budgetComparison.manDaysVariance))} يومية`
+                                    : `متبقي ${formatDaysNum(budgetComparison.manDaysVariance)} يومية بالميزانية`}
                             </div>
                         </div>
                     </div>
@@ -1170,7 +1696,13 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                         </div>
                     ) : (
                         <>
-                            {activeTab === 'مؤشرات الأداء' ? (
+                            {activeTab === 'مقارنة الميزانية' ? (
+                                loading ? (
+                                    <LoadingScreen message="جاري مطابقة الميزانية مع المنصرف الفعلي..." fullScreen={false} />
+                                ) : (
+                                    renderBudgetComparisonPanel(true)
+                                )
+                            ) : activeTab === 'مؤشرات الأداء' ? (
                                 <div
                                     style={{
                                         padding: '1.5rem',
@@ -1245,6 +1777,8 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                             ) : loading ? (
                                 <LoadingScreen message="جاري استخراج دفتر أستاذ أمر الشغل..." fullScreen={false} />
                             ) : (
+                                <>
+                                {activeTab === 'الكل' && renderBudgetComparisonPanel(false)}
                                 <div
                                     style={{
                                         borderRadius: '14px',
@@ -1366,6 +1900,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                                         )}
                                     </table>
                                 </div>
+                                </>
                             )}
 
                             {/* الحاوية الجاهزة دوماً للطباعة الفورية خارج الشاشة */}

@@ -6,6 +6,7 @@ import {
   resolveAuthoritativeProjectContract,
   resolveJobOrderTargetBudget,
   resolveBoqEstimatedUnitCost,
+  computeJobOrderBudgetComparison,
 } from '../lib/projectBudgetCalculations.ts';
 
 test('computeBoqItemFinancials includes ABC allocated expenses in remainingBudget and computes profit from contract value (not zero actual_revenue)', () => {
@@ -169,4 +170,129 @@ test('resolveBoqEstimatedUnitCost computes unit cost from BOQ estimated budget (
     }),
     0
   );
+});
+
+test('computeJobOrderBudgetComparison compares planned vs actual labor days and every budget item accurately', () => {
+  // فيلا 623 - تأسيس دهان (7 فنيين × 1 يوم × 150 = 1050، خامات 800، مصروفات 175 = إجمالي 2025)
+  const res = computeJobOrderBudgetComparison(
+    {
+      tech_count: 7,
+      tech_days: 1,
+      tech_daily_wage: 150,
+      helper_count: 0,
+      helper_days: 0,
+      helper_daily_wage: 0,
+      labor_days: 1,
+      estimated_labor_cost: 1050,
+      estimated_material_cost: 800,
+      estimated_subcontractor_cost: 0,
+      estimated_expenses_cost: 175,
+    },
+    {
+      techDays: 13,
+      techCost: 2050,
+      helperDays: 0,
+      helperCost: 0,
+      materialsTotal: 960,
+      subClaimsTotal: 0,
+      directExpensesTotal: 0,
+      allocatedExpensesTotal: 887.56,
+      penaltiesTotal: 0,
+    }
+  );
+
+  assert.equal(res.plannedTechManDays, 7);
+  assert.equal(res.actualTechManDays, 13);
+  assert.equal(res.plannedTotalManDays, 7);
+  assert.equal(res.actualTotalManDays, 13);
+  assert.equal(res.manDaysVariance, -6);
+
+  const techRow = res.rows.find((r) => r.key === 'tech_labor');
+  assert.equal(techRow?.plannedDays, 7);
+  assert.equal(techRow?.actualDays, 13);
+  assert.equal(techRow?.daysVariance, -6);
+  assert.equal(techRow?.plannedAmount, 1050);
+  assert.equal(techRow?.actualAmount, 2050);
+  assert.equal(techRow?.amountVariance, -1000);
+  assert.equal(techRow?.status, 'over');
+
+  const matRow = res.rows.find((r) => r.key === 'materials');
+  assert.equal(matRow?.plannedAmount, 800);
+  assert.equal(matRow?.actualAmount, 960);
+  assert.equal(matRow?.amountVariance, -160);
+
+  const expRow = res.rows.find((r) => r.key === 'expenses');
+  assert.equal(expRow?.plannedAmount, 175);
+  assert.equal(expRow?.actualAmount, 887.56);
+  assert.equal(expRow?.amountVariance, -712.56);
+
+  assert.equal(res.totalPlanned, 2025);
+  assert.equal(res.totalActual, 3897.56);
+  assert.equal(res.totalVariance, -1872.56);
+});
+
+test('computeJobOrderBudgetComparison handles fractional days (tech & helper) and zeroed subcontractor helper counts', () => {
+  // فيلا 887 - 2 فني × 2.5 يوم = 5 يوميات (800)، 1 مساعد × 0.5 يوم = 0.5 يومية (60)
+  const fractional = computeJobOrderBudgetComparison(
+    {
+      tech_count: 2,
+      tech_days: 2.5,
+      tech_daily_wage: 160,
+      helper_count: 1,
+      helper_days: 0.5,
+      helper_daily_wage: 120,
+      labor_days: 2.5,
+      estimated_labor_cost: 860,
+      estimated_material_cost: 0,
+      estimated_subcontractor_cost: 0,
+      estimated_expenses_cost: 150,
+    },
+    {
+      techDays: 4,
+      techCost: 640,
+      helperDays: 0.5,
+      helperCost: 60,
+      materialsTotal: 0,
+      subClaimsTotal: 0,
+      directExpensesTotal: 50,
+      allocatedExpensesTotal: 25,
+    }
+  );
+  assert.equal(fractional.plannedTechManDays, 5);
+  assert.equal(fractional.plannedHelperManDays, 0.5);
+  assert.equal(fractional.plannedTotalManDays, 5.5);
+  assert.equal(fractional.actualTotalManDays, 4.5);
+  assert.equal(fractional.manDaysVariance, 1);
+  assert.equal(fractional.totalPlanned, 1010);
+  assert.equal(fractional.totalActual, 775);
+  assert.equal(fractional.totalVariance, 235);
+
+  // بند مقاول باطن فيه helper_count = 2 لكن helper_days = 0 -> يجب ألا يحسب يوميات وهمية
+  const subOnly = computeJobOrderBudgetComparison(
+    {
+      tech_count: 0,
+      tech_days: 0,
+      helper_count: 2,
+      helper_days: 0,
+      helper_daily_wage: 0,
+      labor_days: 0,
+      estimated_labor_cost: 0,
+      estimated_subcontractor_cost: 580,
+    },
+    {
+      techDays: 0,
+      techCost: 0,
+      helperDays: 0,
+      helperCost: 0,
+      materialsTotal: 0,
+      subClaimsTotal: 580,
+      directExpensesTotal: 0,
+      allocatedExpensesTotal: 0,
+    }
+  );
+  assert.equal(subOnly.plannedHelperManDays, 0);
+  assert.equal(subOnly.plannedTotalManDays, 0);
+  assert.equal(subOnly.totalPlanned, 580);
+  assert.equal(subOnly.totalActual, 580);
+  assert.equal(subOnly.totalVariance, 0);
 });

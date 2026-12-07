@@ -45,7 +45,7 @@ export function useJobOrdersLogic() {
                     *, 
                     projects:project_id(project_name, Property), 
                     partners!job_orders_contractor_id_fkey(name), 
-                    boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost),
+                    boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost, tech_count, tech_days, tech_daily_wage, helper_count, helper_days, helper_daily_wage, labor_days, subcontractor_rebar_cost, subcontractor_concrete_cost, subcontractor_other_cost),
                     contractor_assignments:contractor_assignments!contractor_assignments_job_order_id_fkey(
                         id,
                         contractor_id,
@@ -64,7 +64,7 @@ export function useJobOrdersLogic() {
                     *, 
                     projects:project_id(project_name, Property), 
                     partners!job_orders_contractor_id_fkey(name), 
-                    boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost)
+                    boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost, tech_count, tech_days, tech_daily_wage, helper_count, helper_days, helper_daily_wage, labor_days, subcontractor_rebar_cost, subcontractor_concrete_cost, subcontractor_other_cost)
                 `, 'created_at', false) || [];
 
                 try {
