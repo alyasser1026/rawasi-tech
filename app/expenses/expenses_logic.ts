@@ -91,7 +91,8 @@ export function useExpensesLogic() {
                 return { ...exp, lines_data: parsedLines };
             });
         },
-        staleTime: 1000 * 60 * 5,
+        staleTime: 0,
+        refetchOnMount: 'always',
         retry: 1
     });
     const serverExpenses = canLoadExpenses ? expensesQuery.data || [] : [];
@@ -151,7 +152,7 @@ export function useExpensesLogic() {
                 companyId: activeCompanyId || null,
             });
         },
-        staleTime: 1000 * 60 * 2,
+        staleTime: 30 * 1000,
     });
 
     const enrichedExpenses = useMemo(() => {
@@ -222,7 +223,7 @@ export function useExpensesLogic() {
                 boqItems: Array.from(new Set((boqRows || []).map((b: any) => `${b.item_code} - ${b.item_name}`)))
             };
         },
-        staleTime: 1000 * 60 * 5,
+        staleTime: 30 * 1000,
         retry: 1
     });
     const supportData = canLoadExpenses ? supportDataQuery.data : undefined;

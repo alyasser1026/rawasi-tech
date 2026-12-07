@@ -213,8 +213,8 @@ export const useDashboardLogic = () => {
         ]
       };
     },
-    staleTime: legacyMode ? 0 : 1000 * 60 * 5, // Cache for 5 minutes unless legacy fallback enabled
-    refetchOnWindowFocus: false,
+    staleTime: legacyMode ? 0 : 30 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   return {

@@ -31,11 +31,14 @@ const REALTIME_TABLES = [
   'supplier_invoices',
   'material_receipts',
   'material_issues',
+  'material_issue_lines',
   'stocktaking_sessions',
   'fixed_assets',
   'journal_headers',
   'projects',
+  'boq_budget',
   'job_orders',
+  'violations',
   'partners',
   'contractor_assignments',
   'company_documents',
@@ -43,26 +46,51 @@ const REALTIME_TABLES = [
 ] as const;
 
 const TABLE_QUERY_KEYS: Record<string, string[][]> = {
-  labor_daily_logs: [['labor_logs'], ['field_live_radar'], ['dashboard']],
-  expenses: [['expenses'], ['site_custodies_summary'], ['field_live_radar'], ['dashboard']],
+  labor_daily_logs: [
+    ['labor_logs'],
+    ['labor_cost'],
+    ['field_live_radar'],
+    ['dashboard'],
+    ['dashboard_stats_comprehensive'],
+    ['job_orders'],
+    ['job_order_performance'],
+    ['projects'],
+    ['advanced_cost_allocation'],
+    ['expenses_daily_worker_allocations'],
+  ],
+  expenses: [
+    ['expenses'],
+    ['expenses_daily_worker_allocations'],
+    ['site_custodies_summary'],
+    ['field_live_radar'],
+    ['dashboard'],
+    ['dashboard_stats_comprehensive'],
+    ['job_orders'],
+    ['job_order_performance'],
+    ['projects'],
+    ['advanced_cost_allocation'],
+  ],
   site_custodies: [['site_custodies_summary'], ['expenses'], ['field_live_radar'], ['payment_vouchers'], ['vouchers_server_totals']],
-  daily_cash_closings: [['daily_cash_closings'], ['dashboard']],
-  invoices: [['invoices'], ['dashboard']],
+  daily_cash_closings: [['daily_cash_closings'], ['dashboard'], ['dashboard_stats_comprehensive']],
+  invoices: [['invoices'], ['dashboard'], ['dashboard_stats_comprehensive'], ['projects']],
   invoice_adjustment_notes: [['invoices'], ['invoice_adjustment_notes']],
-  receipt_vouchers: [['receipt_vouchers'], ['dashboard']],
-  payment_vouchers: [['payment_vouchers'], ['vouchers_server_totals'], ['site_custodies_summary'], ['dashboard']],
-  sub_claims: [['sub_claims'], ['dashboard']],
+  receipt_vouchers: [['receipt_vouchers'], ['dashboard'], ['dashboard_stats_comprehensive'], ['projects']],
+  payment_vouchers: [['payment_vouchers'], ['vouchers_server_totals'], ['site_custodies_summary'], ['dashboard'], ['dashboard_stats_comprehensive'], ['projects']],
+  sub_claims: [['sub_claims'], ['dashboard'], ['dashboard_stats_comprehensive'], ['job_orders'], ['job_order_performance'], ['projects']],
   purchase_orders: [['purchase_orders'], ['procurement']],
   supplier_invoices: [['supplier_invoices'], ['procurement']],
-  material_receipts: [['material_receipts'], ['inventory']],
-  material_issues: [['material_issues'], ['inventory']],
+  material_receipts: [['material_receipts'], ['inventory'], ['dashboard'], ['dashboard_stats_comprehensive']],
+  material_issues: [['material_issues'], ['inventory'], ['job_orders'], ['job_order_performance'], ['projects']],
+  material_issue_lines: [['material_issues'], ['inventory'], ['job_orders'], ['job_order_performance'], ['projects'], ['dashboard_stats_comprehensive']],
   stocktaking_sessions: [['stocktaking_sessions'], ['inventory']],
   fixed_assets: [['fixed_assets']],
-  journal_headers: [['journals'], ['journal_headers'], ['trial_balance'], ['dashboard']],
-  projects: [['projects'], ['dashboard']],
-  job_orders: [['job_orders'], ['job_order_performance']],
-  partners: [['partners'], ['sub_contractors_list'], ['partners_phones_lookup']],
-  contractor_assignments: [['contractor_tasks'], ['job_orders'], ['sub_contractors_list']],
+  journal_headers: [['journals'], ['journal_headers'], ['trial_balance'], ['dashboard'], ['dashboard_stats_comprehensive']],
+  projects: [['projects'], ['job_orders'], ['expenses_support_data'], ['projects_location_data'], ['dashboard'], ['dashboard_stats_comprehensive']],
+  boq_budget: [['boq_budget'], ['projects'], ['job_orders'], ['job_order_performance'], ['dashboard_stats_comprehensive']],
+  job_orders: [['job_orders'], ['job_order_performance'], ['projects'], ['dashboard_stats_comprehensive']],
+  violations: [['job_orders'], ['job_order_performance'], ['projects']],
+  partners: [['partners'], ['sub_contractors_list'], ['partners_phones_lookup'], ['expenses_support_data']],
+  contractor_assignments: [['contractor_tasks'], ['job_orders'], ['job_order_performance'], ['sub_contractors_list'], ['projects']],
   company_documents: [['company_documents'], ['audit']],
   company_attachments: [['expenses'], ['site_custodies_summary'], ['company_documents'], ['receipt_vouchers']],
 };
@@ -151,16 +179,32 @@ export function RealtimeSyncProvider({ children }: { children: React.ReactNode }
       void flushOfflineQueue();
     }
 
+    let lastResumeRefreshAt = 0;
+    const refreshActiveDataIfDue = () => {
+      if (!navigator.onLine) return;
+      const now = Date.now();
+      if (now - lastResumeRefreshAt < 3000) return;
+      lastResumeRefreshAt = now;
+      void queryClient.invalidateQueries({ refetchType: 'active' });
+      window.dispatchEvent(
+        new CustomEvent(PHI_REALTIME_TABLE_EVENT, {
+          detail: { table: '*', companyId: activeCompanyId },
+        })
+      );
+    };
+
     const onOnline = () => {
       if (activeCompanyId) {
         void warmCompanyReferenceCache(activeCompanyId);
       }
       void flushOfflineQueue();
+      refreshActiveDataIfDue();
     };
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
         void flushOfflineQueue();
+        refreshActiveDataIfDue();
       }
     };
 

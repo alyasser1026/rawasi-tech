@@ -7,6 +7,7 @@ import { useToast } from '@/lib/toast-context';
 import { fetchAllSupabaseData } from '@/lib/helpers';
 import { notify } from '@/lib/notify';
 import { resolveMilestoneStatus, localToday } from '@/lib/milestoneSchedule';
+import { useRealtimeTableRefresh } from '@/lib/useRealtimeSync';
 import {
   fetchDailyWorkerExpenseAllocations,
   getExpenseNetAmount,
@@ -651,6 +652,16 @@ export function useProjectsLogic() {
       setIsDetailsLoading(false);
     }
   };
+
+  useRealtimeTableRefresh(
+    ['projects', 'boq_budget', 'labor_daily_logs', 'expenses', 'job_orders', 'material_issues', 'material_issue_lines', 'sub_claims', 'receipt_vouchers', 'payment_vouchers'],
+    () => {
+      void fetchData();
+      if (selectedProject) {
+        void loadProjectDetails(selectedProject);
+      }
+    }
+  );
 
   const updateRecommendations = async (newText: string) => {
     if (!selectedProject) return;

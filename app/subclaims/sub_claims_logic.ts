@@ -73,7 +73,7 @@ export function useSubClaimsLogic() {
 
     const { data: contractors = [], isLoading } = useQuery({
         queryKey: ['sub_contractors_list'],
-        staleTime: 1000 * 60 * 2,
+        staleTime: 30 * 1000,
         queryFn: async () => {
             const buildQuery = () => supabase
                 .from('partners')

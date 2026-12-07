@@ -27,9 +27,8 @@ export function useCashFlowsLogic() {
 
             return await fetchPaginatedData(buildQuery, 'id');
         },
-        // ⚡ تحسينات الأداء والـ Caching:
-        staleTime: 1000 * 60 * 5, // الاحتفاظ بالبيانات لمدة 5 دقائق بدون إعادة سحب من السيرفر
-        refetchOnWindowFocus: false, // منع سحب البيانات تلقائياً عند التنقل بين نوافذ المتصفح
+        staleTime: 0,
+        refetchOnWindowFocus: true,
     });
 
     return {

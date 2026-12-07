@@ -231,7 +231,7 @@ test('add_project tool auto-generates project_code, links client_id, and scopes 
     project_manager: 'م/ كريم',
   });
 
-  assert.equal(res.success, true);
+  assert.equal(res.success, true, res.error);
   assert.equal(res.created, true);
   assert.equal(res.record.project_code, 'PRJ-003');
   assert.equal(res.record.client_id, 'client-uuid-1');
@@ -346,7 +346,7 @@ test('add_boq_budget tool creates missing parent phase and inserts sub-item with
     estimated_expenses_cost: 175,
   });
 
-  assert.equal(res.success, true);
+  assert.equal(res.success, true, res.error);
   assert.equal(res.created, true);
   assert.equal(posts.length, 2);
   assert.equal(posts[0].item_type, 'رئيسي');
@@ -355,4 +355,145 @@ test('add_boq_budget tool creates missing parent phase and inserts sub-item with
   assert.equal(posts[1].boq_item_id, 'item-paint');
   assert.equal(posts[1].company_id, validCompanyId);
   assert.equal(res.record.total_estimated_budget, 2170);
+});
+
+test('interactive job_order wizard suggests project BOQ items, skips contractor for self-execution, and enforces viewer block', () => {
+  const forms = createCopilotEntryForms({ now: () => Date.parse('2026-12-07T18:00:00Z') });
+  const actor = { chatId: 777, userId: 777 };
+  const jobOrderCatalog = {
+    projects: [
+      { id: 'p-652', Property: 'فيلا 652', unit_type: 'AE', unit_area: 600.19 },
+    ],
+    boqBudgets: [
+      {
+        id: 'b-paint',
+        project_id: 'p-652',
+        item_type: 'فرعي',
+        work_item: 'تأسيس حوائط وأسقف دهان',
+        contract_quantity: 600.19,
+        unit_contract_price: 6,
+        estimated_labor_cost: 1280,
+        estimated_material_cost: 1000,
+        estimated_subcontractor_cost: 0,
+        estimated_expenses_cost: 200,
+      },
+    ],
+    contractors: [
+      { id: 'c-1', name: 'شركة الصفوة للمقاولات', partner_type: 'مقاول' },
+    ],
+  };
+
+  // Viewer blocked
+  const denied = forms.handle(actor, '/add_job_order', { canAddProject: false, canAddJobOrder: false, jobOrderCatalog });
+  assert.match(denied.text, /القراءة فقط/);
+  assert.equal(canUseCallback('viewer', 'menu:add_job_order'), false);
+  assert.equal(canUseCallback('engineer', 'menu:add_job_order'), true);
+  assert.equal(canUseCallback('admin', 'menu:add_job_order'), true);
+
+  // Admin/engineer starts interactive job order wizard
+  assert.equal(forms.isJobOrderFlow('عاوز اعمل اضافه امر شغل', actor), true);
+  const s1 = forms.handle(actor, '/add_job_order', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  assert.match(s1.text, /المشروع \/ الفيلا/);
+  const projBtns = s1.replyMarkup.keyboard.flat();
+  assert.ok(projBtns.includes('فيلا 652 (AE)'));
+
+  // Select project -> suggests BOQ items with estimated budget
+  const s2 = forms.handle(actor, 'فيلا 652 (AE)', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  assert.match(s2.text, /بند المقايسة/);
+  const boqBtns = s2.replyMarkup.keyboard.flat();
+  assert.ok(boqBtns.some((b) => b.includes('تأسيس حوائط وأسقف دهان') && b.includes('2,480')));
+
+  // Select BOQ item -> executor type
+  const s3 = forms.handle(actor, boqBtns.find((b) => b.includes('تأسيس حوائط')), { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  assert.match(s3.text, /جهة التنفيذ/);
+
+  // Pick تنفيذ ذاتي -> skips contractor_name straight to assigned_qty (600.19 suggested!)
+  const s4 = forms.handle(actor, 'تنفيذ ذاتي', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  assert.match(s4.text, /الكمية المسندة/);
+  assert.ok(s4.replyMarkup.keyboard.flat().includes('600.19'));
+
+  // Pick qty -> suggests estimated unit cost (2480 / 600.19 = 4.13, NOT contract price 6!)
+  const s5 = forms.handle(actor, '600.19', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  assert.match(s5.text, /سعر الوحدة/);
+  assert.ok(s5.replyMarkup.keyboard.flat().includes('4.13'));
+
+  forms.handle(actor, '4.13', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  forms.handle(actor, 'اليوم', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  forms.handle(actor, '10', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  const review = forms.handle(actor, '⏭️ تخطّي', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  assert.match(review.text, /إجمالي ميزانية البند المربوط: 2,480/);
+
+  const submitted = forms.handle(actor, '✅ تجهيز للتأكيد والحفظ', { canAddProject: true, canAddJobOrder: true, jobOrderCatalog });
+  assert.equal(submitted.submitCall?.name, 'add_job_order_draft');
+  assert.equal(submitted.submitCall?.args?.site_ref, 'فيلا 652');
+  assert.equal(submitted.submitCall?.args?.work_item, 'تأسيس حوائط وأسقف دهان');
+  assert.equal(submitted.submitCall?.args?.executor_type, 'تنفيذ ذاتي');
+  assert.equal(submitted.submitCall?.args?.assigned_qty, 600.19);
+  assert.equal(submitted.submitCall?.args?.unit_price, 4.13);
+  assert.equal(submitted.submitCall?.args?.retention_percent, 10);
+});
+
+test('add_job_order_draft computes estimated unit cost for self-execution, uses DB sequential order_number, and sets retention_percent', async () => {
+  const validCompanyId = '72918f4d-10c3-43a0-884e-2f84f1224335';
+  const dummyJwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ role: 'authenticated', sub: '11111111-1111-4111-8111-111111111111', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.sig`;
+  const posts = [];
+  const mkRes = (body, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-range': `0-${Math.max(0, body.length - 1)}/${body.length}` }),
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  });
+  const fetchImpl = async (rawUrl, opts = {}) => {
+    const url = String(rawUrl);
+    if ((opts.method || 'GET') === 'GET' && url.includes('/projects?')) {
+      return mkRes([{ id: 'p-652', Property: 'فيلا 652', project_name: 'فيلا 652' }]);
+    }
+    if ((opts.method || 'GET') === 'GET' && url.includes('/partners?')) {
+      return mkRes([]);
+    }
+    if ((opts.method || 'GET') === 'GET' && url.includes('/boq_budget?')) {
+      return mkRes([{
+        id: 'boq-1',
+        item_type: 'فرعي',
+        work_item: 'تأسيس حوائط وأسقف دهان',
+        contract_quantity: 600.19,
+        estimated_labor_cost: 1280,
+        estimated_material_cost: 1000,
+        estimated_subcontractor_cost: 0,
+        estimated_expenses_cost: 200,
+      }]);
+    }
+    if (opts.method === 'POST' && url.includes('/job_orders')) {
+      const b = JSON.parse(opts.body);
+      posts.push(b);
+      return mkRes([{ ...b, id: 'jo-uuid-1', order_number: 'JO-2026-0015' }]);
+    }
+    return mkRes([]);
+  };
+
+  const tools = createCopilotTools({
+    supabaseUrl: 'https://example.supabase.co',
+    supabaseKey: 'sb_publishable_test_key',
+    accessToken: dummyJwt,
+    companyId: validCompanyId,
+    fetchImpl,
+  });
+
+  const res = await tools.add_job_order_draft({
+    site_ref: 'فيلا 652',
+    work_item: 'تأسيس حوائط وأسقف دهان',
+    executor_type: 'تنفيذ ذاتي',
+    retention_percent: 10,
+  });
+
+  assert.equal(res.success, true, res.error);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].order_number, null);
+  assert.equal(posts[0].boq_budget_id, 'boq-1');
+  assert.equal(posts[0].assigned_qty, 600.19);
+  assert.equal(posts[0].unit_price, 4.13);
+  assert.equal(posts[0].retention_percent, 10);
+  assert.equal(res.record.order_number, 'JO-2026-0015');
+  assert.equal(res.record.boq_estimated_budget, 2480);
 });

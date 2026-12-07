@@ -277,6 +277,8 @@ export const TOOL_REGISTRY = Object.freeze([
           contractor_name: { type: 'STRING', description: 'اسم المقاول أو المنفذ' },
           site_ref: { type: 'STRING', description: 'اسم أو رقم الفيلا / المشروع' },
           executor_type: { type: 'STRING', description: 'نوع التنفيذ: مقاول باطن أو تنفيذ ذاتي' },
+          retention_percent: { type: 'NUMBER', description: 'نسبة ضمان الأعمال المئوية (0 إلى 100، الافتراضي 10)' },
+          status: { type: 'STRING', description: 'حالة الأمر: جاري التنفيذ أو مسودة' },
           start_date: { type: 'STRING', description: 'تاريخ بدء أمر الشغل YYYY-MM-DD أو today' },
           notes: { type: 'STRING', description: 'ملاحظات إضافية' },
         },

@@ -19,6 +19,7 @@ import { printReportElement } from '@/lib/printReportElement';
 import { buildDocumentFileName } from '@/lib/documentFileName';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { fetchDailyWorkerExpenseAllocations } from '@/lib/dailyWorkerExpenseAllocation';
+import { useRealtimeTableRefresh } from '@/lib/useRealtimeSync';
 import {
     computeJobOrderBudgetComparison,
     isHelperOrGeneralWorkerRole,
@@ -36,6 +37,14 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
     const [claimsData, setClaimsData] = useState<any[]>([]);
     const [directPaymentsData, setDirectPaymentsData] = useState<any[]>([]);
     const [liveBoqBudget, setLiveBoqBudget] = useState<any>(null);
+    const [refreshNonce, setRefreshNonce] = useState(0);
+
+    useRealtimeTableRefresh(
+        ['labor_daily_logs', 'expenses', 'boq_budget', 'job_orders', 'material_issues', 'material_issue_lines', 'sub_claims', 'partners', 'violations'],
+        () => {
+            if (isOpen) setRefreshNonce((n) => n + 1);
+        }
+    );
 
     useEffect(() => {
         if (!isOpen || !(jobOrder?.id || jobOrder?.job_order_id)) return;
@@ -173,7 +182,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
         };
 
         fetchData();
-    }, [isOpen, jobOrder]);
+    }, [isOpen, jobOrder, refreshNonce]);
 
     const effectiveBoqBudget = useMemo(
         () => liveBoqBudget || jobOrder?.boq_budget || null,

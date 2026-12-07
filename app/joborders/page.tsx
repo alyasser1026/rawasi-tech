@@ -219,8 +219,9 @@ export default function JobOrdersPage() {
                 row.effective_cost_with_overhead ??
                   (Number(row.effective_cost || 0) + Number(row.total_allocated_overhead || 0))
               ); 
+              const subcontractorClaimed = Number(row.subcontractor_claimed ?? row.subcontractor_paid ?? 0);
               const subcontractorPaid = Number(row.subcontractor_paid || 0); 
-              const finalCost = roundMoney2(row.executor_type === 'مقاول باطن' ? materialsAndExpenses + subcontractorPaid : materialsAndExpenses);
+              const finalCost = roundMoney2(materialsAndExpenses + subcontractorClaimed);
               const calculatedProfit = roundMoney2(targetBudget - finalCost);
               
               let usagePercent = targetBudget > 0 ? (finalCost / targetBudget) * 100 : 0;
@@ -509,7 +510,7 @@ export default function JobOrdersPage() {
                       </span>
                     </div>
 
-                    {row.executor_type === 'مقاول باطن' ? (
+                    {row.executor_type === 'مقاول باطن' || subcontractorClaimed > 0 ? (
                       <>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' }}>
                           <span style={{ fontWeight: 700 }}>مواد ومصروفات مباشرة</span>
@@ -518,11 +519,21 @@ export default function JobOrdersPage() {
                           </span>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' }}>
-                          <span style={{ fontWeight: 700 }}>مسدد لمقاولي الباطن</span>
+                          <span style={{ fontWeight: 700 }}>مستخلصات مقاولي الباطن</span>
                           <span style={{ color: '#7c3aed', fontWeight: 800 }} dir="ltr">
-                            - {subcontractorPaid.toLocaleString()} {currencySymbol()}
+                            - {subcontractorClaimed.toLocaleString()} {currencySymbol()}
                           </span>
                         </div>
+                        {subcontractorClaimed > 0 && (
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: '#64748b' }}>
+                            <span style={{ fontWeight: 700 }}>
+                              {subcontractorPaid >= subcontractorClaimed ? 'سداد المقاول (مكتمل)' : 'مسدد نقداً للمقاول'}
+                            </span>
+                            <span style={{ color: subcontractorPaid >= subcontractorClaimed ? '#059669' : '#d97706', fontWeight: 800 }} dir="ltr">
+                              {subcontractorPaid.toLocaleString()} / {subcontractorClaimed.toLocaleString()} {currencySymbol()}
+                            </span>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' }}>

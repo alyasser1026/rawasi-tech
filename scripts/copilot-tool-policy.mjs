@@ -272,14 +272,22 @@ function getToolArgs(name, supplied, now) {
 
   if (name === ADD_JOB_ORDER) {
     const workItem = safeText(supplied.work_item, 200);
-    const assignedQty = Number(supplied.assigned_qty);
-    if (!workItem || !Number.isFinite(assignedQty) || assignedQty <= 0) return null;
+    const assignedQty = supplied.assigned_qty !== undefined && supplied.assigned_qty !== null && supplied.assigned_qty !== ''
+      ? Number(supplied.assigned_qty)
+      : 0;
+    if (!workItem) return null;
+    if (assignedQty < 0 || !Number.isFinite(assignedQty)) return null;
     const startDate = supplied.start_date !== undefined ? resolveDateToken(supplied.start_date, now) : getCopilotDate(now);
+    const retentionNum = supplied.retention_percent !== undefined && supplied.retention_percent !== null && supplied.retention_percent !== ''
+      ? Number(supplied.retention_percent)
+      : null;
     return {
       work_item: workItem,
-      assigned_qty: assignedQty,
+      ...(assignedQty > 0 ? { assigned_qty: assignedQty } : {}),
       start_date: startDate || getCopilotDate(now),
-      ...(Number.isFinite(Number(supplied.unit_price)) ? { unit_price: Number(supplied.unit_price) } : {}),
+      ...(supplied.unit_price !== undefined && supplied.unit_price !== null && supplied.unit_price !== '' && Number.isFinite(Number(supplied.unit_price)) ? { unit_price: Number(supplied.unit_price) } : {}),
+      ...(retentionNum !== null && Number.isFinite(retentionNum) && retentionNum >= 0 && retentionNum <= 100 ? { retention_percent: retentionNum } : {}),
+      ...(safeText(supplied.status, 40) ? { status: safeText(supplied.status, 40) } : {}),
       ...(safeText(supplied.contractor_name, 100) ? { contractor_name: safeText(supplied.contractor_name, 100) } : {}),
       ...(safeText(supplied.site_ref, 100) ? { site_ref: safeText(supplied.site_ref, 100) } : {}),
       ...(safeText(supplied.executor_type, 50) ? { executor_type: safeText(supplied.executor_type, 50) } : {}),
@@ -1081,10 +1089,12 @@ function formatAddJobOrderReply(result, companyLabel, cur = 'ر.س') {
     `━━━━━━━━━━━━━━━━━━━━━━━━`,
     `📅 التاريخ: ${r.start_date}`,
     `🏗️ المشروع: ${r.site_ref}`,
-    `👷 المقاول / المنفذ: ${r.contractor_name} (${r.executor_type})`,
+    `👷 المنفذ: ${r.contractor_name || r.executor_type} (${r.executor_type})`,
     `📦 البند: ${r.work_item}`,
-    `📐 الكمية: ${r.assigned_qty} | الفئة: ${r.unit_price} ${cur}`,
-    `💵 الإجمالي: ${r.total_amount} ${cur}`,
+    r.boq_estimated_budget > 0 ? `🎯 إجمالي ميزانية البند المربوط: ${Number(r.boq_estimated_budget).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur}` : null,
+    `📐 الكمية: ${r.assigned_qty} | سعر الوحدة: ${r.unit_price} ${cur}`,
+    `💵 قيمة الأمر: ${Number(r.total_amount || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur}`,
+    r.retention_percent !== undefined ? `🛡️ ضمان الأعمال: ${r.retention_percent}%` : null,
     `📌 الحالة: ${r.status}`,
     `━━━━━━━━━━━━━━━━━━━━━━━━`,
     isMozza

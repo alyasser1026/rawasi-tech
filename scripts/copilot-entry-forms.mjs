@@ -73,6 +73,25 @@ const forms = {
     ],
     finish: 'اضغط «✅ تجهيز للتأكيد والحفظ» لعرض كارت التأكيد النهائي، أو «✏️ تعديل خانة» لتغيير أي قيمة.',
   },
+  job_order: {
+    label: 'أمر شغل جديد',
+    path: '/joborders',
+    button: 'إصدار أمر التشغيل',
+    writeOnly: true,
+    directSubmitTool: 'add_job_order_draft',
+    fields: [
+      { key: 'site_ref', label: 'المشروع / الفيلا', prompt: 'اختار المشروع أو الفيلا من الأزرار أو اكتب اسمها (مثال: فيلا 602).' },
+      { key: 'work_item', label: 'بند المقايسة (BOQ)', prompt: 'اختار البند المسجل على المشروع من الأزرار أو اكتب اسمه.' },
+      { key: 'executor_type', label: 'جهة التنفيذ', prompt: 'اختار جهة التنفيذ: تنفيذ ذاتي (عمالة الشركة) أم مقاول باطن.', options: ['تنفيذ ذاتي', 'مقاول باطن'] },
+      { key: 'contractor_name', label: 'مقاول الباطن', prompt: 'اختار مقاول الباطن من القائمة أو اكتب اسمه المسجل في الشركاء.', dependsOnValue: { key: 'executor_type', value: 'مقاول باطن' } },
+      { ...optionalNumber, key: 'assigned_qty', label: 'الكمية المسندة', prompt: 'اختار كمية البند التعاقدية أو اكتب الكمية المطلوبة (أو تخطّي لاستخدام كمية البند).', optional: true },
+      { ...optionalNumber, key: 'unit_price', label: 'سعر الوحدة', prompt: 'اختار سعر الوحدة التقديري المقترح أو اكتب السعر (أو تخطّي للتنفيذ الذاتي ليُحسب من ميزانية البند).', optional: true },
+      { key: 'start_date', label: 'تاريخ البدء', prompt: 'اختار «اليوم» أو اكتب التاريخ بصيغة YYYY-MM-DD.', type: 'date' },
+      { ...optionalNumber, key: 'retention_percent', label: 'نسبة ضمان الأعمال (%)', prompt: 'اختار نسبة الضمان المئوية أو اكتبها (الافتراضي 10%).', options: ['10', '5', '0'], optional: true },
+      { key: 'notes', label: 'ملاحظات العمل', prompt: 'اكتب أي شروط أو ملاحظات فنية، أو اختار تخطّي.', optional: true },
+    ],
+    finish: 'اضغط «✅ تجهيز للتأكيد والحفظ» لعرض كارت التأكيد النهائي، أو «✏️ تعديل خانة» لتغيير أي قيمة.',
+  },
   expense: {
     label: 'مصروف', path: '/expenses', button: 'إضافة مصروف جديد',
     fields: [date, project, order,
@@ -133,15 +152,17 @@ function formType(value) {
   if (value === 'يوميه') return 'labor';
   if (['مشروع', 'مشروع جديد', 'فيلا', 'فيلا جديده', 'عقار', 'عقار جديد', 'project'].includes(value)) return 'project';
   if (['ميزانيه', 'ميزانيه مشروع', 'ميزانيه جديده', 'مقايسه', 'بند ميزانيه', 'budget'].includes(value)) return 'budget';
+  if (['امر شغل', 'امر شغل جديد', 'امر تشغيل', 'امر تشغيل جديد', 'اوامر الشغل', 'job_order', 'joborder'].includes(value)) return 'job_order';
   return Object.keys(forms).find(key => value === key || value === normalize(forms[key].label) || value === normalize(forms[key].label + ' جديد'));
 }
 
 function startCommand(value) {
   if (value === '/add_project' || value === '/addproject') return 'project';
   if (value === '/add_budget' || value === '/addbudget') return 'budget';
+  if (value === '/add_job_order' || value === '/addjoborder' || value === '/add_jo') return 'job_order';
   const command = value.match(/^\/add(?:\s+(.*))?$/);
   if (command) return command[1] ?? '';
-  return value.match(/^(?:اضافه|اضف|اضيف|ضيف|عاوز اضيف|عايز اضيف)\s+(عمليه|مستند|مصروف|سند قبض|سند صرف|يوميه عامل|يوميه|مشروع|مشروع جديد|ميزانيه|ميزانيه مشروع|مقايسه)$/)?.[1];
+  return value.match(/^(?:(?:عاوز|عايز)\s+)?(?:اعمل\s+)?(?:اضافه|اضف|اضيف|ضيف|اصدار|انشاء|عمل)\s+(عمليه|مستند|مصروف|سند قبض|سند صرف|يوميه عامل|يوميه|مشروع|مشروع جديد|ميزانيه|ميزانيه مشروع|مقايسه|امر شغل|امر شغل جديد|امر تشغيل|امر تشغيل جديد)$/)?.[1];
 }
 
 function readValue(field, input, now) {
@@ -176,7 +197,118 @@ function readValue(field, input, now) {
 }
 
 function visibleFields(form, values) {
-  return form.fields.filter(field => !field.dependsOn || values[field.dependsOn]);
+  return form.fields.filter((field) => {
+    if (field.dependsOn && !values[field.dependsOn]) return false;
+    if (field.dependsOnValue && values[field.dependsOnValue.key] !== field.dependsOnValue.value) return false;
+    return true;
+  });
+}
+
+function calcBoqEstimatedTotal(b) {
+  if (!b || typeof b !== 'object') return 0;
+  return Number((
+    (Number(b.estimated_labor_cost) || 0) +
+    (Number(b.estimated_material_cost) || 0) +
+    (Number(b.estimated_subcontractor_cost) || 0) +
+    (Number(b.estimated_expenses_cost) || 0)
+  ).toFixed(2));
+}
+
+function getProjectBoqSubItems(boqBudgets = [], projectId = null) {
+  if (!projectId) return [];
+  const rows = (boqBudgets || []).filter((b) => String(b.project_id) === String(projectId) && b.work_item);
+  const sub = rows.filter((b) => b.item_type === 'فرعي');
+  return sub.length > 0 ? sub : rows;
+}
+
+function formatBoqChoiceLabel(b) {
+  const name = String(b?.work_item || '').trim();
+  const est = calcBoqEstimatedTotal(b);
+  const estStr = est > 0 ? ` (${est.toLocaleString('en-US', { maximumFractionDigits: 0 })})` : '';
+  const maxName = 52;
+  const trimmed = name.length > maxName ? name.slice(0, maxName - 1) + '…' : name;
+  return `${trimmed}${estStr}`;
+}
+
+function findBoqFromChoice(rows = [], rawInput = '') {
+  const clean = normalize(String(rawInput || '').replace(/\s*\([\d,.\s]+\)\s*$/, '').replace(/…$/, ''));
+  if (!clean) return null;
+  return (
+    rows.find((b) => normalize(formatBoqChoiceLabel(b)) === normalize(rawInput)) ||
+    rows.find((b) => normalize(b.work_item || '') === clean) ||
+    rows.find((b) => normalize(b.work_item || '').startsWith(clean) || clean.startsWith(normalize(b.work_item || ''))) ||
+    rows.find((b) => normalize(b.work_item || '').includes(clean)) ||
+    null
+  );
+}
+
+function buildJobOrderFieldSuggestions(session, fieldKey) {
+  const cat = session.jobOrderCatalog;
+  if (!cat) return [];
+  if (fieldKey === 'site_ref') {
+    const boqProjectIds = new Set((cat.boqBudgets || []).filter((b) => b.item_type === 'فرعي').map((b) => String(b.project_id)));
+    const sorted = [...(cat.projects || [])].sort((a, b) => {
+      const aHas = boqProjectIds.has(String(a.id)) ? 1 : 0;
+      const bHas = boqProjectIds.has(String(b.id)) ? 1 : 0;
+      return bHas - aHas;
+    });
+    const out = [];
+    for (const p of sorted) {
+      const name = String(p.Property || p.project_name || '').trim();
+      if (!name) continue;
+      const label = p.unit_type ? `${name} (${p.unit_type})` : name;
+      if (!out.includes(label)) out.push(label);
+      if (out.length >= 10) break;
+    }
+    return out;
+  }
+  if (fieldKey === 'work_item') {
+    const subRows = getProjectBoqSubItems(cat.boqBudgets, session.targetProject?.id);
+    return subRows.slice(0, 10).map(formatBoqChoiceLabel);
+  }
+  if (fieldKey === 'contractor_name') {
+    return (cat.contractors || [])
+      .map((c) => String(c.name || '').trim())
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+  if (fieldKey === 'assigned_qty') {
+    const qty = Number(session.selectedBoq?.contract_quantity || 0);
+    return qty > 0 ? [String(qty)] : [];
+  }
+  if (fieldKey === 'unit_price') {
+    const boq = session.selectedBoq;
+    if (!boq) return [];
+    const qty = Number(session.values.assigned_qty || boq.contract_quantity || 0);
+    if (session.values.executor_type === 'تنفيذ ذاتي') {
+      const est = calcBoqEstimatedTotal(boq);
+      if (est > 0 && qty > 0) return [String(Number((est / qty).toFixed(2)))];
+      if (est > 0) return [String(est)];
+      return [];
+    }
+    const subEst = Number(boq.estimated_subcontractor_cost || 0);
+    if (subEst > 0 && qty > 0) return [String(Number((subEst / qty).toFixed(2)))];
+    if (subEst > 0) return [String(subEst)];
+    return [];
+  }
+  return [];
+}
+
+function buildJobOrderCalcSummaryLines(session) {
+  const boq = session.selectedBoq;
+  const estBudget = calcBoqEstimatedTotal(boq);
+  const qty = Number(session.values.assigned_qty || boq?.contract_quantity || 1);
+  let unitPrice = Number(session.values.unit_price || 0);
+  if (session.values.executor_type === 'تنفيذ ذاتي' && unitPrice <= 0 && estBudget > 0 && qty > 0) {
+    unitPrice = Number((estBudget / qty).toFixed(2));
+  }
+  const totalOrder = Number((qty * unitPrice).toFixed(2));
+  const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return [
+    '────────────────────────────',
+    `🎯 إجمالي ميزانية البند المربوط: ${fmt(estBudget)}`,
+    `💵 قيمة الأمر (${fmt(qty)} × ${fmt(unitPrice)}): ${fmt(totalOrder)}`,
+  ];
 }
 
 function buildDirectSubmitArgs(form, values) {
@@ -277,11 +409,14 @@ function buildBudgetCalcSummaryLines(values) {
   ];
 }
 
-function show(session, notice = '', { canAddProject = true } = {}) {
+function show(session, notice = '', { canAddProject = true, canAddJobOrder = true } = {}) {
   if (!session.type) {
     const rows = [
       ['مصروف', 'سند قبض', 'سند صرف'],
-      canAddProject ? ['يومية عامل', 'مشروع جديد', 'ميزانية مشروع'] : ['يومية عامل'],
+      canAddProject
+        ? ['يومية عامل', 'أمر شغل جديد', 'مشروع جديد']
+        : (canAddJobOrder ? ['يومية عامل', 'أمر شغل جديد'] : ['يومية عامل']),
+      ...(canAddProject ? [['ميزانية مشروع']] : []),
       [CANCEL],
     ];
     return { text: notice + 'اختار نوع العملية عشان تبدأ.', replyMarkup: keyboard(rows) };
@@ -306,8 +441,12 @@ function show(session, notice = '', { canAddProject = true } = {}) {
       .filter(item => session.values[item.key] !== null && session.values[item.key] !== undefined && session.values[item.key] !== '')
       .map(item => `• ${item.label}: ${session.values[item.key]}`);
     if (form.directSubmitTool) {
-      const icon = session.type === 'budget' ? '📊' : '🏗️';
-      const calcLines = session.type === 'budget' ? buildBudgetCalcSummaryLines(session.values) : [];
+      const icon = session.type === 'budget' ? '📊' : session.type === 'job_order' ? '📋' : '🏗️';
+      const calcLines = session.type === 'budget'
+        ? buildBudgetCalcSummaryLines(session.values)
+        : session.type === 'job_order'
+          ? buildJobOrderCalcSummaryLines(session)
+          : [];
       return {
         text: [
           notice + `${icon} مراجعة بيانات ${form.label}`,
@@ -346,12 +485,15 @@ function show(session, notice = '', { canAddProject = true } = {}) {
       boqItems: session.budgetCatalog.boqItems,
       limit: field.key === 'site_ref' ? 8 : 6,
     });
+  } else if (session.type === 'job_order' && (!choices || choices.length === 0) && session.jobOrderCatalog) {
+    choices = buildJobOrderFieldSuggestions(session, field.key);
   }
 
   const perRow =
     field.key === 'work_item' ? 1
-      : field.key === 'unit_type' || field.type === 'optional_number' || field.key === 'unit' ? 3
-        : 2;
+      : (field.options && field.options.length <= 3) ? field.options.length
+        : field.key === 'unit_type' || field.type === 'optional_number' || field.key === 'unit' ? 3
+          : 2;
   const choiceRows = choices.length > 0 ? chunkButtons(choices, perRow) : [];
   const controls = [...(field.optional ? [SKIP] : []), ...(previous ? [KEEP] : []), BACK, CANCEL];
   const suffix = previous ? `\nالقيمة الحالية: ${previous}` : '';
@@ -412,7 +554,24 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
     return false;
   }
 
-  function handle({ chatId, userId }, input = '', { canAddProject = true, companyProjects = null, budgetCatalog = null } = {}) {
+  function isJobOrderFlow(input = '', actor = null) {
+    if (actor && active && active.chatId === actor.chatId && active.userId === actor.userId && active.type === 'job_order') {
+      return true;
+    }
+    const v = normalize(String(input || '').trim());
+    if (v === '/add_job_order' || v === '/addjoborder' || v === '/add_jo') return true;
+    const cmd = startCommand(v);
+    if (cmd !== undefined) {
+      const t = formType(cmd);
+      return t === 'job_order' || cmd === '';
+    }
+    if (actor && active && active.chatId === actor.chatId && active.userId === actor.userId && !active.type) {
+      return formType(v) === 'job_order';
+    }
+    return false;
+  }
+
+  function handle({ chatId, userId }, input = '', { canAddProject = true, canAddJobOrder = true, companyProjects = null, budgetCatalog = null, jobOrderCatalog = null } = {}) {
     if (!Number.isSafeInteger(chatId) || chatId < 1 || chatId !== userId) return null;
     const text = input.trim();
     const value = normalize(text);
@@ -423,13 +582,13 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
 
     if (['/new', '/reset', '/help', '/start', '/menu'].includes(value) || /^\/ask\s+\S/.test(value)) return null;
     if (text === CANCEL || value === '/cancel') {
-      return { text: clear({ chatId, userId }) ? 'ألغيت خطوات الإدخال.' : 'مفيش عملية مفتوحة. اكتب /add أو /add_project أو /add_budget للبدء.', replyMarkup: NO_KEYBOARD };
+      return { text: clear({ chatId, userId }) ? 'ألغيت خطوات الإدخال.' : 'مفيش عملية مفتوحة. اكتب /add أو /add_project أو /add_budget أو /add_job_order للبدء.', replyMarkup: NO_KEYBOARD };
     }
     if (session && time - session.updatedAt >= ENTRY_TTL_MS) {
       clear({ chatId, userId });
-      if (!starting) return { text: 'انتهت مدة الإدخال. اكتب /add أو /add_project أو /add_budget عشان تبدأ من جديد.', replyMarkup: NO_KEYBOARD };
+      if (!starting) return { text: 'انتهت مدة المعاينة. اكتب /add أو /add_project أو /add_budget أو /add_job_order عشان تبدأ من جديد.', replyMarkup: NO_KEYBOARD };
     } else if (starting && session?.type) {
-      return show(session, 'فيه خطوات إدخال مفتوحة حالياً. كمّلها أو اختار «إلغاء» قبل ما تبدأ واحدة جديدة.\n\n', { canAddProject });
+      return show(session, 'فيه معاينة مفتوحة حالياً. كمّلها أو اختار «إلغاء» قبل ما تبدأ واحدة جديدة.\n\n', { canAddProject, canAddJobOrder });
     }
 
     if (starting) {
@@ -440,6 +599,9 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
           : '🔒 إضافة المشاريع الجديدة متاحة للمدير فقط.';
         return { text: msg, replyMarkup: NO_KEYBOARD };
       }
+      if (requestedType && forms[requestedType]?.writeOnly && !canAddJobOrder) {
+        return { text: '🔒 إصدار أوامر الشغل غير متاح لدور القراءة فقط.', replyMarkup: NO_KEYBOARD };
+      }
       active = {
         chatId,
         userId,
@@ -449,16 +611,18 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
         values: {},
         templates: [],
         targetProject: null,
+        selectedBoq: null,
         editFieldKey: null,
         companyProjects: Array.isArray(companyProjects) ? companyProjects : [],
         budgetCatalog: budgetCatalog || null,
+        jobOrderCatalog: jobOrderCatalog || null,
         updatedAt: time,
       };
-      return show(active, '', { canAddProject });
+      return show(active, '', { canAddProject, canAddJobOrder });
     }
     if (!session) {
       return [BACK, DONE, SUBMIT_DIRECT, MANUAL_ENTRY, EDIT_FIELD, KEEP, SKIP, '/back', '/done', '/skip', '/resume'].includes(text)
-        ? { text: 'مفيش عملية مفتوحة. اكتب /add أو /add_project أو /add_budget للبدء.', replyMarkup: NO_KEYBOARD }
+        ? { text: 'مفيش عملية مفتوحة. اكتب /add أو /add_project أو /add_budget أو /add_job_order للبدء.', replyMarkup: NO_KEYBOARD }
         : null;
     }
 
@@ -469,7 +633,10 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
     if (budgetCatalog && !session.budgetCatalog) {
       session.budgetCatalog = budgetCatalog;
     }
-    if (value === '/resume') return show(session, '', { canAddProject });
+    if (jobOrderCatalog && !session.jobOrderCatalog) {
+      session.jobOrderCatalog = jobOrderCatalog;
+    }
+    if (value === '/resume') return show(session, '', { canAddProject, canAddJobOrder });
 
     if (!session.type) {
       const picked = formType(value);
@@ -480,8 +647,12 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
           : '🔒 إضافة المشاريع الجديدة متاحة للمدير فقط.';
         return { text: msg, replyMarkup: NO_KEYBOARD };
       }
+      if (picked && forms[picked]?.writeOnly && !canAddJobOrder) {
+        clear({ chatId, userId });
+        return { text: '🔒 إصدار أوامر الشغل غير متاح لدور القراءة فقط.', replyMarkup: NO_KEYBOARD };
+      }
       session.type = picked;
-      return show(session, session.type ? '' : 'اختار نوع من القائمة.\n\n', { canAddProject });
+      return show(session, session.type ? '' : 'اختار نوع من القائمة.\n\n', { canAddProject, canAddJobOrder });
     }
 
     const form = forms[session.type];
@@ -638,9 +809,12 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
     let next = skipping ? null : text === KEEP ? previous : readValue(field, text, time);
     if (next == null && !skipping) return show(session, 'اكتب قيمة صحيحة للخانة دي.\n\n', { canAddProject });
 
-    // لو المستخدم اختار مشروعاً من أزرار الميزانية مثل «فيلا 602 (AM)» -> نطبّعه للاسم الرسمي ونربط targetProject
-    if (session.type === 'budget' && field.key === 'site_ref' && next) {
-      const matched = findProjectFromChoice(session.budgetCatalog?.projects || [], next);
+    // لو المستخدم اختار مشروعاً من أزرار الميزانية أو أمر الشغل مثل «فيلا 602 (AM)» -> نطبّعه للاسم الرسمي ونربط targetProject
+    if ((session.type === 'budget' || session.type === 'job_order') && field.key === 'site_ref' && next) {
+      const projectsList = session.type === 'job_order'
+        ? (session.jobOrderCatalog?.projects || [])
+        : (session.budgetCatalog?.projects || []);
+      const matched = findProjectFromChoice(projectsList, next);
       if (matched) {
         session.targetProject = matched;
         next = matched.Property || matched.project_name || next;
@@ -648,11 +822,29 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
         session.targetProject = null;
         next = next.replace(/\s*\([^)]*\)\s*$/, '').trim();
       }
+      if (session.type === 'job_order') {
+        session.selectedBoq = null;
+      }
+    }
+
+    // في أمر الشغل: عند اختيار بند المقايسة -> نربط selectedBoq الرسمي وننظف اسم البند من رقم الميزانية
+    if (session.type === 'job_order' && field.key === 'work_item' && next) {
+      const subRows = getProjectBoqSubItems(session.jobOrderCatalog?.boqBudgets || [], session.targetProject?.id);
+      const matchedBoq = findBoqFromChoice(subRows, next);
+      if (matchedBoq) {
+        session.selectedBoq = matchedBoq;
+        next = matchedBoq.work_item;
+      } else {
+        session.selectedBoq = null;
+        next = next.replace(/\s*\([\d,.\s]+\)\s*$/, '').trim();
+      }
     }
 
     if (next !== previous) {
       session.values[field.key] = next;
-      for (const dependent of form.fields.filter(item => item.dependsOn === field.key)) delete session.values[dependent.key];
+      for (const dependent of form.fields.filter(item => item.dependsOn === field.key || item.dependsOnValue?.key === field.key)) {
+        delete session.values[dependent.key];
+      }
     }
     session.index++;
 
@@ -696,5 +888,5 @@ export function createCopilotEntryForms({ now = Date.now } = {}) {
     return show(session, '', { canAddProject });
   }
 
-  return { handle, clear, hasActiveSession, isProjectFlow, isBudgetFlow };
+  return { handle, clear, hasActiveSession, isProjectFlow, isBudgetFlow, isJobOrderFlow };
 }

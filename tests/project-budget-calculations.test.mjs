@@ -9,6 +9,7 @@ import {
   computeJobOrderBudgetComparison,
   resolveAuthoritativeWorkerRole,
   isHelperOrGeneralWorkerRole,
+  computeJobOrderSubcontractorTotals,
 } from '../lib/projectBudgetCalculations.ts';
 
 test('computeBoqItemFinancials includes ABC allocated expenses in remainingBudget and computes profit from contract value (not zero actual_revenue)', () => {
@@ -316,4 +317,52 @@ test('worker classification prioritizes partners.job_role over stale log skill_l
   assert.equal(resolveAuthoritativeWorkerRole('', 'مساعد'), 'مساعد');
   assert.equal(isHelperOrGeneralWorkerRole('بدون مسمى وظيفي', 'عامل'), true);
   assert.equal(isHelperOrGeneralWorkerRole(null, 'صنايعي'), false);
+});
+
+test('computeJobOrderSubcontractorTotals counts posted/approved subcontractor claims even when cash paid_amount is 0', () => {
+  // JO-2026-0005 (فيلا 657): مستخلص CLM-2026-0003 معتمد بـ 580 ولم يُسدد نقداً بعد (paid_amount = 0)
+  const accrued = computeJobOrderSubcontractorTotals([
+    {
+      assigned_qty: 1,
+      unit_price: 580,
+      sub_claims: {
+        id: 'clm-3',
+        total_amount: 580,
+        net_amount: 580,
+        paid_amount: 0,
+        status: 'معتمد',
+        is_posted: true,
+      },
+    },
+  ]);
+  assert.equal(accrued.claimedTotal, 580);
+  assert.equal(accrued.paidTotal, 0);
+
+  // مستخلص مشترك بين أمرين (إجمالي المستخلص 1000، نصيب هذا الأمر 400، المسدد 500 -> نصيب هذا الأمر من السداد 200)
+  const shared = computeJobOrderSubcontractorTotals([
+    {
+      assigned_qty: 1,
+      unit_price: 400,
+      sub_claims: {
+        id: 'clm-shared',
+        total_amount: 1000,
+        net_amount: 1000,
+        paid_amount: 500,
+        status: 'معتمد',
+      },
+    },
+  ]);
+  assert.equal(shared.claimedTotal, 400);
+  assert.equal(shared.paidTotal, 200);
+
+  // مستخلص ملغي لا يُحتسب
+  const cancelled = computeJobOrderSubcontractorTotals([
+    {
+      assigned_qty: 1,
+      unit_price: 500,
+      sub_claims: { id: 'clm-x', total_amount: 500, net_amount: 500, paid_amount: 0, status: 'ملغي' },
+    },
+  ]);
+  assert.equal(cancelled.claimedTotal, 0);
+  assert.equal(cancelled.paidTotal, 0);
 });

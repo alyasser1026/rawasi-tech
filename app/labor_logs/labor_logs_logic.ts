@@ -57,14 +57,16 @@ export function useLaborLogsLogic() {
 
     const { data: logs = [], isLoading: isLogsLoading } = useQuery({
         queryKey: ['labor_logs'],
-        queryFn: () => fetchAllSupabaseData(supabase, 'labor_daily_logs'),
-        staleTime: 1000 * 60 * 5, 
+        queryFn: () => fetchAllSupabaseData(supabase, 'labor_daily_logs', '*', 'work_date', false),
+        staleTime: 0,
+        refetchOnMount: 'always',
+        refetchOnWindowFocus: true,
     });
 
     const { data: partners = [], isLoading: isPartnersLoading } = useQuery({
         queryKey: ['partners'],
         queryFn: () => fetchAllSupabaseData(supabase, 'partners'),
-        staleTime: 1000 * 60 * 2, // دقيقتان للحفاظ على تزامن العمال الجدد من صفحة الشركاء
+        staleTime: 30 * 1000,
     });
 
     const workersList = useMemo(() => {

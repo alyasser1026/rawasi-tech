@@ -25,8 +25,8 @@ export default function MasterDashboard() {
 
     const query = useQuery({
         queryKey: ['global_summary_stats', activeCompanyId || 'default'],
-        staleTime: legacyMode ? 0 : 1000 * 60 * 3,
-        refetchOnWindowFocus: false,
+        staleTime: legacyMode ? 0 : 30 * 1000,
+        refetchOnWindowFocus: true,
         queryFn: async () => {
             // 🚀 سحب البيانات من كافة موديولات النظام بتزامن مضبوط وأعمدة موثقة (مع مفتاح التراجع الفوري)
             const [lines, headers, accounts, projects, boq, labor, invoices, expenses, receipts] = await runWithConcurrency([

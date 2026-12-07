@@ -40,7 +40,7 @@ const FIELD_LABELS = Object.freeze({
   contract_value: 'قيمة التعاقد', estimated_budget: 'الميزانية التقديرية', down_payment: 'الدفعة المقدمة',
   project_manager: 'مدير المشروع', engineer_in_charge: 'المهندس المسؤول', engineer_phone: 'جوال المهندس',
   location_address: 'عنوان الموقع', status: 'الحالة', current_stage: 'المرحلة الحالية',
-  contract_quantity: 'الكمية التعاقدية', unit_contract_price: 'سعر الوحدة التعاقدي', retention_percentage: 'نسبة الاستقطاع (%)',
+  contract_quantity: 'الكمية التعاقدية', unit_contract_price: 'سعر الوحدة التعاقدي', retention_percentage: 'نسبة الاستقطاع (%)', retention_percent: 'نسبة ضمان الأعمال (%)',
   estimated_labor_cost: 'ميزانية العمالة', estimated_material_cost: 'ميزانية الخامات',
   estimated_subcontractor_cost: 'ميزانية مقاول الباطن', estimated_expenses_cost: 'ميزانية المصروفات',
   sub_category: 'التصنيف الفرعي',

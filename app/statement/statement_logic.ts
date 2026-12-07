@@ -70,7 +70,7 @@ export function useStatementLogic() {
             
             return await fetchPaginatedData(buildQuery, 'line_id');
         },
-        enabled: !!partnerId, staleTime: 1000 * 60 * 5, 
+        enabled: !!partnerId, staleTime: 0, 
     });
 
     const processedData = useMemo(() => {

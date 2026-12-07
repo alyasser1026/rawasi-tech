@@ -179,6 +179,66 @@ export function resolveBoqEstimatedUnitCost(boq: any): number {
   return totalEstimated;
 }
 
+/**
+ * يحسب تكلفة مستخلصات مقاولي الباطن المعتمدة (أساس الاستحقاق) والمبالغ المسددة نقداً
+ * لأمر شغل واحد، مع توزيع نسبي دقيق إذا كان المستخلص مشتركاً بين أكثر من أمر شغل / فيلا.
+ */
+export function computeJobOrderSubcontractorTotals(
+  contractorAssignments: any[] = []
+): { claimedTotal: number; paidTotal: number } {
+  if (!Array.isArray(contractorAssignments) || contractorAssignments.length === 0) {
+    return { claimedTotal: 0, paidTotal: 0 };
+  }
+
+  const claimById = new Map<string, any>();
+  const joGrossByClaimId = new Map<string, number>();
+
+  for (const ca of contractorAssignments) {
+    if (!ca) continue;
+    const asgGross = toNum(ca.assigned_qty) * toNum(ca.unit_price);
+    const claimsList = Array.isArray(ca.sub_claims)
+      ? ca.sub_claims
+      : ca.sub_claims
+        ? [ca.sub_claims]
+        : [];
+    for (const claim of claimsList) {
+      if (!claim?.id) continue;
+      const status = String(claim.status || '').trim();
+      if (status === 'ملغي' || status === 'مرفوض') continue;
+      const cid = String(claim.id);
+      if (!claimById.has(cid)) claimById.set(cid, claim);
+      joGrossByClaimId.set(cid, (joGrossByClaimId.get(cid) || 0) + asgGross);
+    }
+  }
+
+  let claimedTotal = 0;
+  let paidTotal = 0;
+
+  for (const [cid, claim] of claimById.entries()) {
+    const claimTotalGross = toNum(claim.total_amount);
+    const joClaimGross = joGrossByClaimId.get(cid) || 0;
+    let ratio = 1;
+    if (claimTotalGross > 0 && joClaimGross > 0) {
+      ratio = Math.min(1, Math.max(0, joClaimGross / claimTotalGross));
+    } else if (claimTotalGross > 0 && joClaimGross === 0) {
+      ratio = 0;
+    }
+
+    const claimAccrued =
+      toNum(claim.net_amount) > 0
+        ? toNum(claim.net_amount)
+        : toNum(claim.total_amount);
+
+    claimedTotal += claimAccrued * ratio;
+    paidTotal += toNum(claim.paid_amount) * ratio;
+  }
+
+  return {
+    claimedTotal: roundMoney2(claimedTotal),
+    paidTotal: roundMoney2(paidTotal),
+  };
+}
+
 export interface JobOrderBudgetComparisonRow {
   key: 'tech_labor' | 'helper_labor' | 'total_labor' | 'materials' | 'subcontractors' | 'expenses' | 'penalties';
   label: string;

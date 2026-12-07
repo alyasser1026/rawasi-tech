@@ -70,9 +70,12 @@ export const sharedQueryClient = new QueryClient({
   defaultOptions: {
     queries: {
       networkMode: 'offlineFirst',
-      staleTime: 1000 * 60 * 5, // 5 دقائق
-      gcTime: 1000 * 60 * 60 * 24, // 24 ساعة
-      refetchOnWindowFocus: false,
+      // Stale-While-Revalidate: يعرض البيانات المخزنة فوراً (خاصة أوفلاين) ويحدّثها من السيرفر تلقائياً فور الاتصال أو العودة للنافذة
+      staleTime: 0,
+      gcTime: 1000 * 60 * 60 * 24, // 24 ساعة للعمل أوفلاين
+      refetchOnMount: true,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
       retry: (failureCount) => {
         if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
         return failureCount < 2;
@@ -171,7 +174,7 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
       client={sharedQueryClient}
       persistOptions={{
         persister: companyPersister,
-        buster: `${companyBuster}:v3`,
+        buster: `${companyBuster}:v4`,
         maxAge: 1000 * 60 * 60 * 24,
         dehydrateOptions: {
           shouldDehydrateQuery: shouldDehydratePersistedQuery,

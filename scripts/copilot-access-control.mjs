@@ -80,6 +80,7 @@ export function applyRoleToAccess(access, role) {
 // ---- الأزرار: كل بادئة ليها مستوى مطلوب. أي بادئة مش معروفة = للمدير بس. ----
 const CALLBACK_LEVELS = [
   [/^menu:add_(?:project|budget)$/, 'admin'],
+  [/^menu:add_job_order$/, 'write'],
   [/^(?:menu|report):/, 'any'],
   [/^cfm:/, 'any'], // التنفيذ نفسه بيتفحص بالأداة والدور، والتأكيد مربوط بصاحب الطلب
   [/^(?:op_approve|op_attach|op_delete|partner_type|lboq|ljo):/, 'write'],

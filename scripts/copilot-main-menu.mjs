@@ -7,6 +7,7 @@ export const MAIN_MENU_ACTIONS = Object.freeze({
   projects: { label: '🏗️ المشاريع والفلل', phrase: 'المشاريع والفلل اللي عندنا كلها', tool: 'get_all_projects_and_villas' },
   add_project: { label: '➕ إضافة مشروع جديد', phrase: '/add_project', tool: 'add_project', adminOnly: true },
   add_budget: { label: '📊 إضافة ميزانية', phrase: '/add_budget', tool: 'add_boq_budget', adminOnly: true },
+  add_job_order: { label: '📋 إضافة أمر شغل', phrase: '/add_job_order', tool: 'add_job_order_draft', writeOnly: true },
   tareeha: { label: '⚠️ عجوزات الطريحة', phrase: 'عجوزات الطريحة', tool: 'get_tareeha_deficits' },
 });
 
@@ -14,15 +15,21 @@ export const MAIN_MENU_LAYOUT = Object.freeze([
   ['report_today', 'report_yesterday'],
   ['labor_today', 'projects'],
   ['add_project', 'add_budget'],
-  ['tareeha'],
+  ['add_job_order', 'tareeha'],
 ]);
 
 export function buildMainMenuMarkup({ role } = {}) {
   const showAdmin = !role || role === 'admin';
+  const showWrite = !role || role === 'admin' || role === 'accountant' || role === 'engineer';
   const rows = MAIN_MENU_LAYOUT
     .map((row) =>
       row
-        .filter((key) => showAdmin || !MAIN_MENU_ACTIONS[key]?.adminOnly)
+        .filter((key) => {
+          const act = MAIN_MENU_ACTIONS[key];
+          if (act?.adminOnly && !showAdmin) return false;
+          if (act?.writeOnly && !showWrite) return false;
+          return true;
+        })
         .map((key) => ({ text: MAIN_MENU_ACTIONS[key].label, callback_data: `menu:${key}` }))
     )
     .filter((row) => row.length > 0);
@@ -67,6 +74,7 @@ export const BOT_COMMANDS = Object.freeze([
   { command: 'menu', description: 'القائمة الرئيسية' },
   { command: 'add_project', description: 'إضافة مشروع جديد (للمدير)' },
   { command: 'add_budget', description: 'إضافة ميزانية لمشروع (للمدير)' },
+  { command: 'add_job_order', description: 'إضافة أمر شغل جديد' },
   { command: 'start', description: 'بدء وتعريف بالبوت' },
   { command: 'help', description: 'مساعدة وأمثلة' },
 ]);

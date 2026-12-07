@@ -6,7 +6,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchAllSupabaseData } from '@/lib/helpers';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { fetchDailyWorkerExpenseAllocations } from '@/lib/dailyWorkerExpenseAllocation';
-import { resolveJobOrderTargetBudget, roundMoney2 } from '@/lib/projectBudgetCalculations';
+import {
+    computeJobOrderSubcontractorTotals,
+    resolveJobOrderTargetBudget,
+    roundMoney2
+} from '@/lib/projectBudgetCalculations';
 
 export function useJobOrdersLogic() {
     const { showToast } = useToast(); 
@@ -54,7 +58,7 @@ export function useJobOrdersLogic() {
                         status,
                         claim_id,
                         partners:contractor_id ( id, name, code ),
-                        sub_claims:sub_claims!contractor_assignments_claim_id_fkey ( id, total_amount, net_amount, paid_amount, materials_deduction, other_deductions, advance_payment, retention_amount )
+                        sub_claims:sub_claims!contractor_assignments_claim_id_fkey ( id, total_amount, net_amount, paid_amount, materials_deduction, other_deductions, advance_payment, retention_amount, status, is_posted )
                     )
                 `, 'created_at', false);
                 return data || [];
@@ -77,7 +81,7 @@ export function useJobOrdersLogic() {
                         status,
                         claim_id,
                         partners:contractor_id ( id, name, code ),
-                        sub_claims:claim_id ( id, total_amount, net_amount, paid_amount, materials_deduction, other_deductions, advance_payment, retention_amount )
+                        sub_claims:claim_id ( id, total_amount, net_amount, paid_amount, materials_deduction, other_deductions, advance_payment, retention_amount, status, is_posted )
                     `, 'id', true) || [];
 
                     const asgMap = new Map<string, any[]>();
@@ -140,52 +144,11 @@ export function useJobOrdersLogic() {
             );
             
             effectiveCost += totalAllocatedOverhead;
-            
-            let subPaidTotal = 0;
-            
-            // 🚀 التطابق التام مع طريقة السجل (JobOrderLedgerModal)
-            if (jo.executor_type === 'مقاول باطن') {
-                
-                // 1. حساب إجمالي الأعمال المقدرة من الإسنادات
-                let joGross = 0;
-                if (jo.contractor_assignments && jo.contractor_assignments.length > 0) {
-                    jo.contractor_assignments.forEach((a: any) => {
-                        joGross += Number(a.assigned_qty || 0) * Number(a.unit_price || 0);
-                    });
-                } else {
-                    joGross = Number(jo.assigned_qty || 0) * Number(jo.unit_price || 0);
-                }
 
-                // 2. فلترة ومعالجة المستخلصات واستخراج نصيب الفيلا من السداد
-                if (jo.contractor_assignments && jo.contractor_assignments.length > 0) {
-                    const uniqueClaims = new Map();
-                    jo.contractor_assignments.forEach((ca: any) => {
-                        const claimsArray = Array.isArray(ca.sub_claims) ? ca.sub_claims : [ca.sub_claims];
-                        claimsArray.forEach((claim: any) => {
-                            if (claim && !uniqueClaims.has(claim.id)) {
-                                uniqueClaims.set(claim.id, claim);
-                            }
-                        });
-                    });
-
-                    uniqueClaims.forEach((claim: any) => {
-                        const claimTotalGross = Number(claim.total_amount || 0);
-                        
-                        let ratio = 0;
-                        // المعادلة الدقيقة: قيمة أمر التشغيل / إجمالي المستخلص المجمع
-                        if (claimTotalGross > 0 && joGross > 0) {
-                            ratio = joGross / claimTotalGross; 
-                        }
-                        
-                        // تأمين النسبة (لا تتعدى 100% ولا تقل عن صفر)
-                        if (ratio > 1) ratio = 1;
-                        if (ratio < 0) ratio = 0;
-
-                        // تجميع المسدد للمقاول بناءً على نصيب الفيلا من السداد
-                        subPaidTotal += Number(claim.paid_amount || 0) * ratio; 
-                    });
-                }
-            }
+            // 🚀 احتساب تكلفة مستخلصات مقاولي الباطن على أساس الاستحقاق (المستخلصات المعتمدة + تتبع المسدد نقداً)
+            // ليتطابق 100% مع دفتر الأستاذ (JobOrderLedgerModal) وغرفة المشاريع والميزانية التقديرية
+            const { claimedTotal: subClaimedTotal, paidTotal: subPaidTotal } =
+                computeJobOrderSubcontractorTotals(jo.contractor_assignments || []);
 
             // استخراج أسماء ومعرفات جميع المقاولين المسندين لأمر الشغل (أمر الشغل مفتوح لأكثر من مقاول)
             const assignedContractorsMap = new Map<string, { id: string; name: string; code?: string }>();
@@ -205,7 +168,7 @@ export function useJobOrdersLogic() {
             const assignedContractors = Array.from(assignedContractorsMap.values());
             const itemProgress = computeJobOrderProgressAndTimeline(jo, baseJobOrders);
             const linkedBoqBudget = resolveJobOrderTargetBudget(jo);
-            const finalEffectiveCost = roundMoney2(effectiveCost + subPaidTotal);
+            const finalEffectiveCost = roundMoney2(effectiveCost + subClaimedTotal);
 
             return { 
                 ...jo, 
@@ -215,10 +178,11 @@ export function useJobOrdersLogic() {
                 total_profit_or_loss: roundMoney2(linkedBoqBudget - finalEffectiveCost),
                 item_progress: itemProgress,
                 assigned_contractors: assignedContractors,
-                subcontractor_paid: subPaidTotal, // المبالغ النقدية للمقاول بعد التوزيع الدقيق للفيلا
+                subcontractor_claimed: subClaimedTotal, // إجمالي مستخلصات المقاول المعتمدة (تُستهلك من الميزانية فوراً)
+                subcontractor_paid: subPaidTotal, // المسدد نقداً للمقاول من إجمالي المستخلصات
                 total_allocated_overhead: totalAllocatedOverhead, // المصروفات العامة المحملة على أمر الشغل
                 effective_cost_with_overhead: roundMoney2(effectiveCost),
-                final_effective_cost: finalEffectiveCost // إجمالي المنصرف الحقيقي متضمناً العمالة والمقاول
+                final_effective_cost: finalEffectiveCost // إجمالي التكلفة الفعلية متضمناً العمالة والخامات والمستخلصات المعتمدة
             }; 
         });
     }, [baseJobOrders, joPerformance, generalAllocations]);

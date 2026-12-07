@@ -330,7 +330,11 @@ async function gateMessage(message) {
     }
     return;
   }
-  const rl = rateLimiter.hit(`m:${uid}`, userStore.limits());
+  const baseMsgLimits = userStore.limits();
+  const msgLimits = role === 'admin'
+    ? { perMinute: Math.max(40, baseMsgLimits.perMinute), perHour: Math.max(500, baseMsgLimits.perHour) }
+    : baseMsgLimits;
+  const rl = rateLimiter.hit(`m:${uid}`, msgLimits);
   if (!rl.ok) {
     audit({ event: 'rate_limited', uid, role, chat: chatId, kind: 'message' });
     if (noteOnce(rateNoticeAt, uid, 60 * 1000)) {
@@ -375,7 +379,10 @@ async function gateCallback(cb) {
     await answer(`🔒 مش متاح لدورك (${ROLES[role].label}).`);
     return;
   }
-  const rl = rateLimiter.hit(`c:${uid}`, { perMinute: 30, perHour: 600 });
+  const cbLimits = role === 'admin'
+    ? { perMinute: 90, perHour: 1500 }
+    : { perMinute: 30, perHour: 600 };
+  const rl = rateLimiter.hit(`c:${uid}`, cbLimits);
   if (!rl.ok) {
     audit({ event: 'rate_limited', uid, role, chat: chat.id, kind: 'callback' });
     await answer('⏳ استنى شوية وجرّب تاني.');
@@ -2163,6 +2170,25 @@ async function loadCompanyBudgetCatalog(actor) {
   }
 }
 
+async function loadCompanyJobOrderCatalog(actor) {
+  try {
+    const verified = await resolveLiveCompanyAccess(actor);
+    if (!verified?.companyId) return null;
+    const tools = createCopilotTools({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: verified.allowServiceRole ? SUPABASE_SERVICE_KEY : SUPABASE_PUBLIC_KEY,
+      accessToken: verified.accessToken,
+      companyId: verified.companyId,
+      detailedReads: true,
+      allowServiceRole: Boolean(verified.allowServiceRole),
+    });
+    const res = await tools.get_job_order_catalog();
+    return res?.success ? res : null;
+  } catch {
+    return null;
+  }
+}
+
 async function handleDirectWizardWrite(actor, callOrCalls, messageId) {
   const callsList = Array.isArray(callOrCalls) ? callOrCalls : [callOrCalls];
   const verified = await resolveLiveCompanyAccess(actor);
@@ -2240,17 +2266,22 @@ async function processTelegramMessage(msg) {
   };
 
   const actorRole = userStore.roleOf(actor.userId);
+  const canAddJobOrder = isToolAllowed(actorRole, 'add_job_order_draft');
   const entryText = typeof msg.text === 'string' ? privateCommandText(msg.text) : '';
   const needsProjectCatalog = actorRole === 'admin' && entryForms.isProjectFlow(entryText, actor);
   const needsBudgetCatalog = actorRole === 'admin' && entryForms.isBudgetFlow(entryText, actor);
-  const [companyProjects, budgetCatalog] = await Promise.all([
+  const needsJobOrderCatalog = canAddJobOrder && entryForms.isJobOrderFlow(entryText, actor);
+  const [companyProjects, budgetCatalog, jobOrderCatalog] = await Promise.all([
     needsProjectCatalog ? loadCompanyProjectTemplates(actor) : Promise.resolve(null),
     needsBudgetCatalog ? loadCompanyBudgetCatalog(actor) : Promise.resolve(null),
+    needsJobOrderCatalog ? loadCompanyJobOrderCatalog(actor) : Promise.resolve(null),
   ]);
   const entry = entryForms.handle(actor, entryText, {
     canAddProject: actorRole === 'admin',
+    canAddJobOrder,
     companyProjects,
     budgetCatalog,
+    jobOrderCatalog,
   });
   if (entry) {
     if (entry.submitCalls || entry.submitCall) {

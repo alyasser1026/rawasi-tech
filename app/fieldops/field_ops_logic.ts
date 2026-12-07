@@ -31,7 +31,7 @@ export function useFieldOpsLogic() {
             if (error) return [];
             return data || [];
         },
-        staleTime: 5 * 60 * 1000
+        staleTime: 30 * 1000
     });
 
     // 📸 سحب أحدث الزيارات الميدانية وملاحظات الجودة للمشاريع
@@ -46,7 +46,7 @@ export function useFieldOpsLogic() {
             if (error) return [];
             return data || [];
         },
-        staleTime: 2 * 60 * 1000
+        staleTime: 30 * 1000
     });
 
     // 🗺️ دمج إحداثيات ومواقع المشاريع مع بيانات الرادار
