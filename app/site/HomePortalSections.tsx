@@ -628,7 +628,13 @@ export default function HomePortalSections({
       {/* =========================================================
           STAGE 2: الحاويتان الرئيسيتان — المبيعات + التركيبات والصيانة والتنفيذ
           ========================================================= */}
-      {newsTicker && <NewsTicker config={newsTicker} />}
+      {newsTicker && (
+        <div className="pw-ticker-shell">
+          <div className="pw-wrap">
+            <NewsTicker config={newsTicker} />
+          </div>
+        </div>
+      )}
 
       <div className="pw-split-stage">
         <section id="portals" className="pw-portal-studio" aria-labelledby="portals-studio-heading">

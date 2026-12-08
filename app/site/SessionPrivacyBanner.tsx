@@ -27,17 +27,18 @@ export default function SessionPrivacyBanner() {
       <style>{`
         .phi-privacy-banner {
           position: fixed;
-          bottom: 22px;
+          bottom: 20px;
           right: 20px;
           z-index: 95;
           max-width: min(370px, calc(100vw - 240px));
-          background: var(--surface-card, #fffdf8);
-          backdrop-filter: blur(12px);
-          color: var(--text-primary, #201913);
+          background: rgba(255, 253, 249, 0.96);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
+          color: #1c1917;
           border: none;
-          border-radius: 16px;
-          padding: 12px 14px;
-          box-shadow: var(--shadow-ambient, 0 18px 42px -12px rgba(106, 66, 36, 0.2));
+          border-radius: 18px;
+          padding: 14px 16px;
+          box-shadow: 0 22px 48px -18px rgba(20, 24, 27, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.95);
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -45,24 +46,41 @@ export default function SessionPrivacyBanner() {
           font-family: 'Cairo', -apple-system, sans-serif;
         }
         .phi-privacy-choice {
-          min-height: 44px;
+          min-height: 40px;
           padding: 8px 14px;
           border: none;
-          border-radius: var(--phi-radius-control, 12px);
-          background: var(--surface-subcard, #f4e5d0);
-          color: var(--text-primary, #201913);
-          box-shadow: var(--shadow-sunken);
+          border-radius: 12px;
+          background: #f4efe6;
+          color: #1c1917;
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 16px -10px rgba(20, 24, 27, 0.16);
           font: inherit;
-          font-size: var(--fs-xs, 12px);
+          font-size: 12px;
           font-weight: 800;
           cursor: pointer;
+          transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
         }
-        .phi-privacy-choice:focus-visible { outline: 2px solid var(--accent-ink, #9a3412); outline-offset: 3px; }
+        .phi-privacy-choice:hover {
+          background: #ebe3d6;
+          color: #14181b;
+        }
+        .phi-privacy-choice:focus-visible { outline: 2px solid #c75517; outline-offset: 3px; }
         .phi-privacy-reopen {
           position: fixed;
-          bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-          right: 20px;
-          z-index: 95;
+          bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+          right: 16px;
+          z-index: 90;
+          min-height: 36px;
+          padding: 6px 14px;
+          border-radius: 9999px;
+          background: rgba(255, 253, 249, 0.9);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
+          color: #47525c;
+          box-shadow: 0 10px 24px -14px rgba(20, 24, 27, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        }
+        .phi-privacy-reopen:hover {
+          background: #ffffff;
+          color: #c75517;
         }
         @media (max-width: 980px) {
           .phi-privacy-banner {
@@ -70,8 +88,18 @@ export default function SessionPrivacyBanner() {
             right: 12px;
             left: 12px;
             max-width: none;
-            padding: 10px 12px;
+            padding: 12px 14px;
             gap: 8px;
+          }
+          .phi-privacy-reopen {
+            bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+            right: 14px;
+          }
+        }
+        @media (max-width: 800px) {
+          .phi-privacy-choice,
+          .phi-privacy-reopen {
+            min-height: 44px;
           }
         }
       `}</style>
