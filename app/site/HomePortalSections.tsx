@@ -296,6 +296,7 @@ export default function HomePortalSections({
       matchesAll(`${t.title} ${t.subtitle} ${t.keywords}`)
     );
 
+    // المتاح أولاً بأسعاره، ثم النافد بعد انتهاء كل المتاح
     const matchedProducts = products
       .filter((p) => {
         const cat = categoryMap[p.category];
@@ -303,6 +304,7 @@ export default function HomePortalSections({
           `${p.name} ${p.code} ${p.brand} ${p.description} ${p.specs.join(' ')} ${cat?.title || ''} ${cat?.shortTitle || ''}`
         );
       })
+      .sort((a, b) => (a.inStock === false ? 1 : 0) - (b.inStock === false ? 1 : 0))
       .slice(0, 6);
 
     const matchedServices = maintenanceServices
@@ -324,7 +326,9 @@ export default function HomePortalSections({
 
   const trimmedQuery = searchQuery.trim();
   const hasFreshRemote = Boolean(remoteSearch && remoteSearch.query === trimmedQuery);
-  const displaySearchProducts = hasFreshRemote ? remoteSearch!.items : omniResults.matchedProducts;
+  const displaySearchProducts = (hasFreshRemote ? remoteSearch!.items : omniResults.matchedProducts)
+    .slice()
+    .sort((a, b) => (a.inStock === false ? 1 : 0) - (b.inStock === false ? 1 : 0));
   const displaySearchProductsTotal = hasFreshRemote
     ? remoteSearch!.totalMatched
     : omniResults.matchedProducts.length;

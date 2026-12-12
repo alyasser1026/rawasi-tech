@@ -195,10 +195,10 @@ export default function AdvancedProjectsPage() {
             
             .projects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); gap: 1.25rem; }
             .project-card { 
-              background: var(--surface-card, #ffffff); 
-              border-radius: 16px; 
+              background: var(--surface-card); 
+              border-radius: var(--phi-radius-card, 20px); 
               padding: 1.25rem; 
-              border: 1px solid var(--border-color, #e2e8f0); 
+              border: none; 
               transition: all 0.25s ease; 
               cursor: pointer; 
               position: relative; 
@@ -206,12 +206,11 @@ export default function AdvancedProjectsPage() {
               display: flex;
               flex-direction: column;
               gap: 0.85rem;
-              box-shadow: 0 4px 18px rgba(0, 0, 0, 0.04);
+              box-shadow: var(--shadow-ambient);
             }
             .project-card:hover { 
               transform: translateY(-4px); 
-              box-shadow: 0 16px 36px rgba(0, 0, 0, 0.08); 
-              border-color: rgba(249, 115, 22, 0.4); 
+              box-shadow: var(--shadow-elevation); 
             }
           `}</style>
 
@@ -415,24 +414,25 @@ export default function AdvancedProjectsPage() {
                                    {(proj.engineer_in_charge || proj.engineer_phone) && (
                                        <div
                                            style={{
-                                               background: 'var(--surface-sunken, #f8fafc)',
-                                               border: '1px solid var(--border-color, #e2e8f0)',
-                                               borderRadius: '8px',
-                                               padding: '0.4rem 0.65rem',
+                                               background: 'var(--surface-sunken)',
+                                               boxShadow: 'var(--shadow-sunken)',
+                                               border: 'none',
+                                               borderRadius: '10px',
+                                               padding: '0.45rem 0.7rem',
                                                display: 'flex',
                                                justifyContent: 'space-between',
                                                alignItems: 'center',
-                                               fontSize: '11.5px',
-                                               color: '#334155',
+                                               fontSize: 'var(--fs-xs, 12px)',
+                                               color: 'var(--text-primary)',
                                                fontWeight: 700
                                            }}
                                        >
                                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                               <HardHat size={13} color="#ea580c" />
+                                               <HardHat size={13} color="var(--accent-ink, #ea580c)" />
                                                <span>{proj.engineer_in_charge || 'مهندس الموقع'}</span>
                                            </span>
                                            {proj.engineer_phone && (
-                                               <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#0284c7' }} dir="ltr">
+                                               <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', color: 'var(--status-info, #0284c7)' }} dir="ltr">
                                                    <Phone size={11} />
                                                    <span>{proj.engineer_phone}</span>
                                                </span>
@@ -445,8 +445,8 @@ export default function AdvancedProjectsPage() {
                                                display: 'flex',
                                                alignItems: 'center',
                                                gap: '0.35rem',
-                                               fontSize: '11px',
-                                               color: '#7c3aed',
+                                               fontSize: 'var(--fs-xs, 12px)',
+                                               color: '#a78bfa',
                                                fontWeight: 800,
                                                padding: '0.15rem 0.35rem'
                                            }}
@@ -460,9 +460,10 @@ export default function AdvancedProjectsPage() {
                                {/* 4️⃣ الكتلة المالية المنظمة والمتناسقة */}
                                <div
                                    style={{
-                                       background: 'var(--surface-sunken, #f8fafc)',
-                                       border: '1px solid var(--border-color, #e2e8f0)',
-                                       borderRadius: '12px',
+                                       background: 'var(--surface-sunken)',
+                                       boxShadow: 'var(--shadow-sunken)',
+                                       border: 'none',
+                                       borderRadius: '14px',
                                        padding: '0.85rem',
                                        display: 'flex',
                                        flexDirection: 'column',
@@ -471,32 +472,32 @@ export default function AdvancedProjectsPage() {
                                    }}
                                >
                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                       <span style={{ color: 'var(--text-primary, #0f172a)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                           <FileText size={13} color="#ea580c" />
+                                       <span style={{ color: 'var(--text-primary)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                           <FileText size={13} color="var(--accent-ink, #ea580c)" />
                                            <span>قيمة التعاقد</span>
                                        </span>
-                                       <span style={{ color: '#ea580c', fontWeight: 900, fontSize: '13px' }} dir="ltr">
+                                       <span style={{ color: 'var(--accent-ink, #ea580c)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)' }} dir="ltr">
                                            {formatCurrency(contractAmount)}
                                        </span>
                                    </div>
 
                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                       <span style={{ color: 'var(--text-secondary, #64748b)', fontWeight: 800 }}>الميزانية المعتمدة</span>
-                                       <span style={{ color: '#0284c7', fontWeight: 900, fontSize: '13px' }} dir="ltr">
+                                       <span style={{ color: 'var(--text-secondary)', fontWeight: 800 }}>الميزانية المعتمدة</span>
+                                       <span style={{ color: 'var(--status-info, #0284c7)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)' }} dir="ltr">
                                            {formatCurrency(budgetAmount)}
                                        </span>
                                    </div>
 
-                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' }}>
+                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-secondary)' }}>
                                        <span style={{ fontWeight: 700 }}>التكلفة الفعلية (مواد + عمالة)</span>
-                                       <span style={{ color: '#dc2626', fontWeight: 900, fontSize: '13px' }} dir="ltr">
+                                       <span style={{ color: 'var(--status-negative, #dc2626)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)' }} dir="ltr">
                                            - {formatCurrency(totalActualCost)}
                                        </span>
                                    </div>
 
                                    <div
                                        style={{
-                                           borderTop: '1px dashed var(--border-color, #cbd5e1)',
+                                           borderTop: '1px dashed var(--table-zebra-bg, rgba(148, 163, 184, 0.2))',
                                            paddingTop: '0.4rem',
                                            marginTop: '0.1rem',
                                            display: 'flex',
@@ -504,21 +505,21 @@ export default function AdvancedProjectsPage() {
                                            alignItems: 'center'
                                        }}
                                    >
-                                       <span style={{ color: variance >= 0 ? '#16a34a' : '#dc2626', fontWeight: 900 }}>
+                                       <span style={{ color: variance >= 0 ? 'var(--status-positive, #16a34a)' : 'var(--status-negative, #dc2626)', fontWeight: 900 }}>
                                            {variance >= 0 ? 'الوفر المتبقي:' : 'تجاوز الميزانية:'}
                                        </span>
-                                       <span style={{ color: variance >= 0 ? '#16a34a' : '#dc2626', fontWeight: 900, fontSize: '13px' }} dir="ltr">
+                                       <span style={{ color: variance >= 0 ? 'var(--status-positive, #16a34a)' : 'var(--status-negative, #dc2626)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)' }} dir="ltr">
                                            {variance >= 0 ? '+ ' : ''}{formatCurrency(Math.abs(variance))}
                                        </span>
                                    </div>
 
                                    {/* شريط استهلاك الميزانية */}
                                    <div style={{ marginTop: '0.35rem' }}>
-                                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748b', marginBottom: '0.3rem', fontWeight: 800 }}>
+                                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs, 12px)', color: 'var(--text-secondary)', marginBottom: '0.3rem', fontWeight: 800 }}>
                                            <span>استهلاك الميزانية</span>
                                            <span style={{ color: progressColor, fontWeight: 900 }}>{budgetUsagePercent.toFixed(1)}%</span>
                                        </div>
-                                       <div style={{ width: '100%', height: '6px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                                       <div style={{ width: '100%', height: '6px', background: 'var(--table-head-bg, rgba(148, 163, 184, 0.18))', borderRadius: '999px', overflow: 'hidden' }}>
                                            <div
                                                style={{
                                                    width: `${Math.min(budgetUsagePercent, 100)}%`,
@@ -535,25 +536,26 @@ export default function AdvancedProjectsPage() {
                                {/* 5️⃣ مؤشر الإنجاز الفعلي والموقف الزمني */}
                                <div
                                    style={{
-                                       background: 'var(--surface-sunken, #f8fafc)',
-                                       border: '1px solid var(--border-color, #e2e8f0)',
-                                       borderRadius: '10px',
-                                       padding: '0.65rem 0.75rem',
+                                       background: 'var(--surface-sunken)',
+                                       boxShadow: 'var(--shadow-sunken)',
+                                       border: 'none',
+                                       borderRadius: '12px',
+                                       padding: '0.7rem 0.8rem',
                                        display: 'flex',
                                        flexDirection: 'column',
                                        gap: '0.45rem'
                                    }}
                                >
                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                       <span style={{ fontSize: '11.5px', color: 'var(--text-secondary, #64748b)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                           <CheckCircle2 size={13} color={Number(physicalProgress) === 100 ? '#16a34a' : '#ea580c'} />
+                                       <span style={{ fontSize: 'var(--fs-xs, 12px)', color: 'var(--text-secondary)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                           <CheckCircle2 size={13} color={Number(physicalProgress) === 100 ? 'var(--status-positive, #16a34a)' : 'var(--accent-ink, #ea580c)'} />
                                            نسبة الإنجاز الفعلي للموقع
                                        </span>
-                                       <span style={{ fontSize: '11.5px', fontWeight: 900, color: Number(physicalProgress) === 100 ? '#16a34a' : '#ea580c' }}>
+                                       <span style={{ fontSize: 'var(--fs-xs, 12px)', fontWeight: 900, color: Number(physicalProgress) === 100 ? 'var(--status-positive, #16a34a)' : 'var(--accent-ink, #ea580c)' }}>
                                            {physicalProgress}%
                                        </span>
                                    </div>
-                                   <div style={{ width: '100%', height: '5px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                                   <div style={{ width: '100%', height: '5px', background: 'var(--table-head-bg, rgba(148, 163, 184, 0.18))', borderRadius: '999px', overflow: 'hidden' }}>
                                        <div
                                            style={{
                                                width: `${Math.min(Number(physicalProgress), 100)}%`,
@@ -565,8 +567,8 @@ export default function AdvancedProjectsPage() {
                                        />
                                    </div>
 
-                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '0.2rem', borderTop: '1px dashed var(--border-color, #e2e8f0)', marginTop: '0.1rem' }}>
-                                       <span style={{ fontSize: '11px', color: 'var(--text-secondary, #64748b)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '0.25rem', borderTop: '1px dashed var(--table-zebra-bg, rgba(148, 163, 184, 0.2))', marginTop: '0.1rem' }}>
+                                       <span style={{ fontSize: 'var(--fs-xs, 12px)', color: 'var(--text-secondary)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                                            <Clock size={12} color={timelineToneColor} />
                                            الموقف الزمني:
                                        </span>
@@ -577,11 +579,11 @@ export default function AdvancedProjectsPage() {
                                                gap: '0.25rem',
                                                padding: '0.15rem 0.5rem',
                                                borderRadius: '6px',
-                                               fontSize: '10.5px',
+                                               fontSize: 'var(--fs-xs, 12px)',
                                                fontWeight: 800,
                                                backgroundColor: timelineToneBg,
                                                color: timelineToneColor,
-                                               border: `1px solid ${timelineToneColor}35`
+                                               border: 'none'
                                            }}
                                        >
                                            {timelineText}
@@ -597,7 +599,7 @@ export default function AdvancedProjectsPage() {
                                        alignItems: 'center',
                                        marginTop: 'auto',
                                        paddingTop: '0.45rem',
-                                       borderTop: '1px solid var(--border-color, #f1f5f9)'
+                                       borderTop: '1px solid var(--table-zebra-bg, rgba(148, 163, 184, 0.14))'
                                    }}
                                >
                                    <span style={{ fontSize: '11px', color: 'var(--text-secondary, #64748b)', fontWeight: 800 }}>
@@ -633,29 +635,29 @@ export default function AdvancedProjectsPage() {
           ) : (
               <div style={{ animation: 'fadeIn 0.4s ease-out' }}>
                 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5625rem', background: 'rgba(255,255,255,0.4)', padding: '1rem 1.25rem', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.5)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5625rem', background: 'var(--surface-card)', padding: '1rem 1.25rem', borderRadius: 'var(--phi-radius-card, 20px)', border: 'none', boxShadow: 'var(--shadow-ambient)' }}>
                     <div style={{ minWidth: 0 }}>
-                        <h2 style={{ margin: 0, fontWeight: 900, color: THEME.coffeeDark, fontSize: 'var(--fs-2xl)' }}>
+                        <h2 style={{ margin: 0, fontWeight: 900, color: 'var(--text-primary)', fontSize: 'var(--fs-2xl)' }}>
                             {logic.selectedProject.Property}
-                            {logic.selectedProject.unit_type && <span style={{ fontSize: 'var(--fs-lg)', color: THEME.goldAccent, marginRight: '0.625rem' }}>- {logic.selectedProject.unit_type}</span>}
+                            {logic.selectedProject.unit_type && <span style={{ fontSize: 'var(--fs-lg)', color: 'var(--accent-ink)', marginRight: '0.625rem' }}>- {logic.selectedProject.unit_type}</span>}
                         </h2>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', marginTop: '0.5rem', fontSize: 'var(--fs-sm)', fontWeight: 800, color: '#475569' }}>
-                            {logic.selectedProject.engineer_in_charge && <span>المهندس المسئول: <strong style={{color: THEME.primary}}>{logic.selectedProject.engineer_in_charge}</strong></span>}
-                            {logic.selectedProject.engineer_phone && <span>جوال: <strong style={{color: THEME.primary}}>{logic.selectedProject.engineer_phone}</strong></span>}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', marginTop: '0.5rem', fontSize: 'var(--fs-sm)', fontWeight: 800, color: 'var(--text-secondary)' }}>
+                            {logic.selectedProject.engineer_in_charge && <span>المهندس المسئول: <strong style={{color: 'var(--accent-ink)'}}>{logic.selectedProject.engineer_in_charge}</strong></span>}
+                            {logic.selectedProject.engineer_phone && <span>جوال: <strong style={{color: 'var(--accent-ink)'}}>{logic.selectedProject.engineer_phone}</strong></span>}
                         </div>
                     </div>
                     
                     <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
-                            <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 900, color: '#64748b', whiteSpace: 'nowrap' }}>تغيير حالة المشروع:</span>
+                            <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 900, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>تغيير حالة المشروع:</span>
                             <select 
                                 value={logic.selectedProject.status || 'قيد الدراسة'}
                                 onChange={(e) => logic.updateProjectStatus(e.target.value)}
                                 style={{ 
-                                    width: 'auto', minWidth: '10.5rem', flexShrink: 0,
+                                    width: 'auto', minWidth: '10.5rem', flexShrink: 0, minHeight: 'var(--control-h, 40px)',
                                     padding: '0.625rem 1rem', borderRadius: '12px', border: 'none', 
-                                    fontWeight: 900, backgroundColor: 'white', color: THEME.primary, 
-                                    boxShadow: '0 5px 15px rgba(0,0,0,0.05)', outline: 'none', cursor: 'pointer'
+                                    fontWeight: 900, backgroundColor: 'var(--surface-sunken)', color: 'var(--text-primary)', 
+                                    boxShadow: 'var(--shadow-sunken)', outline: 'none', cursor: 'pointer'
                                 }}
                             >
                                 <option value="قيد الدراسة">قيد الدراسة</option>
@@ -670,11 +672,11 @@ export default function AdvancedProjectsPage() {
                         <button 
                             onClick={() => logic.setSelectedProject(null)} 
                             style={{ 
-                                whiteSpace: 'nowrap', flexShrink: 0, minHeight: '2.625rem',
+                                whiteSpace: 'nowrap', flexShrink: 0, minHeight: 'var(--control-h, 40px)',
                                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                                 padding: '0.625rem 1.25rem', borderRadius: '12px', border: 'none', 
-                                fontWeight: 900, backgroundColor: '#475569', color: 'white', 
-                                cursor: 'pointer', boxShadow: '0 5px 15px rgba(0,0,0,0.1)', transition: '0.3s' 
+                                fontWeight: 900, background: 'var(--surface-subcard)', color: 'var(--text-primary)', 
+                                cursor: 'pointer', boxShadow: 'var(--shadow-elevation)', transition: '0.3s' 
                             }}
                         >
                             العودة لقائمة المشاريع
@@ -721,11 +723,11 @@ export default function AdvancedProjectsPage() {
 
             {/* 🚀 نافذة التأكيد الزجاجية (Custom Delete Modal) */}
             {mounted && deleteAlert.isOpen && createPortal(
-                <div style={{ position: 'fixed', inset: 0, zIndex: 99999999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15, 23, 42, 0.7)', backdropFilter: 'blur(10px)', direction: 'rtl' }}>
-                    <div style={{ background: 'white', padding: '2.1875rem', borderRadius: '14px', maxWidth: '28.125rem', width: '90%', textAlign: 'center', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)', border: '1px solid #fee2e2', animation: 'fadeIn 0.2s ease-out' }}>
-                        <div style={{ fontSize: 'var(--fs-display)', marginBottom: '0.9375rem', animation: 'pulse-red 2s infinite' }}><TriangleAlert size={40} aria-hidden="true" /></div>
-                        <h3 style={{ color: THEME.danger, fontWeight: 900, fontSize: 'var(--fs-2xl)', marginBottom: '0.9375rem' }}>{deleteAlert.title}</h3>
-                        <p style={{ color: '#475569', fontSize: 'var(--fs-lg)', fontWeight: 800, marginBottom: '1.875rem', lineHeight: 1.6 }}>{deleteAlert.message}</p>
+                <div style={{ position: 'fixed', inset: 0, zIndex: 99999999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--modal-scrim, rgba(15, 23, 42, 0.7))', backdropFilter: 'blur(14px)', direction: 'rtl' }}>
+                    <div style={{ background: 'var(--surface-card)', color: 'var(--text-primary)', padding: '2.1875rem', borderRadius: 'var(--phi-radius-dialog, 24px)', maxWidth: '28.125rem', width: '90%', textAlign: 'center', boxShadow: 'var(--shadow-elevation)', border: 'none', animation: 'fadeIn 0.2s ease-out' }}>
+                        <div style={{ fontSize: 'var(--fs-display)', marginBottom: '0.9375rem', color: 'var(--status-negative, #ef4444)', animation: 'pulse-red 2s infinite' }}><TriangleAlert size={40} aria-hidden="true" /></div>
+                        <h3 style={{ color: 'var(--status-negative, #ef4444)', fontWeight: 900, fontSize: 'var(--fs-2xl)', marginBottom: '0.9375rem' }}>{deleteAlert.title}</h3>
+                        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--fs-lg)', fontWeight: 800, marginBottom: '1.875rem', lineHeight: 1.6 }}>{deleteAlert.message}</p>
                         
                         <div style={{ display: 'flex', gap: '0.9375rem' }}>
                             <button 
@@ -740,7 +742,7 @@ export default function AdvancedProjectsPage() {
                             </button>
                             <button 
                                 onClick={() => setDeleteAlert({ isOpen: false, type: '', id: null, title: '', message: '' })} 
-                                style={{ flex: 1, background: '#f1f5f9', color: '#64748b', padding: '0.875rem', borderRadius: '14px', border: 'none', fontWeight: 900, fontSize: 'var(--fs-lg)', cursor: 'pointer', transition: '0.2s' }}
+                                style={{ flex: 1, background: 'var(--surface-subcard)', color: 'var(--text-secondary)', padding: '0.875rem', borderRadius: '14px', border: 'none', fontWeight: 900, fontSize: 'var(--fs-lg)', cursor: 'pointer', transition: '0.2s', boxShadow: 'var(--shadow-elevation)' }}
                             >
                                 إلغاء والتراجع
                             </button>

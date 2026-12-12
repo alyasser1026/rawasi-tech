@@ -280,9 +280,10 @@ html[data-mode="light"][data-accent="emerald"] {
   border-top-right-radius: inherit;
 }
 
-/* Universal Obsidian Ceramic Form Controls */
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
-select {
+/* Universal Obsidian Ceramic Form Controls (scoped outside storefront portals) */
+:where(:not(.pw *, .phi-contact-overlay *, .phi-auth-overlay *, .phi-cart-panel *, .phi-chat-window *)) > input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not(.pw *):not(.phi-contact-overlay *):not(.phi-auth-overlay *):not(.phi-cart-panel *):not(.phi-chat-window *),
+select:not(.pw *):not(.phi-contact-overlay *):not(.phi-auth-overlay *):not(.phi-cart-panel *):not(.phi-chat-window *) {
   border: none !important;
   outline: none;
 }
@@ -494,13 +495,13 @@ body {
   margin-bottom: 1.5625rem;
 }
 
-table {
+table:where(:not(.pw *)) {
   width: 100%;
   border-collapse: collapse;
   text-align: right;
 }
 
-thead th {
+thead:where(:not(.pw *)) th {
   position: sticky;
   top: 0;
   z-index: 10;
@@ -514,16 +515,17 @@ thead th {
   border-bottom: 1px solid var(--table-zebra-bg);
 }
 
-tbody tr {
+tbody:where(:not(.pw *)) tr {
   transition: background-color 0.3s ease;
-  border-bottom: 1px solid var(--table-border); 
+  border-bottom: 1px solid var(--table-zebra-bg);
 }
 
-tbody tr:hover {
-  background-color: var(--table-hover) !important;
+tbody:where(:not(.pw *)) tr:hover {
+  background: var(--table-row-hover) !important;
 }
 
-td {
+:where(:not(.pw *)) > td,
+tbody:where(:not(.pw *)) td {
   padding: 1rem;
   font-size: var(--fs-md);
   color: var(--text-main);
@@ -569,8 +571,9 @@ td {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #000000;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.15);
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
 }
 
 .btn-danger {
@@ -678,9 +681,8 @@ td {
 
 .form-input:focus {
   outline: none;
-  background: var(--white);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px rgba(202, 138, 4, 0.15); 
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-sunken), 0 0 0 2px var(--accent-glow);
 }
 
 /* 4. شارات الحالات (Pill Badges) */
@@ -707,7 +709,7 @@ td {
 
 /* 📱 دعم الجوال */
 @media (max-width: 768px) {
-  body { padding: 0.75rem; }
+  body:not(:has(.pw)):not(:has(.enterprise-shell)) { padding: 0.75rem; }
   .btn { width: 100%; padding: 0.875rem; }
   h1 { font-size: 1.4rem; font-weight: 800; }
   .hide-on-mobile { display: none !important; }
@@ -1004,7 +1006,8 @@ td {
       flex-direction: column !important;
   }
   
-  aside, .sidebar {
+  aside:not(.ent-sidebar):not(.phi-cart-panel):not(.phi-ticker-bar):not(.st-filter-sidebar):not(.pw *),
+  .sidebar:not(.pw *) {
       width: 100% !important;
       min-width: 100% !important;
       margin-bottom: 1.25rem !important;
@@ -1021,7 +1024,7 @@ td {
   
   .glass-container, 
   .glass-card,
-  main:not(.ent-workspace) {
+  main:not(.ent-workspace):not(.pw *) {
       padding: 0.875rem !important;
       border-radius: 15px !important;
       margin: 0 !important;

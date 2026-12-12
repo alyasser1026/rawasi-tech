@@ -48,7 +48,7 @@ export default function DashboardPage() {
           <div>
             <div className="dash-section-head">
               <h3 className="section-title"><Landmark size={18}/> المركز المالي</h3>
-              <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 900, color: '#64748b', background: '#f1f5f9', padding: '0.375rem 0.9375rem', borderRadius: '14px' }}>من السجلات الحالية</span>
+              <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 900, color: 'var(--text-secondary)', background: 'var(--surface-subcard)', boxShadow: 'var(--shadow-sunken)', padding: '0.375rem 0.9375rem', borderRadius: '14px' }}>من السجلات الحالية</span>
             </div>
             <div className="premium-grid-3">
               <div className="premium-card financial-stat assets">
@@ -129,10 +129,10 @@ export default function DashboardPage() {
                         <stop offset="100%" stopColor="#ef4444" stopOpacity={0.3}/>
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 13, fill: '#64748b', fontWeight: 800 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 12, fill: '#64748b', fontWeight: 800 }} axisLine={false} tickLine={false} tickFormatter={(value) => `${(value / 1000).toFixed(0)}k`} />
-                    <Tooltip cursor={{ fill: 'rgba(0,0,0,0.04)' }} contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', fontWeight: 900, direction: 'rtl', padding: '15px' }} formatter={(value: any) => [logic.formatCurrency(value), '']} />
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid, rgba(148, 163, 184, 0.14))" />
+                    <XAxis dataKey="name" tick={{ fontSize: 13, fill: 'var(--text-secondary)', fontWeight: 800 }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 12, fill: 'var(--text-secondary)', fontWeight: 800 }} axisLine={false} tickLine={false} tickFormatter={(value) => `${(value / 1000).toFixed(0)}k`} />
+                    <Tooltip cursor={{ fill: 'var(--table-row-hover, rgba(249, 115, 22, 0.08))' }} contentStyle={{ background: 'var(--surface-flat)', color: 'var(--text-primary)', borderRadius: '14px', border: 'none', boxShadow: 'var(--shadow-elevation)', fontWeight: 900, direction: 'rtl', padding: '14px' }} itemStyle={{ color: 'var(--text-primary)' }} labelStyle={{ color: 'var(--text-secondary)' }} formatter={(value: any) => [logic.formatCurrency(value), '']} />
                     <Legend wrapperStyle={{ fontSize: '13px', fontWeight: 900, paddingTop: '10px' }} />
                     <Bar dataKey="income" name="إجمالي الإيرادات" fill="url(#colorIncome)" radius={[8, 8, 0, 0]} barSize={40} />
                     <Bar dataKey="expense" name="إجمالي التكاليف" fill="url(#colorExpense)" radius={[8, 8, 0, 0]} barSize={40} />
@@ -147,7 +147,7 @@ export default function DashboardPage() {
               <h3 className="section-title"><ChartPie size={18}/> توزيع التكاليف</h3>
               <div className="dash-chart" style={{ display: 'flex', alignItems: 'center' }}>
                 {!logic.stats?.expensesByCategory || logic.stats.expensesByCategory.length === 0 ? (
-                    <div style={{width:'100%', textAlign:'center', color:'#94a3b8', fontWeight:900}}>لا توجد تكاليف مسجلة بعد</div>
+                    <div style={{width:'100%', textAlign:'center', color:'var(--text-muted)', fontWeight:900}}>لا توجد تكاليف مسجلة بعد</div>
                 ) : (
                     <ResponsiveContainer width="100%" height="100%" minWidth={120} minHeight={180}>
                     <PieChart>
@@ -166,7 +166,7 @@ export default function DashboardPage() {
                             <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} style={{ filter: 'drop-shadow(0px 4px 6px rgba(0,0,0,0.1))' }} />
                         ))}
                         </Pie>
-                        <Tooltip contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', fontWeight: 900, direction: 'rtl', padding: '15px' }} formatter={(value: any) => [logic.formatCurrency(value), '']} />
+                        <Tooltip contentStyle={{ background: 'var(--surface-flat)', color: 'var(--text-primary)', borderRadius: '14px', border: 'none', boxShadow: 'var(--shadow-elevation)', fontWeight: 900, direction: 'rtl', padding: '14px' }} itemStyle={{ color: 'var(--text-primary)' }} labelStyle={{ color: 'var(--text-secondary)' }} formatter={(value: any) => [logic.formatCurrency(value), '']} />
                         <Legend verticalAlign="bottom" height={28} wrapperStyle={{ fontSize: '12px', fontWeight: 800 }} />
                     </PieChart>
                     </ResponsiveContainer>
@@ -182,15 +182,18 @@ export default function DashboardPage() {
               <h3 className="section-title"><ChartColumn size={18}/> الميزانية والتكلفة الفعلية لأوامر الشغل</h3>
               <div className="dash-chart dash-chart-wide">
                 {!logic.stats?.jobOrdersPerformance || logic.stats.jobOrdersPerformance.length === 0 ? (
-                    <div style={{width:'100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color:'#94a3b8', fontWeight:900}}>لا توجد بيانات لأوامر الشغل أو لم يتم تسجيل تكاليف عليها بعد</div>
+                    <div style={{width:'100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color:'var(--text-muted)', fontWeight:900}}>لا توجد بيانات لأوامر الشغل أو لم يتم تسجيل تكاليف عليها بعد</div>
                 ) : (
                     <ResponsiveContainer width="100%" height="100%" minWidth={120} minHeight={180}>
                       <BarChart data={logic.stats.jobOrdersPerformance} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                        <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 12, fontWeight: 700 }} axisLine={false} tickLine={false} />
-                        <YAxis tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid, rgba(148, 163, 184, 0.14))" />
+                        <XAxis dataKey="name" tick={{ fill: 'var(--text-secondary)', fontSize: 12, fontWeight: 700 }} axisLine={false} tickLine={false} />
+                        <YAxis tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} tick={{ fill: 'var(--text-secondary)', fontSize: 12 }} axisLine={false} tickLine={false} />
                         <Tooltip 
-                            contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', fontWeight: 900, direction: 'rtl' }}
+                            cursor={{ fill: 'var(--table-row-hover, rgba(249, 115, 22, 0.08))' }}
+                            contentStyle={{ background: 'var(--surface-flat)', color: 'var(--text-primary)', borderRadius: '14px', border: 'none', boxShadow: 'var(--shadow-elevation)', fontWeight: 900, direction: 'rtl', padding: '14px' }}
+                            itemStyle={{ color: 'var(--text-primary)' }}
+                            labelStyle={{ color: 'var(--text-secondary)' }}
                             formatter={(value, name) => [typeof value === 'string' || typeof value === 'number' ? logic.formatCurrency(value) : (value || []).map(item => logic.formatCurrency(item)).join(' – '), name]}
                         />
                         <Legend wrapperStyle={{ fontWeight: 900, fontSize: '14px', paddingTop: '20px' }} />
@@ -453,11 +456,21 @@ export default function DashboardPage() {
         .enterprise-page .phi-dashboard.phi-dashboard :is(.premium-card, .mini-stat-card, .health-ring-card) { background: var(--surface-card); border: none; border-radius: var(--phi-radius-card, 14px); box-shadow: var(--shadow-ambient); padding: var(--space-card); min-width: 0; }
         .enterprise-page .phi-dashboard.phi-dashboard .financial-stat { border-top: 3px solid var(--stat-accent); }
         .enterprise-page .phi-dashboard.phi-dashboard .card-header-flex { margin-bottom: var(--sp-3); }
-        .enterprise-page .phi-dashboard.phi-dashboard .icon-wrapper { width: 2.75rem; height: 2.75rem; border-radius: 12px; }
+        .enterprise-page .phi-dashboard.phi-dashboard .icon-wrapper { width: 2.75rem; height: 2.75rem; border-radius: 12px; border: none; }
+        .enterprise-page .phi-dashboard.phi-dashboard .trend-badge.positive { background: var(--status-positive-soft, rgba(16, 185, 129, 0.14)); color: var(--status-positive, #047857); }
+        .enterprise-page .phi-dashboard.phi-dashboard .trend-badge.negative { background: var(--status-negative-soft, rgba(244, 63, 94, 0.14)); color: var(--status-negative, #be123c); }
+        .enterprise-page .phi-dashboard.phi-dashboard .trend-badge.neutral { background: var(--accent-soft-bg, rgba(249, 115, 22, 0.13)); color: var(--accent-ink, #9a3412); }
+        .enterprise-page .phi-dashboard.phi-dashboard .gradient-text-green { color: var(--status-positive, #047857); }
+        .enterprise-page .phi-dashboard.phi-dashboard .gradient-text-red { color: var(--status-negative, #be123c); }
+        .enterprise-page .phi-dashboard.phi-dashboard .gradient-text-gold { color: var(--accent-ink, #c2410c); }
         .enterprise-page .phi-dashboard.phi-dashboard .card-subtitle { color: var(--text-secondary); font-size: var(--fs-sm); margin: 0 0 var(--sp-1); }
         .enterprise-page .phi-dashboard.phi-dashboard .financial-stat .card-value { font-size: clamp(var(--fs-xl), 0.375rem + 6cqi, var(--fs-2xl)); }
         .enterprise-page .phi-dashboard.phi-dashboard .mini-stat-card { gap: var(--sp-3); align-items: center; }
         .enterprise-page .phi-dashboard.phi-dashboard .mini-icon { width: 2.5rem; height: 2.5rem; border-radius: 12px; border: none; }
+        .enterprise-page .phi-dashboard.phi-dashboard .mini-icon.blue { background: var(--status-info-soft, rgba(14, 165, 233, 0.14)); color: var(--status-info, #1d4ed8); }
+        .enterprise-page .phi-dashboard.phi-dashboard .mini-icon.green { background: var(--status-positive-soft, rgba(16, 185, 129, 0.14)); color: var(--status-positive, #047857); }
+        .enterprise-page .phi-dashboard.phi-dashboard .mini-icon.red { background: var(--status-negative-soft, rgba(244, 63, 94, 0.14)); color: var(--status-negative, #be123c); }
+        .enterprise-page .phi-dashboard.phi-dashboard .mini-icon.orange { background: var(--status-warning-soft, rgba(245, 158, 11, 0.14)); color: var(--status-warning, #c2410c); }
         .enterprise-page .phi-dashboard.phi-dashboard .mini-stat-card p, .enterprise-page .phi-dashboard.phi-dashboard .ring-info p { color: var(--text-secondary); font-size: var(--fs-xs); }
         .enterprise-page .phi-dashboard.phi-dashboard .mini-stat-card h3 { color: var(--text-primary); font-size: var(--fs-lg); margin-top: var(--sp-1); }
         .enterprise-page .phi-dashboard.phi-dashboard .currency { color: var(--text-muted, var(--text-secondary)); }

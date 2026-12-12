@@ -48,7 +48,7 @@ export default function NewsTicker({ config }: { config: NewsTickerConfig }) {
     const controller = new AbortController();
     let mounted = true;
 
-    fetch('/api/news-feed?topic=all', { signal: controller.signal, cache: 'no-store' })
+    fetch('/api/news-feed?topic=all', { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!mounted || !json?.ok || !Array.isArray(json.items)) return;

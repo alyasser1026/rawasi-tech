@@ -241,7 +241,6 @@ export default function StoreClient({
 
         const res = await fetch(`/api/store-catalog?${sp.toString()}`, {
           signal: controller.signal,
-          cache: 'no-store',
         });
         if (!res.ok) return;
         const data: StoreCatalogQueryResult = await res.json();
@@ -655,20 +654,21 @@ export default function StoreClient({
         }
         .pw.st-page .pw-header.pw-header-glass {
           margin-bottom: 0 !important;
-          background: rgba(251, 250, 247, 0.52) !important;
+          background: rgba(251, 250, 247, 0.90) !important;
           backdrop-filter: blur(18px) saturate(165%) !important;
           -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
-          border-bottom: 1px solid rgba(20, 24, 27, 0.06) !important;
-          box-shadow: none !important;
+          border-bottom: none !important;
+          box-shadow: 0 6px 20px -16px rgba(20, 24, 27, 0.12) !important;
         }
         .pw.st-page .pw-header.pw-header-glass.is-scrolled {
-          background: rgba(251, 250, 247, 0.72) !important;
+          background: rgba(251, 250, 247, 0.97) !important;
           box-shadow: 0 8px 24px -18px rgba(20, 24, 27, 0.14) !important;
         }
         .pw.st-page .st-wide-wrap {
-          max-width: none;
+          max-width: 1380px;
           width: 100%;
-          padding-inline: clamp(16px, 2.2vw, 36px);
+          margin-inline: auto;
+          padding-inline: clamp(16px, 2.4vw, 40px);
         }
 
         /* 1. Large Auto-Rotating Custom Offer Banner Slider */
@@ -1059,14 +1059,17 @@ export default function StoreClient({
           border-radius: var(--r-btn-sm);
           border: 1.5px solid #dfd7cc;
           background: #fbfaf7;
+          box-shadow: inset 0 1px 2px rgba(20, 24, 27, 0.04);
           color: #14181b;
           font-size: 0.85rem;
           font-weight: 600;
           outline: none;
+          transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
         }
         .st-sidebar-search:focus {
           background: #ffffff;
           border-color: var(--o);
+          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.14);
         }
         .st-filter-cat-list {
           display: flex;
@@ -1169,14 +1172,17 @@ export default function StoreClient({
           border-radius: var(--r-btn-sm);
           border: 1.5px solid #dfd7cc;
           background: #fbfaf7;
+          box-shadow: inset 0 1px 2px rgba(20, 24, 27, 0.04);
           color: #14181b;
           font-size: 0.82rem;
           font-weight: 700;
           outline: none;
+          transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
         }
         .st-price-input:focus {
           background: #ffffff;
           border-color: var(--o);
+          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.14);
         }
         .st-sidebar-mobile-foot {
           display: none;
@@ -1211,6 +1217,7 @@ export default function StoreClient({
           align-items: center;
           background: #fbfaf7;
           border: 1.5px solid #dfd7cc;
+          box-shadow: inset 0 1px 2px rgba(20, 24, 27, 0.04);
           border-radius: var(--ui-btn-r, 10px);
           min-height: var(--ui-input-h, 44px);
           padding: 0 12px;
@@ -1220,7 +1227,7 @@ export default function StoreClient({
         .st-search-box:focus-within {
           background: #ffffff;
           border-color: var(--o);
-          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.12);
+          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.14);
         }
         .st-search-box svg {
           color: #64748b;
@@ -1261,15 +1268,18 @@ export default function StoreClient({
           border-radius: var(--ui-btn-r, 10px);
           border: 1.5px solid #dfd7cc;
           background: #fbfaf7;
+          box-shadow: inset 0 1px 2px rgba(20, 24, 27, 0.04);
           color: #14181b;
           font-size: 0.83rem;
           font-weight: 700;
           cursor: pointer;
           outline: none;
+          transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
         }
         .st-sort-select:focus {
           border-color: var(--o);
           background: #ffffff;
+          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.14);
         }
         .st-count-pill {
           min-height: 36px;

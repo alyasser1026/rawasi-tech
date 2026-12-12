@@ -778,22 +778,26 @@ function isSuspiciousPrice(c: CopilotProductCard): boolean {
 
 function compactCardForLlm(c: CopilotProductCard) {
   const priceNeedsReview = isSuspiciousPrice(c);
+  const soldOut = c.inStock === false;
+  const hidePrice = priceNeedsReview || soldOut;
   return {
     id: c.id,
     code: c.code,
     name: c.name,
     brand: c.brand,
     category: c.categoryTitle,
-    price: priceNeedsReview ? null : c.price,
-    oldPrice: priceNeedsReview ? null : c.oldPrice,
-    installPrice: c.installPrice,
+    price: hidePrice ? null : c.price,
+    oldPrice: hidePrice ? null : c.oldPrice,
+    installPrice: soldOut ? null : c.installPrice,
     currency: c.currency,
     unit: c.unit,
     inStock: c.inStock,
     priceNeedsReview,
-    ...(priceNeedsReview
-      ? { priceNote: 'السعر غير مؤكد ويحتاج مراجعة وتأكيد من المبيعات قبل الاعتماد.' }
-      : {}),
+    ...(soldOut
+      ? { stockNote: 'نفد حالياً — لا تذكر سعره، واعرضه فقط بعد كل المنتجات المتاحة كبديل يمكن طلب توفيره.' }
+      : priceNeedsReview
+        ? { priceNote: 'السعر غير مؤكد ويحتاج مراجعة وتأكيد من المبيعات قبل الاعتماد.' }
+        : {}),
     specs: c.specs.slice(0, 4),
   };
 }
@@ -952,6 +956,7 @@ async function execSingleSearchQuery(
     sort: 'relevance' | 'price_asc' | 'price_desc';
     limit: number;
     skipMissLog?: boolean;
+    stockTopUp?: boolean;
   },
   ctx: CopilotToolExecutionContext
 ): Promise<{ cards: CopilotProductCard[]; catalogError: boolean }> {
@@ -1222,7 +1227,28 @@ async function execSingleSearchQuery(
     );
   }
 
-  recordCopilotSearchTelemetry(ctx.sessionId, unifiedSyn.matchedKeys, cards.length > 0);
+  // الأولوية للمتاح بأسعاره؛ النافد لا يظهر إلا بعد انتهاء كل المنتجات المتاحة.
+  cards = [...cards.filter((c) => c.inStock !== false), ...cards.filter((c) => c.inStock === false)];
+
+  // لو المتاح أقل من المطلوب، نكمّل بالمنتجات النافدة (بدون أسعار) بعد كل المتاح.
+  if (inStockOnly && cards.length < limit && !params.stockTopUp) {
+    try {
+      const extra = await execSingleSearchQuery(
+        sb,
+        { ...params, inStockOnly: false, skipMissLog: true, stockTopUp: true },
+        ctx
+      );
+      const seen = new Set(cards.map((c) => c.id));
+      const soldOut = extra.cards.filter((c) => c.inStock === false && !seen.has(c.id));
+      cards = [...cards, ...soldOut];
+    } catch {
+      // نكتفي بالمتاح لو فشل الاستكمال
+    }
+  }
+
+  if (!params.stockTopUp) {
+    recordCopilotSearchTelemetry(ctx.sessionId, unifiedSyn.matchedKeys, cards.length > 0);
+  }
   return { cards: cards.slice(0, limit), catalogError: false };
 }
 

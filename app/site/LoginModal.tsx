@@ -518,7 +518,7 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
         .phi-auth-input:focus {
           background: #ffffff;
           border-color: #c75517;
-          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.14);
+          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.15);
         }
 
         .phi-auth-input:-webkit-autofill,

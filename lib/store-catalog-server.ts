@@ -68,11 +68,13 @@ interface CatalogCacheState {
   mediaMap: Record<string, StoreMediaEntry>;
   meta: StoreCatalogMeta;
   synonymsMap: Map<string, string[]>;
+  index: PrecomputedCatalogIndex;
 }
 
 const g = globalThis as typeof globalThis & {
   __phiStoreCatalogCache?: CatalogCacheState;
   __phiStoreCatalogInFlight?: Promise<CatalogCacheState>;
+  __phiStoreCatalogEpoch?: number;
   __phiStoreSynonymsCache?: { loadedAt: number; map: Map<string, string[]> };
 };
 
@@ -86,12 +88,15 @@ export function isUnifiedSynonymFunnelDisabled(): boolean {
 
 export function invalidateStoreCatalogSynonymsCache(): void {
   g.__phiStoreSynonymsCache = undefined;
+  g.__phiStoreCatalogEpoch = (g.__phiStoreCatalogEpoch || 0) + 1;
   if (g.__phiStoreCatalogCache) {
     g.__phiStoreCatalogCache.loadedAt = 0;
   }
 }
 
 export function invalidateStoreCatalogCache(): void {
+  g.__phiStoreCatalogEpoch = (g.__phiStoreCatalogEpoch || 0) + 1;
+  g.__phiStoreCatalogInFlight = undefined;
   if (g.__phiStoreCatalogCache) {
     g.__phiStoreCatalogCache.loadedAt = 0;
     g.__phiStoreCatalogCache.indexLoadedAt = 0;
@@ -233,6 +238,8 @@ function expandQueryToken(tok: string, dynamicMap?: Map<string, string[]>): stri
 }
 
 type IndexedPublicProduct = WebsiteProduct & {
+  _idx: number;
+  _public: WebsiteProduct;
   _hasTelegramMedia: boolean;
   _searchBlob: string;
   _nameNorm: string;
@@ -240,6 +247,145 @@ type IndexedPublicProduct = WebsiteProduct & {
   _brandNorm: string;
   _subCatNorm: string;
 };
+
+interface PrecomputedCatalogIndex {
+  allItems: IndexedPublicProduct[];
+  featuredSorted: IndexedPublicProduct[];
+  byId: Map<string, IndexedPublicProduct>;
+  byCodeLower: Map<string, IndexedPublicProduct>;
+  categoryCounts: Record<string, number>;
+  brandCountsByCategory: Record<string, Array<{ brand: string; count: number }>>;
+  hasPricedProducts: boolean;
+  hasDiscountedProducts: boolean;
+  priceBounds: { min: number; max: number };
+}
+
+function stockRank(a: { inStock?: boolean }, b: { inStock?: boolean }): number {
+  return a.inStock !== false && b.inStock === false
+    ? -1
+    : a.inStock === false && b.inStock !== false
+      ? 1
+      : 0;
+}
+
+function compareFeaturedBase(a: IndexedPublicProduct, b: IndexedPublicProduct): number {
+  const stockDiff = stockRank(a, b);
+  if (stockDiff !== 0) return stockDiff;
+  if (a._hasTelegramMedia !== b._hasTelegramMedia) return a._hasTelegramMedia ? -1 : 1;
+  if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
+  const aMulti = (a.cheapestSourceCount || 1) > 1;
+  const bMulti = (b.cheapestSourceCount || 1) > 1;
+  if (aMulti !== bMulti) return aMulti ? -1 : 1;
+  const aDisc = Boolean(a.oldPrice && a.oldPrice > a.price);
+  const bDisc = Boolean(b.oldPrice && b.oldPrice > b.price);
+  if (aDisc !== bDisc) return aDisc ? -1 : 1;
+  const aHasPrice = a.price > 0;
+  const bHasPrice = b.price > 0;
+  if (aHasPrice !== bHasPrice) return aHasPrice ? -1 : 1;
+  return a._idx - b._idx;
+}
+
+function buildCatalogIndexFromResolved(allItems: IndexedPublicProduct[]): PrecomputedCatalogIndex {
+  const byId = new Map<string, IndexedPublicProduct>();
+  const byCodeLower = new Map<string, IndexedPublicProduct>();
+  const categoryCounts: Record<string, number> = { all: allItems.length };
+  for (const c of PRODUCT_CATEGORIES) categoryCounts[c.id] = 0;
+
+  const allBrandsMap = new Map<string, number>();
+  const perCategoryBrandMaps: Record<string, Map<string, number>> = {};
+
+  let hasPricedProducts = false;
+  let hasDiscountedProducts = false;
+  let minPBound = Infinity;
+  let maxPBound = 0;
+
+  for (const item of allItems) {
+    if (item.id && !byId.has(item.id)) byId.set(item.id, item);
+    if (item.code) {
+      const codeKey = item.code.toLowerCase();
+      if (!byCodeLower.has(codeKey)) byCodeLower.set(codeKey, item);
+    }
+    categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
+    if (item.price > 0) {
+      hasPricedProducts = true;
+      if (item.price < minPBound) minPBound = item.price;
+      if (item.price > maxPBound) maxPBound = item.price;
+    }
+    if (item.oldPrice && item.oldPrice > item.price) {
+      hasDiscountedProducts = true;
+    }
+    const brandName = item.brand.trim();
+    if (brandName) {
+      allBrandsMap.set(brandName, (allBrandsMap.get(brandName) || 0) + 1);
+      let catBrandMap = perCategoryBrandMaps[item.category];
+      if (!catBrandMap) {
+        catBrandMap = new Map<string, number>();
+        perCategoryBrandMaps[item.category] = catBrandMap;
+      }
+      catBrandMap.set(brandName, (catBrandMap.get(brandName) || 0) + 1);
+    }
+  }
+
+  const sortBrandMap = (m: Map<string, number>) =>
+    Array.from(m.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ar'))
+      .map(([brand, count]) => ({ brand, count }));
+
+  const brandCountsByCategory: Record<string, Array<{ brand: string; count: number }>> = {
+    all: sortBrandMap(allBrandsMap),
+  };
+  for (const c of PRODUCT_CATEGORIES) {
+    brandCountsByCategory[c.id] = perCategoryBrandMaps[c.id]
+      ? sortBrandMap(perCategoryBrandMaps[c.id])
+      : [];
+  }
+  for (const [cat, catMap] of Object.entries(perCategoryBrandMaps)) {
+    if (!brandCountsByCategory[cat]) {
+      brandCountsByCategory[cat] = sortBrandMap(catMap);
+    }
+  }
+
+  const featuredSorted = [...allItems].sort(compareFeaturedBase);
+
+  return {
+    allItems,
+    featuredSorted,
+    byId,
+    byCodeLower,
+    categoryCounts,
+    brandCountsByCategory,
+    hasPricedProducts,
+    hasDiscountedProducts,
+    priceBounds: {
+      min: Number.isFinite(minPBound) ? Math.floor(minPBound) : 0,
+      max: maxPBound > 0 ? Math.ceil(maxPBound) : 0,
+    },
+  };
+}
+
+function buildCatalogIndex(
+  products: WebsiteProduct[],
+  mediaMap: Record<string, StoreMediaEntry>
+): PrecomputedCatalogIndex {
+  const allItems = products.map((p, index) => resolveProductForPublic(p, mediaMap, index));
+  return buildCatalogIndexFromResolved(allItems);
+}
+
+const EMPTY_CATALOG_INDEX: PrecomputedCatalogIndex = buildCatalogIndexFromResolved([]);
+
+function hasMediaMapChanged(
+  prev: Record<string, StoreMediaEntry> | undefined,
+  next: Record<string, StoreMediaEntry>
+): boolean {
+  if (!prev) return true;
+  const prevKeys = Object.keys(prev);
+  const nextKeys = Object.keys(next);
+  if (prevKeys.length !== nextKeys.length) return true;
+  for (const k of nextKeys) {
+    if (prev[k]?.telegramFileId !== next[k]?.telegramFileId) return true;
+  }
+  return false;
+}
 
 function scoreCatalogItemMatch(
   item: IndexedPublicProduct,
@@ -554,8 +700,8 @@ async function loadDbCatalogProductsOverlay(
       offsets.push(off);
     }
 
-    for (let i = 0; i < offsets.length; i += 4) {
-      const batch = offsets.slice(i, i + 4);
+    for (let i = 0; i < offsets.length; i += 6) {
+      const batch = offsets.slice(i, i + 6);
       const batchResults = await Promise.all(
         batch.map(async (off) => {
           const r = await fetch(
@@ -587,14 +733,6 @@ async function loadDbCatalogProductsOverlay(
 async function loadCatalogState(forceRefresh = false): Promise<CatalogCacheState> {
   const now = Date.now();
   const existing = g.__phiStoreCatalogCache;
-  if (!forceRefresh && existing && existing.products.length > 0 && now - existing.loadedAt < META_TTL_MS) {
-    return existing;
-  }
-
-  if (!forceRefresh && g.__phiStoreCatalogInFlight) {
-    return g.__phiStoreCatalogInFlight;
-  }
-
   const sbUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
   const serviceKey =
     (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim() || undefined;
@@ -609,11 +747,14 @@ async function loadCatalogState(forceRefresh = false): Promise<CatalogCacheState
         mediaMap: {},
         meta: {},
         synonymsMap: new Map<string, string[]>(),
+        index: EMPTY_CATALOG_INDEX,
       }
     );
   }
 
   const runFetch = async (): Promise<CatalogCacheState> => {
+    const fetchEpoch = g.__phiStoreCatalogEpoch || 0;
+    const currentCached = g.__phiStoreCatalogCache;
     const refreshTs = Date.now();
     const [rawMeta, rawMediaMap, synonymsMap] = await Promise.all([
       downloadJsonObject<StoreCatalogMeta>(sbUrl, serviceKey, 'catalog/meta.json'),
@@ -623,13 +764,14 @@ async function loadCatalogState(forceRefresh = false): Promise<CatalogCacheState
 
     const needIndexReload =
       forceRefresh ||
-      !existing ||
-      existing.products.length === 0 ||
-      Boolean(rawMeta?.generatedAt && rawMeta.generatedAt !== existing.meta?.generatedAt) ||
-      refreshTs - existing.indexLoadedAt >= INDEX_TTL_MS;
+      !currentCached ||
+      currentCached.products.length === 0 ||
+      currentCached.indexLoadedAt === 0 ||
+      Boolean(rawMeta?.generatedAt && rawMeta.generatedAt !== currentCached.meta?.generatedAt) ||
+      refreshTs - currentCached.indexLoadedAt >= INDEX_TTL_MS;
 
-    let nextProducts = existing?.products ?? [];
-    let nextIndexLoadedAt = existing?.indexLoadedAt ?? 0;
+    let nextProducts = currentCached?.products ?? [];
+    let nextIndexLoadedAt = currentCached?.indexLoadedAt ?? 0;
 
     if (needIndexReload) {
       const [rawIndex, dbById] = await Promise.all([
@@ -669,23 +811,61 @@ async function loadCatalogState(forceRefresh = false): Promise<CatalogCacheState
       } else if (dbById && dbById.size > 0) {
         nextProducts = Array.from(dbById.values());
         nextIndexLoadedAt = refreshTs;
-      } else if (!existing || existing.products.length === 0) {
+      } else if (!currentCached || currentCached.products.length === 0) {
         nextProducts = [];
         nextIndexLoadedAt = 0;
       }
     }
 
+    const nextMediaMap =
+      rawMediaMap && typeof rawMediaMap === 'object' ? rawMediaMap : currentCached?.mediaMap || {};
+    const mediaChanged = hasMediaMapChanged(currentCached?.mediaMap, nextMediaMap);
+    const shouldRebuildIndex =
+      nextProducts.length > 0 &&
+      (needIndexReload || mediaChanged || !currentCached?.index || currentCached.index.allItems.length !== nextProducts.length);
+
+    const nextIndex =
+      nextProducts.length === 0
+        ? EMPTY_CATALOG_INDEX
+        : shouldRebuildIndex
+          ? buildCatalogIndex(nextProducts, nextMediaMap)
+          : currentCached!.index;
+
     const nextState: CatalogCacheState = {
       loadedAt: nextProducts.length > 0 ? refreshTs : 0,
       indexLoadedAt: nextProducts.length > 0 ? nextIndexLoadedAt : 0,
       products: nextProducts,
-      mediaMap: rawMediaMap && typeof rawMediaMap === 'object' ? rawMediaMap : existing?.mediaMap || {},
-      meta: rawMeta && typeof rawMeta === 'object' ? rawMeta : existing?.meta || {},
+      mediaMap: nextMediaMap,
+      meta: rawMeta && typeof rawMeta === 'object' ? rawMeta : currentCached?.meta || {},
       synonymsMap,
+      index: nextIndex,
     };
-    g.__phiStoreCatalogCache = nextState;
+    if ((g.__phiStoreCatalogEpoch || 0) === fetchEpoch) {
+      g.__phiStoreCatalogCache = nextState;
+    }
     return nextState;
   };
+
+  if (!forceRefresh && existing && existing.products.length > 0 && existing.loadedAt > 0) {
+    if (now - existing.loadedAt < META_TTL_MS) {
+      return existing;
+    }
+    if (!g.__phiStoreCatalogInFlight) {
+      const bg = runFetch()
+        .catch(() => existing)
+        .finally(() => {
+          if (g.__phiStoreCatalogInFlight === bg) {
+            g.__phiStoreCatalogInFlight = undefined;
+          }
+        });
+      g.__phiStoreCatalogInFlight = bg;
+    }
+    return existing;
+  }
+
+  if (!forceRefresh && g.__phiStoreCatalogInFlight) {
+    return g.__phiStoreCatalogInFlight;
+  }
 
   if (forceRefresh) {
     return runFetch();
@@ -734,7 +914,8 @@ function isSafeProductImageUrl(url: string | undefined): boolean {
 
 function resolveProductForPublic(
   p: WebsiteProduct,
-  mediaMap: Record<string, StoreMediaEntry>
+  mediaMap: Record<string, StoreMediaEntry>,
+  idx = 0
 ): IndexedPublicProduct {
   const mediaEntry = p.mediaId ? mediaMap[p.mediaId] : undefined;
   let resolvedImage = '';
@@ -759,46 +940,45 @@ function resolveProductForPublic(
       ? p.description.replace(/الماركة\s+بيتشينو/g, 'الماركة بتشينو')
       : '';
 
-  const searchBlob = normalizeArabicSearch(
-    [p.name, p.code, p.brand, p.subCategory || '', cleanDescription, ...(p.specs || [])].join(' ')
-  );
-
-  return {
+  const pub: WebsiteProduct = {
     ...p,
     description: cleanDescription,
     imageUrl: resolvedImage,
     spinImages: resolvedSpinImages && resolvedSpinImages.length > 0 ? resolvedSpinImages : undefined,
     attachments: validAttachments && validAttachments.length > 0 ? validAttachments : undefined,
+  };
+
+  const searchBlob = normalizeArabicSearch(
+    [pub.name, pub.code, pub.brand, pub.subCategory || '', cleanDescription, ...(pub.specs || [])].join(' ')
+  );
+
+  return {
+    ...pub,
+    _idx: idx,
+    _public: pub,
     _hasTelegramMedia: Boolean(
       mediaEntry?.telegramFileId || (resolvedSpinImages && resolvedSpinImages.length >= 2)
     ),
     _searchBlob: searchBlob,
-    _nameNorm: normalizeArabicSearch(p.name),
-    _codeNorm: normalizeArabicSearch(p.code),
-    _brandNorm: normalizeArabicSearch(p.brand),
-    _subCatNorm: normalizeArabicSearch(p.subCategory || ''),
+    _nameNorm: normalizeArabicSearch(pub.name),
+    _codeNorm: normalizeArabicSearch(pub.code),
+    _brandNorm: normalizeArabicSearch(pub.brand),
+    _subCatNorm: normalizeArabicSearch(pub.subCategory || ''),
   };
 }
 
-export async function queryStoreCatalog(
-  params: StoreCatalogQueryParams = {},
+function resolveEffectiveCatalogIndex(
+  state: CatalogCacheState,
   cmsProducts?: WebsiteProduct[]
-): Promise<StoreCatalogQueryResult> {
-  const state = await loadCatalogState(false);
-  const mediaMap = state.mediaMap;
-
-  const seenIds = new Set<string>();
-  const seenCodes = new Set<string>();
-  const combinedRaw: WebsiteProduct[] = [];
+): PrecomputedCatalogIndex {
+  const baseIndex =
+    state.products.length > 0
+      ? state.index && state.index.allItems.length === state.products.length
+        ? state.index
+        : buildCatalogIndex(state.products, state.mediaMap)
+      : EMPTY_CATALOG_INDEX;
 
   if (state.products.length > 0) {
-    const baseById = new Map<string, WebsiteProduct>();
-    const baseByCode = new Map<string, WebsiteProduct>();
-    for (const item of state.products) {
-      if (item.id) baseById.set(item.id, item);
-      if (item.code) baseByCode.set(item.code.toLowerCase(), item);
-    }
-
     const customCmsProducts = Array.isArray(cmsProducts)
       ? cmsProducts.filter(
           (item) =>
@@ -807,13 +987,23 @@ export async function queryStoreCatalog(
             (Number(item.price) > 0 || (Array.isArray(item.spinImages) && item.spinImages.length > 0))
         )
       : [];
+
+    if (customCmsProducts.length === 0) {
+      return baseIndex;
+    }
+
+    const seenIds = new Set<string>();
+    const seenCodes = new Set<string>();
+    const combinedResolved: IndexedPublicProduct[] = [];
+
     for (const item of customCmsProducts) {
       if (seenIds.has(item.id)) continue;
       const baseMatch =
-        baseById.get(item.id) || (item.code ? baseByCode.get(item.code.toLowerCase()) : undefined);
+        baseIndex.byId.get(item.id) ||
+        (item.code ? baseIndex.byCodeLower.get(item.code.toLowerCase()) : undefined);
       const mergedItem: WebsiteProduct = baseMatch
         ? {
-            ...baseMatch,
+            ...baseMatch._public,
             ...item,
             mediaId: item.mediaId || baseMatch.mediaId,
             attachments: item.attachments || baseMatch.attachments,
@@ -823,69 +1013,51 @@ export async function queryStoreCatalog(
         : item;
       seenIds.add(mergedItem.id);
       if (mergedItem.code) seenCodes.add(mergedItem.code.toLowerCase());
-      combinedRaw.push(mergedItem);
+      combinedResolved.push(resolveProductForPublic(mergedItem, state.mediaMap, combinedResolved.length));
     }
-    for (const item of state.products) {
-      if (seenIds.has(item.id)) continue;
-      if (item.code && seenCodes.has(item.code.toLowerCase())) continue;
-      seenIds.add(item.id);
-      combinedRaw.push(item);
+
+    for (const indexedItem of baseIndex.allItems) {
+      if (seenIds.has(indexedItem.id)) continue;
+      if (indexedItem.code && seenCodes.has(indexedItem.code.toLowerCase())) continue;
+      seenIds.add(indexedItem.id);
+      const nextIdx = combinedResolved.length;
+      combinedResolved.push(nextIdx === indexedItem._idx ? indexedItem : { ...indexedItem, _idx: nextIdx });
     }
-  } else {
-    const fallbackList = (Array.isArray(cmsProducts) ? cmsProducts : []).filter(
-      (item) => item?.id && !LEGACY_DUMMY_PRODUCT_IDS.has(item.id)
-    );
-    for (const item of fallbackList) {
-      if (seenIds.has(item.id)) continue;
-      seenIds.add(item.id);
-      if (item.code) seenCodes.add(item.code.toLowerCase());
-      combinedRaw.push(item);
-    }
+
+    return buildCatalogIndexFromResolved(combinedResolved);
   }
 
-  const allItems = combinedRaw.map((p, index) => ({
-    ...resolveProductForPublic(p, mediaMap),
-    _idx: index,
-  }));
-
-  const categoryCounts: Record<string, number> = { all: allItems.length };
-  for (const c of PRODUCT_CATEGORIES) categoryCounts[c.id] = 0;
-
-  let hasPricedProducts = false;
-  let hasDiscountedProducts = false;
-  let minPBound = Infinity;
-  let maxPBound = 0;
-
-  for (const item of allItems) {
-    categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
-    if (item.price > 0) {
-      hasPricedProducts = true;
-      if (item.price < minPBound) minPBound = item.price;
-      if (item.price > maxPBound) maxPBound = item.price;
-    }
-    if (item.oldPrice && item.oldPrice > item.price) {
-      hasDiscountedProducts = true;
-    }
+  const seenIds = new Set<string>();
+  const seenCodes = new Set<string>();
+  const fallbackRaw: WebsiteProduct[] = [];
+  const fallbackList = (Array.isArray(cmsProducts) ? cmsProducts : []).filter(
+    (item) => item?.id && !LEGACY_DUMMY_PRODUCT_IDS.has(item.id)
+  );
+  for (const item of fallbackList) {
+    if (seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    if (item.code) seenCodes.add(item.code.toLowerCase());
+    fallbackRaw.push(item);
   }
+  return buildCatalogIndex(fallbackRaw, state.mediaMap);
+}
+
+export async function queryStoreCatalog(
+  params: StoreCatalogQueryParams = {},
+  cmsProducts?: WebsiteProduct[]
+): Promise<StoreCatalogQueryResult> {
+  const state = await loadCatalogState(false);
+  const activeIndex = resolveEffectiveCatalogIndex(state, cmsProducts);
 
   const activeCategory =
     params.category && VALID_CATS.has(params.category) ? (params.category as ProductCategoryId) : 'all';
 
-  const brandMap = new Map<string, number>();
-  for (const item of allItems) {
-    if (activeCategory !== 'all' && item.category !== activeCategory) continue;
-    const b = item.brand.trim();
-    if (!b) continue;
-    brandMap.set(b, (brandMap.get(b) || 0) + 1);
-  }
-  const brandCounts = Array.from(brandMap.entries())
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ar'))
-    .map(([brand, count]) => ({ brand, count }));
+  const brandCounts = activeIndex.brandCountsByCategory[activeCategory] || [];
+  const hasPricedProducts = activeIndex.hasPricedProducts;
 
   const qNorm = normalizeArabicSearch(params.q || '');
   const tokens = qNorm ? qNorm.split(' ').filter(Boolean) : [];
   const tokenGroups = tokens.map((tok) => expandQueryToken(tok, state.synonymsMap));
-  const scoreById = new Map<string, number>();
   const brandSet = new Set((params.brands || []).map((b) => b.trim()).filter(Boolean));
   const minPrice =
     params.minPrice !== undefined && params.minPrice !== null && Number.isFinite(params.minPrice)
@@ -896,94 +1068,115 @@ export async function queryStoreCatalog(
       ? params.maxPrice
       : null;
 
-  const matched = allItems.filter((item) => {
-    if (activeCategory !== 'all' && item.category !== activeCategory) return false;
-    if (params.onlyFeatured && !item.featured) return false;
-    if (params.onlyInStock && !item.inStock) return false;
-    if (params.onlyDiscounted && !(item.oldPrice && item.oldPrice > item.price)) return false;
-    if (brandSet.size > 0 && !brandSet.has(item.brand.trim())) return false;
-    if (hasPricedProducts) {
-      if (minPrice !== null && item.price < minPrice) return false;
-      if (maxPrice !== null && item.price > maxPrice) return false;
-    }
-    if (tokenGroups.length > 0) {
-      const matchScore = scoreCatalogItemMatch(item, qNorm, tokenGroups);
-      if (matchScore === null) return false;
-      scoreById.set(item.id, matchScore);
-    }
-    return true;
-  });
-
   const sortMode = params.sort || 'featured';
-  if (sortMode === 'featured' || sortMode === 'default') {
-    matched.sort((a, b) => {
+  const pageSize = Math.min(60, Math.max(12, Number(params.pageSize) || 24));
+  const hasAnyFilter =
+    activeCategory !== 'all' ||
+    Boolean(params.onlyFeatured) ||
+    Boolean(params.onlyInStock) ||
+    Boolean(params.onlyDiscounted) ||
+    brandSet.size > 0 ||
+    (hasPricedProducts && (minPrice !== null || maxPrice !== null)) ||
+    tokenGroups.length > 0;
+
+  let matched: IndexedPublicProduct[];
+
+  if (sortMode === 'featured' && tokenGroups.length === 0) {
+    if (!hasAnyFilter) {
+      matched = activeIndex.featuredSorted;
+    } else {
+      matched = activeIndex.featuredSorted.filter((item) => {
+        if (activeCategory !== 'all' && item.category !== activeCategory) return false;
+        if (params.onlyFeatured && !item.featured) return false;
+        if (params.onlyInStock && !item.inStock) return false;
+        if (params.onlyDiscounted && !(item.oldPrice && item.oldPrice > item.price)) return false;
+        if (brandSet.size > 0 && !brandSet.has(item.brand.trim())) return false;
+        if (hasPricedProducts) {
+          if (minPrice !== null && item.price < minPrice) return false;
+          if (maxPrice !== null && item.price > maxPrice) return false;
+        }
+        return true;
+      });
+    }
+  } else {
+    const scoreById = new Map<string, number>();
+    matched = activeIndex.allItems.filter((item) => {
+      if (activeCategory !== 'all' && item.category !== activeCategory) return false;
+      if (params.onlyFeatured && !item.featured) return false;
+      if (params.onlyInStock && !item.inStock) return false;
+      if (params.onlyDiscounted && !(item.oldPrice && item.oldPrice > item.price)) return false;
+      if (brandSet.size > 0 && !brandSet.has(item.brand.trim())) return false;
+      if (hasPricedProducts) {
+        if (minPrice !== null && item.price < minPrice) return false;
+        if (maxPrice !== null && item.price > maxPrice) return false;
+      }
       if (tokenGroups.length > 0) {
-        const diff = (scoreById.get(b.id) ?? 0) - (scoreById.get(a.id) ?? 0);
-        if (diff !== 0) return diff;
+        const matchScore = scoreCatalogItemMatch(item, qNorm, tokenGroups);
+        if (matchScore === null) return false;
+        scoreById.set(item.id, matchScore);
       }
-      if (sortMode === 'featured') {
-        if (Boolean(a.inStock) !== Boolean(b.inStock)) return a.inStock ? -1 : 1;
-        if (a._hasTelegramMedia !== b._hasTelegramMedia) return a._hasTelegramMedia ? -1 : 1;
-        if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
-        const aMulti = (a.cheapestSourceCount || 1) > 1;
-        const bMulti = (b.cheapestSourceCount || 1) > 1;
-        if (aMulti !== bMulti) return aMulti ? -1 : 1;
-        const aDisc = Boolean(a.oldPrice && a.oldPrice > a.price);
-        const bDisc = Boolean(b.oldPrice && b.oldPrice > b.price);
-        if (aDisc !== bDisc) return aDisc ? -1 : 1;
-        const aHasPrice = a.price > 0;
-        const bHasPrice = b.price > 0;
-        if (aHasPrice !== bHasPrice) return aHasPrice ? -1 : 1;
-      }
-      return a._idx - b._idx;
+      return true;
     });
-  } else if (sortMode === 'name_asc') {
-    matched.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-  } else if (sortMode === 'price_asc') {
-    matched.sort((a, b) => {
-      const ap = a.price > 0 ? a.price : Number.MAX_SAFE_INTEGER;
-      const bp = b.price > 0 ? b.price : Number.MAX_SAFE_INTEGER;
-      return ap - bp || a._idx - b._idx;
-    });
-  } else if (sortMode === 'price_desc') {
-    matched.sort((a, b) => b.price - a.price || a._idx - b._idx);
+
+    // الأولوية دائماً للمنتجات المتاحة (بأسعارها) — المنتجات النافدة تظهر فقط بعد انتهاء كل المتاح
+    // في كل أنماط الترتيب وعبر كل الصفحات.
+    if (sortMode === 'featured' || sortMode === 'default') {
+      matched.sort((a, b) => {
+        const stockDiff = stockRank(a, b);
+        if (stockDiff !== 0) return stockDiff;
+        if (tokenGroups.length > 0) {
+          const diff = (scoreById.get(b.id) ?? 0) - (scoreById.get(a.id) ?? 0);
+          if (diff !== 0) return diff;
+        }
+        if (sortMode === 'featured') {
+          if (a._hasTelegramMedia !== b._hasTelegramMedia) return a._hasTelegramMedia ? -1 : 1;
+          if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
+          const aMulti = (a.cheapestSourceCount || 1) > 1;
+          const bMulti = (b.cheapestSourceCount || 1) > 1;
+          if (aMulti !== bMulti) return aMulti ? -1 : 1;
+          const aDisc = Boolean(a.oldPrice && a.oldPrice > a.price);
+          const bDisc = Boolean(b.oldPrice && b.oldPrice > b.price);
+          if (aDisc !== bDisc) return aDisc ? -1 : 1;
+          const aHasPrice = a.price > 0;
+          const bHasPrice = b.price > 0;
+          if (aHasPrice !== bHasPrice) return aHasPrice ? -1 : 1;
+        }
+        return a._idx - b._idx;
+      });
+    } else if (sortMode === 'name_asc') {
+      matched.sort((a, b) => stockRank(a, b) || a.name.localeCompare(b.name, 'ar'));
+    } else if (sortMode === 'price_asc') {
+      matched.sort((a, b) => {
+        const stockDiff = stockRank(a, b);
+        if (stockDiff !== 0) return stockDiff;
+        const ap = a.price > 0 ? a.price : Number.MAX_SAFE_INTEGER;
+        const bp = b.price > 0 ? b.price : Number.MAX_SAFE_INTEGER;
+        return ap - bp || a._idx - b._idx;
+      });
+    } else if (sortMode === 'price_desc') {
+      matched.sort((a, b) => stockRank(a, b) || b.price - a.price || a._idx - b._idx);
+    }
   }
 
-  const pageSize = Math.min(60, Math.max(12, Number(params.pageSize) || 24));
   const totalMatched = matched.length;
   const totalPages = Math.max(1, Math.ceil(totalMatched / pageSize));
   const page = Math.min(totalPages, Math.max(1, Number(params.page) || 1));
   const start = (page - 1) * pageSize;
 
-  const items: WebsiteProduct[] = matched.slice(start, start + pageSize).map((it) => {
-    const {
-      _hasTelegramMedia: _m,
-      _searchBlob: _s,
-      _nameNorm: _n,
-      _codeNorm: _c,
-      _brandNorm: _b,
-      _subCatNorm: _sc,
-      _idx: _i,
-      ...pub
-    } = it;
-    return pub;
-  });
+  const items: WebsiteProduct[] = matched.slice(start, start + pageSize).map((it) => it._public);
 
   return {
     items,
     totalMatched,
-    totalCatalog: allItems.length,
+    totalCatalog: activeIndex.allItems.length,
     page,
     pageSize,
     totalPages,
-    categoryCounts,
+    categoryCounts: activeIndex.categoryCounts,
     brandCounts,
     hasPricedProducts,
-    hasDiscountedProducts,
-    priceBounds: {
-      min: Number.isFinite(minPBound) ? Math.floor(minPBound) : 0,
-      max: maxPBound > 0 ? Math.ceil(maxPBound) : 0,
-    },
+    hasDiscountedProducts: activeIndex.hasDiscountedProducts,
+    priceBounds: activeIndex.priceBounds,
     meta: state.meta,
   };
 }
@@ -993,16 +1186,31 @@ export async function getStoreCatalogShowcase(
   cmsProducts?: WebsiteProduct[]
 ): Promise<{ items: WebsiteProduct[]; smartItems: WebsiteProduct[]; totalCatalog: number }> {
   const safeLimit = Math.min(60, Math.max(12, limit));
-  const [mainRes, smartRes, lowCurrentRes, safetyRes] = await Promise.all([
-    queryStoreCatalog({ page: 1, pageSize: safeLimit, sort: 'featured' }, cmsProducts),
-    queryStoreCatalog({ category: 'smart_home', page: 1, pageSize: 6, sort: 'featured' }, cmsProducts),
-    queryStoreCatalog({ category: 'low_current', page: 1, pageSize: 6, sort: 'featured' }, cmsProducts),
-    queryStoreCatalog({ category: 'safety_sensors', page: 1, pageSize: 6, sort: 'featured' }, cmsProducts),
-  ]);
+  const state = await loadCatalogState(false);
+  const activeIndex = resolveEffectiveCatalogIndex(state, cmsProducts);
+  const sorted = activeIndex.featuredSorted;
+
+  const items = sorted.slice(0, safeLimit).map((it) => it._public);
+  const smartHome: WebsiteProduct[] = [];
+  const lowCurrent: WebsiteProduct[] = [];
+  const safetySensors: WebsiteProduct[] = [];
+
+  for (const item of sorted) {
+    if (item.category === 'smart_home' && smartHome.length < 6) {
+      smartHome.push(item._public);
+    } else if (item.category === 'low_current' && lowCurrent.length < 4) {
+      lowCurrent.push(item._public);
+    } else if (item.category === 'safety_sensors' && safetySensors.length < 4) {
+      safetySensors.push(item._public);
+    }
+    if (smartHome.length === 6 && lowCurrent.length === 4 && safetySensors.length === 4) {
+      break;
+    }
+  }
 
   const seenSmart = new Set<string>();
   const smartItems: WebsiteProduct[] = [];
-  for (const group of [smartRes.items.slice(0, 6), lowCurrentRes.items.slice(0, 4), safetyRes.items.slice(0, 4)]) {
+  for (const group of [smartHome, lowCurrent, safetySensors]) {
     for (const item of group) {
       if (seenSmart.has(item.id)) continue;
       seenSmart.add(item.id);
@@ -1013,9 +1221,9 @@ export async function getStoreCatalogShowcase(
   }
 
   return {
-    items: mainRes.items,
+    items,
     smartItems,
-    totalCatalog: mainRes.totalCatalog,
+    totalCatalog: activeIndex.allItems.length,
   };
 }
 
@@ -1079,6 +1287,12 @@ export async function registerStoreMediaEntry(
 
   if (g.__phiStoreCatalogCache) {
     g.__phiStoreCatalogCache.mediaMap[entry.id] = sanitizedEntry;
+    if (g.__phiStoreCatalogCache.products.length > 0) {
+      g.__phiStoreCatalogCache.index = buildCatalogIndex(
+        g.__phiStoreCatalogCache.products,
+        g.__phiStoreCatalogCache.mediaMap
+      );
+    }
     g.__phiStoreCatalogCache.loadedAt = Date.now();
   }
   return { ok: true };

@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { authorizeAdminRequest } from '@/lib/admin-authorization';
+import { invalidatePublishedSiteContentCache } from '@/lib/public-site-content';
+import { invalidateStoreCatalogCache } from '@/lib/store-catalog-server';
 
 export const runtime = 'nodejs';
 
@@ -17,9 +19,12 @@ export async function POST(req: Request) {
     const access = await authorizeAdminRequest(req, getSupabaseAdmin);
     if (access.error) return access.error;
 
+    invalidatePublishedSiteContentCache();
+    invalidateStoreCatalogCache();
     revalidatePath('/', 'layout');
     revalidatePath('/');
     revalidatePath('/store');
+    revalidatePath('/sections/[slug]', 'page');
     revalidatePath('/real-estate');
     revalidatePath('/website');
     return NextResponse.json({ ok: true, revalidatedAt: new Date().toISOString() });

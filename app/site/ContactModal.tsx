@@ -369,6 +369,7 @@ export default function ContactModal({ isOpen, onClose, site }: ContactModalProp
         .phi-contact-field textarea:focus {
           border-color: #c75517;
           background: #ffffff;
+          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.15);
         }
 
         .phi-contact-submit {

@@ -106,7 +106,9 @@ html.low-graphics-mode .ent-button.ent-primary { background:var(--action-fill) !
 .ent-sidebar-footer .ent-sidebar-user { border:0; flex:1; min-width:0; padding:0.875rem 0.75rem; }
 .ent-sidebar-user>span:last-child { min-width:0; }.ent-sidebar-user strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ent-sidebar-footer .ent-logout { width:2rem; min-height:2.125rem; padding:0.375rem; border-color:transparent; background:transparent; box-shadow:none; color:var(--text-secondary); }
-.ent-logout:hover { color:#fb7185; }
+.ent-sidebar-footer .ent-logout:hover, .ent-logout:hover { color:#fb7185; }
+html[data-mode="light"] :is(.ent-brand, .ent-collapsed .ent-nav-group) { border-bottom-color:rgba(106,66,36,0.08); }
+html[data-mode="light"] .ent-sidebar-footer { border-top-color:rgba(106,66,36,0.08); }
 .ent-collapsed .ent-sidebar-footer { flex-direction:column; padding:0 0 0.625rem; }
 .ent-collapsed .ent-sidebar-user { padding:0.75rem; }
 .ent-mobile-logout { width:100%; margin-block:1rem; }

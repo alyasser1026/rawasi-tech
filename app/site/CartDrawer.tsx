@@ -735,17 +735,19 @@ export function CartDrawer({
           min-height: 44px;
           padding: 10px 16px;
           border-radius: 10px;
-          border: 1.5px solid #e2e8f0;
-          background: #ffffff;
+          border: 1.5px solid #cbd5e1;
+          background: #f8fafc;
+          box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
           font-size: 15px;
           font-weight: 700;
           color: #14181b;
-          transition: border-color 0.16s ease, box-shadow 0.16s ease;
+          transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
         }
         .phi-cart-input:focus {
           outline: none;
-          border-color: #f97316;
-          box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.16);
+          background: #ffffff;
+          border-color: #c75517;
+          box-shadow: 0 0 0 3px rgba(199, 85, 23, 0.16);
         }
       `}</style>
       <aside

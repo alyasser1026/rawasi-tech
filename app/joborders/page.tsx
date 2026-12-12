@@ -276,12 +276,12 @@ export default function JobOrdersPage() {
                   key={row.id}
                   onClick={() => { logic.setLedgerRecord(row); logic.setIsLedgerOpen(true); }}
                   style={{ 
-                    background: 'var(--surface-card, #ffffff)', 
-                    border: isSelected ? '2px solid #f97316' : '1px solid var(--border-color, #e2e8f0)', 
-                    borderRadius: '16px', 
+                    background: 'var(--surface-card)', 
+                    border: 'none', 
+                    borderRadius: 'var(--phi-radius-card, 20px)', 
                     padding: '1.25rem', 
                     cursor: 'pointer',
-                    boxShadow: isSelected ? '0 12px 30px rgba(249, 115, 22, 0.15)' : '0 4px 18px rgba(0, 0, 0, 0.04)',
+                    boxShadow: isSelected ? '0 0 0 2px var(--accent-main), var(--shadow-ambient)' : 'var(--shadow-ambient)',
                     transition: 'all 0.25s ease',
                     position: 'relative',
                     overflow: 'hidden',
@@ -289,8 +289,8 @@ export default function JobOrdersPage() {
                     flexDirection: 'column',
                     gap: '0.85rem'
                   }}
-                  onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 16px 36px rgba(0,0,0,0.08)'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = isSelected ? '0 12px 30px rgba(249, 115, 22, 0.15)' : '0 4px 18px rgba(0, 0, 0, 0.04)'; }}
+                  onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = isSelected ? '0 0 0 2px var(--accent-main), var(--shadow-elevation)' : 'var(--shadow-elevation)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = isSelected ? '0 0 0 2px var(--accent-main), var(--shadow-ambient)' : 'var(--shadow-ambient)'; }}
                 >
                   {/* 1️⃣ ترويسة الكارت: رقم الأمر + التاريخ + شارة الحالة المعتمدة */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -379,12 +379,13 @@ export default function JobOrdersPage() {
                       <div
                         style={{
                           fontSize: 'var(--fs-xs, 12px)',
-                          color: 'var(--text-secondary, #475569)',
+                          color: 'var(--text-secondary)',
                           fontWeight: 700,
-                          background: 'var(--surface-sunken, #f8fafc)',
-                          padding: '0.4rem 0.65rem',
-                          borderRadius: '8px',
-                          border: '1px solid var(--border-color, #e2e8f0)',
+                          background: 'var(--surface-sunken)',
+                          boxShadow: 'var(--shadow-sunken)',
+                          padding: '0.45rem 0.7rem',
+                          borderRadius: '10px',
+                          border: 'none',
                           lineHeight: 1.4
                         }}
                       >
@@ -398,13 +399,13 @@ export default function JobOrdersPage() {
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '0.35rem',
-                          padding: '0.25rem 0.6rem',
-                          borderRadius: '6px',
-                          fontSize: '11.5px',
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '8px',
+                          fontSize: 'var(--fs-xs, 12px)',
                           fontWeight: 800,
-                          background: isSelf ? 'rgba(99, 102, 241, 0.08)' : 'rgba(245, 158, 11, 0.08)',
-                          color: isSelf ? '#4338ca' : '#b45309',
-                          border: `1px solid ${isSelf ? 'rgba(99, 102, 241, 0.2)' : 'rgba(245, 158, 11, 0.25)'}`
+                          background: isSelf ? 'var(--status-info-soft, rgba(14, 165, 233, 0.14))' : 'var(--status-warning-soft, rgba(245, 158, 11, 0.14))',
+                          color: isSelf ? 'var(--status-info, #0369a1)' : 'var(--status-warning, #b45309)',
+                          border: 'none'
                         }}
                       >
                         {isSelf ? <HardHat size={13} /> : <Handshake size={13} />}
@@ -416,10 +417,11 @@ export default function JobOrdersPage() {
                   {/* 🎯 مؤشر إنجاز البند بالمشروع والموقف الزمني المعتمد */}
                   <div
                     style={{
-                      background: 'var(--surface-sunken, #f8fafc)',
-                      border: '1px solid var(--border-color, #e2e8f0)',
-                      borderRadius: '10px',
-                      padding: '0.65rem 0.75rem',
+                      background: 'var(--surface-sunken)',
+                      boxShadow: 'var(--shadow-sunken)',
+                      border: 'none',
+                      borderRadius: '12px',
+                      padding: '0.7rem 0.8rem',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.45rem'
@@ -427,15 +429,15 @@ export default function JobOrdersPage() {
                   >
                     {/* سطر نسبة إنجاز البند بالمشروع */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '11.5px', color: 'var(--text-secondary, #64748b)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                        <CheckCircle2 size={13} color={itemProg.isFullyCompleted ? '#16a34a' : '#ea580c'} />
+                      <span style={{ fontSize: 'var(--fs-xs, 12px)', color: 'var(--text-secondary)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <CheckCircle2 size={13} color={itemProg.isFullyCompleted ? 'var(--status-positive, #16a34a)' : 'var(--accent-ink, #ea580c)'} />
                         إنجاز البند بالمشروع
                       </span>
                       <span
                         style={{
-                          fontSize: '11.5px',
+                          fontSize: 'var(--fs-xs, 12px)',
                           fontWeight: 900,
-                          color: itemProg.isFullyCompleted ? '#16a34a' : '#ea580c'
+                          color: itemProg.isFullyCompleted ? 'var(--status-positive, #16a34a)' : 'var(--accent-ink, #ea580c)'
                         }}
                       >
                         {itemProg.progressPercent}% ({itemProg.isFullyCompleted ? 'مكتمل بالكامل' : `${itemProg.completedQty}/${itemProg.contractQty} ${itemProg.unit}`})
@@ -443,7 +445,7 @@ export default function JobOrdersPage() {
                     </div>
 
                     {/* شريط تقدم البند */}
-                    <div style={{ width: '100%', height: '5px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                    <div style={{ width: '100%', height: '5px', background: 'var(--table-head-bg, rgba(148, 163, 184, 0.18))', borderRadius: '999px', overflow: 'hidden' }}>
                       <div
                         style={{
                           width: `${itemProg.progressPercent}%`,
@@ -461,12 +463,12 @@ export default function JobOrdersPage() {
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
-                        paddingTop: '0.2rem',
-                        borderTop: '1px dashed var(--border-color, #e2e8f0)',
+                        paddingTop: '0.25rem',
+                        borderTop: '1px dashed var(--table-zebra-bg, rgba(148, 163, 184, 0.2))',
                         marginTop: '0.1rem'
                       }}
                     >
-                      <span style={{ fontSize: '11px', color: 'var(--text-secondary, #64748b)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                      <span style={{ fontSize: 'var(--fs-xs, 12px)', color: 'var(--text-secondary)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                         <Clock size={12} color={timelineToneColor} />
                         الموقف الزمني:
                       </span>
@@ -477,11 +479,11 @@ export default function JobOrdersPage() {
                           gap: '0.25rem',
                           padding: '0.2rem 0.5rem',
                           borderRadius: '6px',
-                          fontSize: '11px',
+                          fontSize: 'var(--fs-xs, 12px)',
                           fontWeight: 900,
                           backgroundColor: timelineToneBg,
                           color: timelineToneColor,
-                          border: `1px solid ${timelineToneColor}35`
+                          border: 'none'
                         }}
                         title={itemProg.timelineStatusDesc}
                       >
@@ -493,9 +495,10 @@ export default function JobOrdersPage() {
                   {/* 3️⃣ الكتلة المالية المنظمة والمتناسقة */}
                   <div
                     style={{
-                      background: 'var(--surface-sunken, #f8fafc)',
-                      border: '1px solid var(--border-color, #e2e8f0)',
-                      borderRadius: '12px',
+                      background: 'var(--surface-sunken)',
+                      boxShadow: 'var(--shadow-sunken)',
+                      border: 'none',
+                      borderRadius: '14px',
                       padding: '0.85rem',
                       display: 'flex',
                       flexDirection: 'column',
@@ -504,41 +507,41 @@ export default function JobOrdersPage() {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ color: 'var(--text-secondary, #64748b)', fontWeight: 800 }}>أصل الموازنة التقديرية</span>
-                      <span style={{ color: '#0284c7', fontWeight: 900, fontSize: '13px' }} dir="ltr">
+                      <span style={{ color: 'var(--text-secondary)', fontWeight: 800 }}>أصل الموازنة التقديرية</span>
+                      <span style={{ color: 'var(--status-info, #0284c7)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)' }} dir="ltr">
                         {targetBudget.toLocaleString()} {currencySymbol()}
                       </span>
                     </div>
 
                     {row.executor_type === 'مقاول باطن' || subcontractorClaimed > 0 ? (
                       <>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-secondary)' }}>
                           <span style={{ fontWeight: 700 }}>مواد ومصروفات مباشرة</span>
-                          <span style={{ color: '#d97706', fontWeight: 800 }} dir="ltr">
+                          <span style={{ color: 'var(--status-warning, #d97706)', fontWeight: 800 }} dir="ltr">
                             - {materialsAndExpenses.toLocaleString()} {currencySymbol()}
                           </span>
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-secondary)' }}>
                           <span style={{ fontWeight: 700 }}>مستخلصات مقاولي الباطن</span>
-                          <span style={{ color: '#7c3aed', fontWeight: 800 }} dir="ltr">
+                          <span style={{ color: '#a78bfa', fontWeight: 800 }} dir="ltr">
                             - {subcontractorClaimed.toLocaleString()} {currencySymbol()}
                           </span>
                         </div>
                         {subcontractorClaimed > 0 && (
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: '#64748b' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 'var(--fs-xs, 12px)', color: 'var(--text-secondary)' }}>
                             <span style={{ fontWeight: 700 }}>
                               {subcontractorPaid >= subcontractorClaimed ? 'سداد المقاول (مكتمل)' : 'مسدد نقداً للمقاول'}
                             </span>
-                            <span style={{ color: subcontractorPaid >= subcontractorClaimed ? '#059669' : '#d97706', fontWeight: 800 }} dir="ltr">
+                            <span style={{ color: subcontractorPaid >= subcontractorClaimed ? 'var(--status-positive, #059669)' : 'var(--status-warning, #d97706)', fontWeight: 800 }} dir="ltr">
                               {subcontractorPaid.toLocaleString()} / {subcontractorClaimed.toLocaleString()} {currencySymbol()}
                             </span>
                           </div>
                         )}
                       </>
                     ) : (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-secondary)' }}>
                         <span style={{ fontWeight: 700 }}>منصرف عمالة وخامات</span>
-                        <span style={{ color: '#dc2626', fontWeight: 800 }} dir="ltr">
+                        <span style={{ color: 'var(--status-negative, #dc2626)', fontWeight: 800 }} dir="ltr">
                           - {materialsAndExpenses.toLocaleString()} {currencySymbol()}
                         </span>
                       </div>
@@ -546,7 +549,7 @@ export default function JobOrdersPage() {
 
                     <div
                       style={{
-                        borderTop: '1px dashed var(--border-color, #cbd5e1)',
+                        borderTop: '1px dashed var(--table-zebra-bg, rgba(148, 163, 184, 0.2))',
                         paddingTop: '0.4rem',
                         marginTop: '0.1rem',
                         display: 'flex',
@@ -554,8 +557,8 @@ export default function JobOrdersPage() {
                         alignItems: 'center'
                       }}
                     >
-                      <span style={{ color: 'var(--text-primary, #0f172a)', fontWeight: 900 }}>إجمالي التكلفة المنصرفة</span>
-                      <span style={{ color: '#dc2626', fontWeight: 900, fontSize: '13px' }} dir="ltr">
+                      <span style={{ color: 'var(--text-primary)', fontWeight: 900 }}>إجمالي التكلفة المنصرفة</span>
+                      <span style={{ color: 'var(--status-negative, #dc2626)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)' }} dir="ltr">
                         {finalCost.toLocaleString()} {currencySymbol()}
                       </span>
                     </div>
@@ -563,8 +566,8 @@ export default function JobOrdersPage() {
                     <div
                       style={{
                         background: profitBg,
-                        border: `1px solid ${profitColor}35`,
-                        borderRadius: '8px',
+                        border: 'none',
+                        borderRadius: '10px',
                         padding: '0.45rem 0.75rem',
                         marginTop: '0.2rem',
                         display: 'flex',
@@ -573,18 +576,18 @@ export default function JobOrdersPage() {
                       }}
                     >
                       <span style={{ color: profitColor, fontWeight: 900 }}>{profitLabel}</span>
-                      <span style={{ color: profitColor, fontWeight: 900, fontSize: '13.5px' }} dir="ltr">
+                      <span style={{ color: profitColor, fontWeight: 900, fontSize: 'var(--fs-sm, 13.5px)' }} dir="ltr">
                         {calculatedProfit > 0 ? '+ ' : ''}{Math.abs(calculatedProfit).toLocaleString()} {currencySymbol()}
                       </span>
                     </div>
 
                     {/* شريط استهلاك الميزانية المتناسق */}
                     <div style={{ marginTop: '0.35rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748b', marginBottom: '0.3rem', fontWeight: 800 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs, 12px)', color: 'var(--text-secondary)', marginBottom: '0.3rem', fontWeight: 800 }}>
                         <span>استهلاك الميزانية</span>
                         <span style={{ color: progressColor, fontWeight: 900 }}>{usagePercent.toFixed(1)}%</span>
                       </div>
-                      <div style={{ width: '100%', height: '7px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                      <div style={{ width: '100%', height: '7px', background: 'var(--table-head-bg, rgba(148, 163, 184, 0.18))', borderRadius: '999px', overflow: 'hidden' }}>
                         <div
                           style={{
                             width: `${Math.min(usagePercent, 100)}%`,
@@ -602,7 +605,7 @@ export default function JobOrdersPage() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: 'auto', paddingTop: '0.4rem' }}>
                     {/* سطر الحالة السريعة بعرض كافي ومريح بدون أي قص للنص */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{ fontSize: '11.5px', color: 'var(--text-secondary, #64748b)', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 'var(--fs-xs, 12px)', color: 'var(--text-secondary)', fontWeight: 800, whiteSpace: 'nowrap' }}>
                         الحالة:
                       </span>
                       <select 
@@ -611,13 +614,14 @@ export default function JobOrdersPage() {
                         onClick={(e) => e.stopPropagation()}
                         style={{
                           flex: 1,
-                          height: '35px',
+                          minHeight: 'var(--control-h, 38px)',
                           padding: '0 0.75rem',
-                          background: 'var(--surface-sunken, #f8fafc)',
-                          color: 'var(--text-primary, #0f172a)',
-                          border: '1px solid var(--border-color, #e2e8f0)',
-                          borderRadius: '8px',
-                          fontSize: '12px',
+                          background: 'var(--surface-sunken)',
+                          color: 'var(--text-primary)',
+                          boxShadow: 'var(--shadow-sunken)',
+                          border: 'none',
+                          borderRadius: 'var(--phi-radius-control, 12px)',
+                          fontSize: 'var(--fs-xs, 12px)',
                           fontWeight: 800,
                           cursor: 'pointer',
                           outline: 'none',
@@ -641,22 +645,22 @@ export default function JobOrdersPage() {
                         onClick={(e) => { e.stopPropagation(); logic.setLedgerRecord(row); logic.setIsLedgerOpen(true); }}
                         style={{
                           flex: 1,
-                          height: '38px',
+                          minHeight: 'var(--control-h, 38px)',
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           gap: '0.4rem',
-                          background: 'rgba(16, 185, 129, 0.12)',
-                          color: '#059669',
-                          border: '1px solid rgba(16, 185, 129, 0.3)',
-                          borderRadius: '10px',
+                          background: 'var(--status-positive-soft, rgba(16, 185, 129, 0.14))',
+                          color: 'var(--status-positive, #059669)',
+                          border: 'none',
+                          borderRadius: 'var(--phi-radius-control, 12px)',
                           fontWeight: 900,
-                          fontSize: '12.5px',
+                          fontSize: 'var(--fs-xs, 12.5px)',
                           cursor: 'pointer',
                           transition: 'all 0.2s ease'
                         }}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(16, 185, 129, 0.2)'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(16, 185, 129, 0.12)'; }}
+                        onMouseEnter={(e) => { e.currentTarget.style.filter = 'brightness(1.08)'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.filter = 'none'; }}
                         title="فتح دفتر أستاذ ومطابقة أمر الشغل والتقرير الشامل"
                       >
                         <BookOpen size={15} /> الليدجر
@@ -666,23 +670,24 @@ export default function JobOrdersPage() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); logic.handleEdit(row); }}
                         style={{
-                          height: '38px',
+                          minHeight: 'var(--control-h, 38px)',
                           padding: '0 1.15rem',
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           gap: '0.4rem',
-                          background: 'var(--surface-sunken, #f8fafc)',
-                          color: 'var(--text-primary, #334155)',
-                          border: '1px solid var(--border-color, #cbd5e1)',
-                          borderRadius: '10px',
+                          background: 'var(--surface-subcard)',
+                          color: 'var(--text-primary)',
+                          boxShadow: 'var(--shadow-elevation)',
+                          border: 'none',
+                          borderRadius: 'var(--phi-radius-control, 12px)',
                           fontWeight: 800,
-                          fontSize: '12.5px',
+                          fontSize: 'var(--fs-xs, 12.5px)',
                           cursor: 'pointer',
                           transition: 'all 0.2s ease'
                         }}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-raised, #e2e8f0)'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface-sunken, #f8fafc)'; }}
+                        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-card-hover)'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface-subcard)'; }}
                         title="تعديل بيانات أمر الشغل"
                       >
                         <Edit3 size={15} /> تعديل

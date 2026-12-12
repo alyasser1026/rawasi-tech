@@ -1,36 +1,8 @@
 import { NextResponse } from 'next/server';
-import { sanitizeContent } from '@/app/site/site-content';
+import { getPublishedSiteContent } from '@/lib/public-site-content';
 import { queryStoreCatalog } from '@/lib/store-catalog-server';
 
 export const runtime = 'nodejs';
-
-let publishedCmsCache: { loadedAt: number; products?: ReturnType<typeof sanitizeContent>['products'] } = {
-  loadedAt: 0,
-};
-
-async function getPublishedCmsProducts() {
-  const now = Date.now();
-  if (now - publishedCmsCache.loadedAt < 60_000) {
-    return publishedCmsCache.products;
-  }
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return undefined;
-  try {
-    const r = await fetch(`${url}/rest/v1/rpc/website_public_content`, {
-      method: 'POST',
-      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: '{}',
-      cache: 'no-store',
-    });
-    if (!r.ok) return publishedCmsCache.products;
-    const sanitized = sanitizeContent(await r.json());
-    publishedCmsCache = { loadedAt: now, products: sanitized.products };
-    return sanitized.products;
-  } catch {
-    return publishedCmsCache.products;
-  }
-}
 
 export async function GET(req: Request) {
   try {
@@ -64,7 +36,7 @@ export async function GET(req: Request) {
     const page = Number(searchParams.get('page') || 1) || 1;
     const pageSize = Number(searchParams.get('pageSize') || 24) || 24;
 
-    const cmsProducts = await getPublishedCmsProducts();
+    const { products: cmsProducts } = await getPublishedSiteContent();
     const result = await queryStoreCatalog(
       {
         category,
@@ -85,7 +57,10 @@ export async function GET(req: Request) {
     return NextResponse.json(result, {
       status: 200,
       headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        'Cache-Control':
+          result.totalCatalog > 100
+            ? 'public, max-age=0, s-maxage=20, stale-while-revalidate=60'
+            : 'no-store, no-cache, must-revalidate',
       },
     });
   } catch (err: any) {

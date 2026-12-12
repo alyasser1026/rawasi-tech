@@ -7,6 +7,7 @@ import {
   tokenizeStoreSearchQuery,
   validateBulkStockAction,
 } from '@/lib/store-catalog-admin';
+import { invalidatePublishedSiteContentCache } from '@/lib/public-site-content';
 import { invalidateStoreCatalogCache } from '@/lib/store-catalog-server';
 import { getProductImageUrl, type ProductCategoryId } from '@/app/site/store-catalog';
 
@@ -24,11 +25,14 @@ function getSupabaseAdmin() {
 }
 
 function invalidateAndRevalidateStore() {
+  invalidatePublishedSiteContentCache();
   invalidateStoreCatalogCache();
   try {
     revalidatePath('/', 'layout');
     revalidatePath('/');
     revalidatePath('/store');
+    revalidatePath('/sections/[slug]', 'page');
+    revalidatePath('/real-estate');
     revalidatePath('/website');
     revalidatePath('/store-products');
   } catch {
