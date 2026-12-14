@@ -232,8 +232,8 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
     const creationTime = creationDateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     const creationDate = creationDateObj.toLocaleDateString('en-US');
     
-    // 🚀 الباركود يحمل اسم المحاسب الحقيقي والتاريخ والوقت فقط (بدون يوزرنيم للأمان)
-    const signatureData = `تم الاعتماد إلكترونياً\nتاريخ الإصدار: ${creationDate}\nوقت الإصدار: ${creationTime}\nبواسطة: ${finalFullName}`;
+    // 🚀 الباركود يحمل تاريخ ووقت الإصدار فقط بدون اسم المستخدم
+    const signatureData = `تم الاعتماد إلكترونياً\nتاريخ الإصدار: ${creationDate}\nوقت الإصدار: ${creationTime}`;
     
     const amountInWords = tafqeet(Number(record.total_amount || 0));
 
@@ -610,7 +610,7 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                 )}
 
                 <DocSignatures slots={[
-                    { title: 'أعدّه', en: 'Prepared by', name: finalFullName, qrValue: signatureData, date: creationDate },
+                    { title: 'أعدّه', en: 'Prepared by', qrValue: signatureData, date: creationDate },
                     { title: 'المدير المالي', en: 'Finance Manager' },
                     { title: 'استلام العميل', en: 'Client Acknowledgement', name: record.client_name || record.partners?.name || undefined },
                 ]} />
