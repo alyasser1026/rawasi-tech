@@ -28,39 +28,190 @@ export const PHI_COMPANY_CONTACTS = {
   ].join('\r\n')
 };
 
-/** بيانات الكيان القانوني اللي بتظهر في ترويسة المستندات (الاسم والرقم الضريبي والرقم الموحد). */
+/** بيانات الكيان القانوني اللي بتظهر في ترويسة المستندات (الاسم والرقم الضريبي والرقم الموحد والعنوان). */
 export interface DocumentIssuer {
   nameAr?: string;
   nameEn?: string;
   taxNumber?: string;
   unifiedNumber?: string;
   address?: string;
+  phone?: string;
+  email?: string;
+  logoUrl?: string;
+  brandColor?: string;
 }
 
 /**
  * الرقم الضريبي والرقم الموحد للشركة الافتراضية (السعودية)، كانوا مكتوبين ثابت في الفاتورة الضريبية.
- * بيُستخدموا في الفاتورة الضريبية بس لو خانات «إعدادات الشركات» لسه فاضية. اسم الشركة على كل النماذج: فاي تك.
+ * بيُستخدموا في الفاتورة الضريبية بس لو خانات «إعدادات الشركات» لسه فاضية.
  */
 export const PHI_DEFAULT_TAX_IDS = {
   taxNumber: '312487477800003',
   unifiedNumber: '7051013319',
 };
 
-type IssuerCompany = {
+export type IssuerCompany = {
+  code?: string | null;
+  name?: string | null;
   legal_name?: string | null;
   tax_number?: string | null;
   cr_number?: string | null;
   address?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  logo_url?: string | null;
+  brand_color?: string | null;
   is_default?: boolean | null;
 } | null | undefined;
 
-/** البيانات الضريبية للفاتورة حسب الشركة المفتوحة: إعدادات الشركة أولًا، وبعدها الأرقام الافتراضية للشركة الافتراضية. */
-export function resolveDocumentIssuer(company: IssuerCompany): DocumentIssuer {
-  const clean = (v?: string | null) => (v && String(v).trim()) || undefined;
-  const fallback = !company || company.is_default !== false ? PHI_DEFAULT_TAX_IDS : undefined;
+export interface CompanyPrintProfile {
+  isDefaultCompany: boolean;
+  code?: string;
+  displayName: string;
+  invoiceName: string;
+  taxNumber?: string;
+  unifiedNumber?: string;
+  address?: string;
+  phones: string[];
+  formattedPhones?: string;
+  email?: string;
+  logoUrl?: string;
+  brandColor?: string;
+  vCard: string;
+}
+
+function cleanText(v?: string | null): string | undefined {
+  if (!v) return undefined;
+  const trimmed = String(v).trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function parsePhones(raw?: string | null): string[] {
+  const cleaned = cleanText(raw);
+  if (!cleaned) return [];
+  return cleaned
+    .split(/[|،,/]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function buildCompanyVCard(params: {
+  name: string;
+  phones: string[];
+  email?: string;
+  address?: string;
+}): string {
+  const safe = (v: string) => v.replace(/[\r\n]+/g, ' ').trim();
+  const orgName = safe(params.name);
+  const lines = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `N:;${orgName};;;`,
+    `FN:${orgName}`,
+    `ORG:${orgName}`,
+  ];
+  params.phones.forEach((phone, idx) => {
+    const cleanPhone = safe(phone);
+    if (!cleanPhone) return;
+    lines.push(`TEL;TYPE=${idx === 0 ? 'CELL' : 'WORK'},VOICE:${cleanPhone}`);
+  });
+  if (params.email) {
+    lines.push(`EMAIL;TYPE=INTERNET,PREF:${safe(params.email)}`);
+  }
+  if (params.address) {
+    lines.push(`ADR;TYPE=WORK:;;${safe(params.address)};;;;`);
+  }
+  lines.push('END:VCARD');
+  return lines.join('\r\n');
+}
+
+/**
+ * يستخرج هوية الطباعة الكاملة للشركة المفتوحة بشكل مستقل تماماً عن باقي الشركات.
+ * - لأي شركة غير افتراضية: لا يتسرب أي اسم أو رقم ضريبي أو هاتف أو بريد أو عنوان افتراضي من شركة أخرى.
+ * - للشركة الافتراضية فقط: تُستخدم بياناتها المحفوظة في إعدادات الشركات أولاً، ثم القيم الافتراضية إذا تُركت الخانات فارغة.
+ */
+export function resolveCompanyPrintProfile(company: IssuerCompany): CompanyPrintProfile {
+  const isDefaultCompany = !company || company.is_default !== false;
+  const code = cleanText(company?.code);
+  const commercialName = cleanText(company?.name);
+  const legalName = cleanText(company?.legal_name);
+  const invoiceName =
+    legalName ||
+    commercialName ||
+    (isDefaultCompany ? PHI_COMPANY_CONTACTS.nameAr : 'الشركة');
+  const displayName =
+    commercialName ||
+    legalName ||
+    (isDefaultCompany ? PHI_COMPANY_CONTACTS.nameAr : 'الشركة');
+
+  const taxNumber =
+    cleanText(company?.tax_number) ||
+    (isDefaultCompany ? PHI_DEFAULT_TAX_IDS.taxNumber : undefined);
+  const unifiedNumber =
+    cleanText(company?.cr_number) ||
+    (isDefaultCompany ? PHI_DEFAULT_TAX_IDS.unifiedNumber : undefined);
+  const address =
+    cleanText(company?.address) ||
+    (isDefaultCompany ? PHI_COMPANY_CONTACTS.address : undefined);
+
+  const customPhones = parsePhones(company?.phone);
+  const phones =
+    customPhones.length > 0
+      ? customPhones
+      : isDefaultCompany
+        ? [...PHI_COMPANY_CONTACTS.phones]
+        : [];
+  const formattedPhones = phones.length > 0 ? phones.join('  |  ') : undefined;
+  const email =
+    cleanText(company?.email) ||
+    (isDefaultCompany ? PHI_COMPANY_CONTACTS.email : undefined);
+  const logoUrl = cleanText(company?.logo_url);
+  const brandColor = cleanText(company?.brand_color);
+
+  const usesDefaultContactCard =
+    isDefaultCompany &&
+    !legalName &&
+    (!commercialName || commercialName === PHI_COMPANY_CONTACTS.nameAr) &&
+    customPhones.length === 0 &&
+    !cleanText(company?.email);
+
+  const vCard = usesDefaultContactCard
+    ? PHI_COMPANY_CONTACTS.vCard
+    : buildCompanyVCard({
+        name: invoiceName,
+        phones,
+        email,
+        address,
+      });
+
   return {
-    taxNumber: clean(company?.tax_number) || fallback?.taxNumber,
-    unifiedNumber: clean(company?.cr_number) || fallback?.unifiedNumber,
-    address: clean(company?.address),
+    isDefaultCompany,
+    code,
+    displayName,
+    invoiceName,
+    taxNumber,
+    unifiedNumber,
+    address,
+    phones,
+    formattedPhones,
+    email,
+    logoUrl,
+    brandColor,
+    vCard,
+  };
+}
+
+/** البيانات الضريبية والرسمية للفاتورة حسب الشركة المفتوحة بشكل مستقل لكل شركة. */
+export function resolveDocumentIssuer(company: IssuerCompany): DocumentIssuer {
+  const profile = resolveCompanyPrintProfile(company);
+  return {
+    nameAr: profile.invoiceName,
+    taxNumber: profile.taxNumber,
+    unifiedNumber: profile.unifiedNumber,
+    address: profile.address,
+    phone: profile.formattedPhones,
+    email: profile.email,
+    logoUrl: profile.logoUrl,
+    brandColor: profile.brandColor,
   };
 }

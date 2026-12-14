@@ -11,6 +11,7 @@ import ReportContactFooter from '@/components/ReportContactFooter';
 import ReportOfficialHeader from '@/components/ReportOfficialHeader';
 import { DocSignatures, DocTotals, DocWords, PHI_DOC_CSS, type DocTotalRow } from '@/components/PrintDocument';
 import { useCompany } from '@/lib/CompanyContext';
+import { resolveCompanyPrintProfile } from '@/lib/company-contacts';
 import { computeReportRefCode } from '@/lib/documentFileName';
 import { printWithDocumentTitle } from '@/lib/printWithTitle';
 
@@ -254,11 +255,14 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
             : Number(record.taxable_amount) + Number(record.materials_discount || 0);
     }
 
-    const isDefaultCompany = activeCompany?.is_default !== false;
-    const sellerTaxNo = activeCompany?.tax_number || (isDefaultCompany ? '312487477800003' : 'غير مسجل');
-    const sellerCrNo = activeCompany?.cr_number || (isDefaultCompany ? '7051013319' : '');
-    const sellerAddress = activeCompany?.address || (isDefaultCompany ? 'الدمام - حي الفيصليه - شارع السعيره' : '');
-    const sellerEmail = activeCompany?.email || (isDefaultCompany ? 'phi.tech.eg@gmail.com' : '');
+    const companyProfile = resolveCompanyPrintProfile(activeCompany);
+    const sellerName = companyProfile.invoiceName;
+    const sellerTaxNo = companyProfile.taxNumber || (!record.skip_zatca ? 'غير مسجل' : undefined);
+    const sellerCrNo = companyProfile.unifiedNumber || '';
+    const sellerAddress =
+        activeCompany?.address?.trim() ||
+        (companyProfile.isDefaultCompany ? 'الدمام - حي الفيصليه - شارع السعيره' : '');
+    const sellerEmail = companyProfile.email || '';
 
     // Custom formatting wrapper to force English numbers
     const formatNumberEn = (num: number) => {
@@ -503,9 +507,14 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                     currency={`${currencyName()} (${currencyCode()})`}
                     compact
                     issuer={{
+                        nameAr: sellerName,
                         taxNumber: sellerTaxNo,
                         unifiedNumber: sellerCrNo || undefined,
                         address: sellerAddress || undefined,
+                        phone: companyProfile.formattedPhones,
+                        email: sellerEmail || undefined,
+                        logoUrl: companyProfile.logoUrl,
+                        brandColor: companyProfile.brandColor,
                     }}
                     qrNode={record.skip_zatca ? undefined : <ZatcaQRCode record={record} />}
                     qrCaption={record.skip_zatca ? undefined : 'رمز هيئة الزكاة والضريبة'}
@@ -518,7 +527,7 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                             { label: 'الدفعة المسددة • Paid', value: formatCurrencyEn(record.paid_amount), ltr: true },
                             { label: 'المتبقي المستحق • Balance', value: formatCurrencyEn(Math.max(0, Number(record.total_amount || 0) - Number(record.paid_amount || 0))), accent: true, ltr: true },
                         ] : []),
-                        { label: 'عنوان العميل • Address', value: record.partners?.address || record.address || 'المملكة العربية السعودية', wide: true },
+                        { label: 'عنوان العميل • Address', value: record.partners?.address || record.address || undefined, wide: true },
                     ]}
                 />
 
@@ -602,7 +611,7 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                 ]} />
 
                 {/* 5️⃣ الفوتر الثابت أسفل الصفحة */}
-                <ReportContactFooter layout="minimal" style={{ marginTop: 'auto', paddingTop: '10px' }} />
+                <ReportContactFooter layout="minimal" customAddress={sellerAddress || undefined} style={{ marginTop: 'auto', paddingTop: '10px' }} />
 
             </div>
         </div>

@@ -1,10 +1,11 @@
 // components/ReportContactFooter.tsx
 "use client";
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Mail, Phone, QrCode } from 'lucide-react';
-import { PHI_COMPANY_CONTACTS } from '@/lib/company-contacts';
+import { Mail, Phone } from 'lucide-react';
+import { PHI_COMPANY_CONTACTS, resolveCompanyPrintProfile } from '@/lib/company-contacts';
+import { useOptionalCompany } from '@/lib/CompanyContext';
 import { THEME } from '@/lib/theme';
 
 interface ReportContactFooterProps {
@@ -33,7 +34,16 @@ export default function ReportContactFooter({
   style,
   className = ''
 }: ReportContactFooterProps) {
-  const brandColor = accentColor || THEME.primary || '#0f172a';
+  const companyCtx = useOptionalCompany();
+  const activeCompany = companyCtx?.activeCompany ?? null;
+  const profile = useMemo(() => resolveCompanyPrintProfile(activeCompany), [activeCompany]);
+
+  const brandColor = accentColor || profile.brandColor || THEME.primary || '#0f172a';
+  const companyTitle = profile.invoiceName || PHI_COMPANY_CONTACTS.nameAr;
+  const resolvedAddress = customAddress || profile.address;
+  const phones = profile.phones;
+  const email = profile.email;
+  const hasContactInfo = phones.length > 0 || Boolean(email) || Boolean(resolvedAddress);
 
   if (layout === 'minimal') {
     return (
@@ -52,18 +62,23 @@ export default function ReportContactFooter({
           ...style
         }}
       >
-        <div style={{ display: 'flex', gap: '15px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 800, color: '#0f172a' }}>Phi Tech:</span>
-          <span style={{ direction: 'ltr', unicodeBidi: 'embed', fontWeight: 700 }}>
-            {PHI_COMPANY_CONTACTS.phone1} | {PHI_COMPANY_CONTACTS.phone2}
-          </span>
-          <span style={{ fontWeight: 700 }}>{PHI_COMPANY_CONTACTS.email}</span>
+        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 800, color: '#0f172a' }}>{companyTitle}</span>
+          {resolvedAddress && (
+            <span style={{ fontWeight: 700, color: '#475569' }}>{resolvedAddress}</span>
+          )}
+          {phones.length > 0 && (
+            <span style={{ direction: 'ltr', unicodeBidi: 'embed', fontWeight: 700 }}>
+              {phones.join(' | ')}
+            </span>
+          )}
+          {email && <span style={{ fontWeight: 700 }}>{email}</span>}
         </div>
-        {showQr && (
+        {showQr && hasContactInfo && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span style={{ fontSize: '9px', color: '#94a3b8' }}>جهات الاتصال:</span>
             <QRCodeSVG
-              value={PHI_COMPANY_CONTACTS.vCard}
+              value={profile.vCard}
               size={36}
               level="M"
               fgColor="#0f172a"
@@ -93,76 +108,62 @@ export default function ReportContactFooter({
         ...style
       }}
     >
-      {/* 📞 بيانات الاتصال الرسمية */}
+      {/* 📞 بيانات الاتصال الرسمية للشركة المفتوحة */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 900, color: brandColor, fontSize: '13px' }}>
-            فاي تك للمقاولات والتوريدات
+            {companyTitle}
           </span>
-          {customAddress && (
+          {resolvedAddress && (
             <span style={{ color: '#64748b', fontSize: '11px' }}>
-              &nbsp;|&nbsp; {customAddress}
+              &nbsp;|&nbsp; {resolvedAddress}
             </span>
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap', marginTop: '2px' }}>
-          {/* الهاتف 1 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            <Phone size={13} color={brandColor} style={{ flexShrink: 0 }} />
-            <a
-              href={`tel:${PHI_COMPANY_CONTACTS.phone1}`}
-              style={{
-                direction: 'ltr',
-                unicodeBidi: 'embed',
-                fontWeight: 800,
-                fontSize: '12px',
-                color: '#1e293b',
-                textDecoration: 'none'
-              }}
-            >
-              {PHI_COMPANY_CONTACTS.phone1}
-            </a>
-          </div>
+        {(phones.length > 0 || email) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap', marginTop: '2px' }}>
+            {phones.map((phone, idx) => (
+              <div key={`${phone}-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <Phone size={13} color={brandColor} style={{ flexShrink: 0 }} />
+                <a
+                  href={`tel:${phone}`}
+                  style={{
+                    direction: 'ltr',
+                    unicodeBidi: 'embed',
+                    fontWeight: 800,
+                    fontSize: '12px',
+                    color: '#1e293b',
+                    textDecoration: 'none'
+                  }}
+                >
+                  {phone}
+                </a>
+              </div>
+            ))}
 
-          {/* الهاتف 2 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            <Phone size={13} color={brandColor} style={{ flexShrink: 0 }} />
-            <a
-              href={`tel:${PHI_COMPANY_CONTACTS.phone2}`}
-              style={{
-                direction: 'ltr',
-                unicodeBidi: 'embed',
-                fontWeight: 800,
-                fontSize: '12px',
-                color: '#1e293b',
-                textDecoration: 'none'
-              }}
-            >
-              {PHI_COMPANY_CONTACTS.phone2}
-            </a>
+            {email && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <Mail size={13} color={brandColor} style={{ flexShrink: 0 }} />
+                <a
+                  href={`mailto:${email}`}
+                  style={{
+                    fontWeight: 800,
+                    fontSize: '12px',
+                    color: '#1e293b',
+                    textDecoration: 'none'
+                  }}
+                >
+                  {email}
+                </a>
+              </div>
+            )}
           </div>
-
-          {/* البريد الإلكتروني */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            <Mail size={13} color={brandColor} style={{ flexShrink: 0 }} />
-            <a
-              href={`mailto:${PHI_COMPANY_CONTACTS.email}`}
-              style={{
-                fontWeight: 800,
-                fontSize: '12px',
-                color: '#1e293b',
-                textDecoration: 'none'
-              }}
-            >
-              {PHI_COMPANY_CONTACTS.email}
-            </a>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* 📱 باركود جهات الاتصال الذكي (vCard Contact QR) */}
-      {showQr && (
+      {showQr && hasContactInfo && (
         <div
           style={{
             display: 'flex',
@@ -195,7 +196,7 @@ export default function ReportContactFooter({
             }}
           >
             <QRCodeSVG
-              value={PHI_COMPANY_CONTACTS.vCard}
+              value={profile.vCard}
               size={qrSize}
               level="M"
               fgColor="#0f172a"

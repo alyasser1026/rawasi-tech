@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeftRight, Building2, CircleCheck, Info, Landmark, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { ArrowLeftRight, Building2, CircleCheck, FileText, Info, Landmark, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, Users } from 'lucide-react';
 import MasterPage from '@/components/MasterPage';
 import RawasiSidebarManager from '@/components/RawasiSidebarManager';
 import KpiStrip from '@/components/KpiStrip';
@@ -301,7 +301,11 @@ export default function CompaniesSettingsPage() {
               const memberRole = roleById.get(company.id);
               return <tr key={company.id}>
                 <td dir="ltr" style={{ fontWeight: 800 }}><span aria-hidden="true" style={{ display: 'inline-block', width: '0.6rem', height: '0.6rem', borderRadius: '50%', background: company.brand_color || '#F97316', marginInlineEnd: '0.4rem' }} />{company.code}</td>
-                <td><strong>{company.name}</strong>{company.legal_name && <div className="ent-muted">{company.legal_name}</div>}</td>
+                <td>
+                  <strong>{company.name}</strong>
+                  {company.legal_name && <div className="ent-muted">في الفاتورة: {company.legal_name}</div>}
+                  {company.address && <div className="ent-muted">{company.address}</div>}
+                </td>
                 <td dir="ltr">{company.tax_number || <span className="ent-muted">غير مسجل</span>}</td>
                 <td dir="ltr">{company.cr_number || <span className="ent-muted">غير مسجل</span>}</td>
                 <td>{company.currency}</td>
@@ -339,28 +343,66 @@ export default function CompaniesSettingsPage() {
           <div className="ent-form-grid">
             <div className="ent-form-field"><label htmlFor="co-code">كود الشركة *</label><input id="co-code" dir="ltr" required maxLength={20} placeholder="PHI" {...field('code')} /><span className="ent-field-note">حروف إنجليزية وأرقام بدون مسافات</span></div>
             <div className="ent-form-field"><label htmlFor="co-name">الاسم التجاري *</label><input id="co-name" required maxLength={200} {...field('name')} /></div>
-            <div className="ent-form-field ent-form-full"><label htmlFor="co-legal">الاسم القانوني (كما في السجل التجاري)</label><input id="co-legal" maxLength={200} {...field('legal_name')} /></div>
           </div>
         </section>
         <div className="ent-form-divider" />
         <section className="ent-form-section">
-          <h3><Landmark size={17} aria-hidden="true" />البيانات الرسمية</h3>
+          <h3><FileText size={17} aria-hidden="true" />بيانات طباعة الفواتير والمستندات (مستقلة لكل شركة)</h3>
           <div className="ent-form-grid">
-            <div className="ent-form-field"><label htmlFor="co-vat">الرقم الضريبي</label><input id="co-vat" dir="ltr" inputMode="numeric" maxLength={15} placeholder="3XXXXXXXXXXXXX3" {...field('tax_number')} /><span className="ent-field-note">يظهر في الفواتير الضريبية — اتركه فارغًا لو غير مسجل</span></div>
-            <div className="ent-form-field"><label htmlFor="co-cr">السجل التجاري</label><input id="co-cr" dir="ltr" inputMode="numeric" maxLength={10} {...field('cr_number')} /></div>
+            <div className="ent-form-field ent-form-full">
+              <label htmlFor="co-legal">اسم الشركة في الفاتورة (الاسم القانوني)</label>
+              <input id="co-legal" maxLength={200} placeholder="مثال: شركة فاي تك للمقاولات العامة" {...field('legal_name')} />
+              <span className="ent-field-note">يظهر هذا الاسم في ترويسة الفواتير المطبوعة ورمز QR؛ وإذا تُرك فارغًا يُستخدم الاسم التجاري للشركة.</span>
+            </div>
+            <div className="ent-form-field">
+              <label htmlFor="co-vat">الرقم الضريبي</label>
+              <input id="co-vat" dir="ltr" inputMode="numeric" maxLength={30} placeholder={form.country === 'SA' ? '3XXXXXXXXXXXXX3' : 'أدخل الرقم الضريبي'} {...field('tax_number')} />
+              <span className="ent-field-note">يظهر في ترويسة الفواتير الضريبية ورمز ZATCA لهذه الشركة فقط — اتركه فارغًا لو غير مسجل</span>
+            </div>
+            <div className="ent-form-field">
+              <label htmlFor="co-cr">السجل التجاري / الرقم الموحد</label>
+              <input id="co-cr" dir="ltr" inputMode="numeric" maxLength={20} placeholder={form.country === 'SA' ? '10 أرقام' : 'رقم السجل التجاري'} {...field('cr_number')} />
+            </div>
+            <div className="ent-form-field ent-form-full">
+              <label htmlFor="co-address">عنوان الشركة في الفاتورة</label>
+              <textarea id="co-address" rows={2} placeholder="مثال: الدمام - حي الفيصلية - شارع السعيرة" {...field('address')} />
+              <span className="ent-field-note">يظهر في ترويسة وتذييل الفواتير والمستندات المطبوعة لهذه الشركة فقط.</span>
+            </div>
+          </div>
+          <div
+            className="specular-top"
+            style={{
+              marginTop: '0.85rem',
+              padding: '0.85rem 1rem',
+              borderRadius: '14px',
+              background: 'var(--surface-subcard)',
+              boxShadow: 'var(--shadow-ambient)',
+              borderInlineStart: `4px solid ${/^#[0-9a-fA-F]{6}$/.test(form.brand_color) ? form.brand_color : '#F97316'}`,
+            }}
+          >
+            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', fontWeight: 800, marginBottom: '0.35rem' }}>
+              معاينة ترويسة الفاتورة لهذه الشركة
+            </div>
+            <div style={{ fontSize: 'var(--fs-base)', fontWeight: 900, color: 'var(--text-primary)' }}>
+              {form.legal_name.trim() || form.name.trim() || 'اسم الشركة في الفاتورة'}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem 1rem', marginTop: '0.3rem', fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+              <span>الرقم الضريبي: <strong dir="ltr" style={{ color: 'var(--text-primary)' }}>{form.tax_number.trim() || 'غير مسجل'}</strong></span>
+              {form.cr_number.trim() && <span>السجل التجاري: <strong dir="ltr" style={{ color: 'var(--text-primary)' }}>{form.cr_number.trim()}</strong></span>}
+              {form.address.trim() && <span>العنوان: <strong style={{ color: 'var(--text-primary)' }}>{form.address.trim()}</strong></span>}
+            </div>
+          </div>
+        </section>
+        <div className="ent-form-divider" />
+        <section className="ent-form-section">
+          <h3><Landmark size={17} aria-hidden="true" />الإعدادات المالية والتواصل</h3>
+          <div className="ent-form-grid">
             <div className="ent-form-field"><label htmlFor="co-country">الدولة</label><select id="co-country" {...field('country')}>{COUNTRIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
             <div className="ent-form-field"><label htmlFor="co-currency">العملة</label><select id="co-currency" {...field('currency')}>{CURRENCIES.map(([v, l]) => <option key={v} value={v}>{v} — {l}</option>)}</select><span className="ent-field-note">كل المبالغ في الشاشات والتقارير والتفقيط بتظهر بالعملة دي لما الشركة تكون مفتوحة. تغييرها مش بيحوّل المبالغ المسجلة.</span></div>
             <div className="ent-form-field"><label htmlFor="co-fy">بداية السنة المالية</label><input id="co-fy" type="date" {...field('fiscal_year_start')} /></div>
             <div className="ent-form-field"><label htmlFor="co-color">لون الهوية</label><input id="co-color" type="color" {...field('brand_color')} /></div>
-          </div>
-        </section>
-        <div className="ent-form-divider" />
-        <section className="ent-form-section">
-          <h3><Users size={17} aria-hidden="true" />بيانات التواصل</h3>
-          <div className="ent-form-grid">
             <div className="ent-form-field"><label htmlFor="co-email">البريد الإلكتروني</label><input id="co-email" type="email" dir="ltr" {...field('email')} /></div>
             <div className="ent-form-field"><label htmlFor="co-phone">الهاتف</label><input id="co-phone" type="tel" dir="ltr" {...field('phone')} /></div>
-            <div className="ent-form-field ent-form-full"><label htmlFor="co-address">العنوان</label><textarea id="co-address" rows={2} {...field('address')} /></div>
           </div>
         </section>
         {isPlatformAdmin && <>

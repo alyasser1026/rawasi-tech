@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useMemo } from 'react';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { useBackupLogic } from './backup_logic'; 
 import { useRestoreLogic } from './restore_logic'; 
@@ -179,6 +180,9 @@ export default function SettingsPage() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.875rem', animation: 'fadeUp 0.5s ease-out' }}>
         
         <div style={{ display: 'flex', gap: '0.9375rem', overflowX: 'auto', paddingBottom: '0.625rem' }}>
+          <Link href="/settings/companies" className="tab-btn" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }}>
+            🏢 إعدادات الشركات وبيانات الفاتورة
+          </Link>
           <button className={`tab-btn ${activeTab === 'permissions' ? 'active' : ''}`} onClick={() => setActiveTab('permissions')}>
             مصفوفة الصلاحيات
           </button>

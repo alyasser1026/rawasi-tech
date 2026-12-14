@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveCompanyPrintProfile, resolveDocumentIssuer } from '../lib/company-contacts.ts';
 
 test('Company Contacts: Official Phi Tech contact details are correct and standardized', async () => {
   const filePath = path.resolve('lib/company-contacts.ts');
@@ -62,4 +63,70 @@ test('Company Contacts: No obsolete emails or old phone numbers remain in report
     assert.ok(!code.includes('0547606876'), `${relPath} still contains obsolete phone number`);
     assert.ok(!code.includes('0578018944'), `${relPath} still contains obsolete secondary phone number`);
   }
+});
+
+test('Company Print Isolation: each company prints its own invoice name, tax number, and address with zero cross-company leakage', () => {
+  const companyB = resolveCompanyPrintProfile({
+    code: 'ALNOOR',
+    name: 'النور للتجارة',
+    legal_name: 'شركة النور للتجارة والمقاولات ذ.م.م',
+    tax_number: '399999999900003',
+    cr_number: '1010123456',
+    address: 'الرياض - طريق الملك فهد - برج النور',
+    phone: '+966500000001',
+    email: 'billing@alnoor.example',
+    is_default: false,
+  });
+
+  assert.equal(companyB.isDefaultCompany, false);
+  assert.equal(companyB.invoiceName, 'شركة النور للتجارة والمقاولات ذ.م.م');
+  assert.equal(companyB.taxNumber, '399999999900003');
+  assert.equal(companyB.unifiedNumber, '1010123456');
+  assert.equal(companyB.address, 'الرياض - طريق الملك فهد - برج النور');
+  assert.deepEqual(companyB.phones, ['+966500000001']);
+  assert.equal(companyB.email, 'billing@alnoor.example');
+  assert.ok(companyB.vCard.includes('FN:شركة النور للتجارة والمقاولات ذ.م.م'));
+  assert.ok(!companyB.vCard.includes('Phi Tech'));
+  assert.ok(!companyB.vCard.includes('phi.tech.eg@gmail.com'));
+
+  // Non-default company with blank optional fields must never inherit default Phi Tech tax IDs/phones/email
+  const companyMinimal = resolveCompanyPrintProfile({
+    code: 'DELTA',
+    name: 'شركة دلتا الهندسية',
+    is_default: false,
+  });
+  assert.equal(companyMinimal.invoiceName, 'شركة دلتا الهندسية');
+  assert.equal(companyMinimal.taxNumber, undefined);
+  assert.equal(companyMinimal.unifiedNumber, undefined);
+  assert.equal(companyMinimal.address, undefined);
+  assert.deepEqual(companyMinimal.phones, []);
+  assert.equal(companyMinimal.email, undefined);
+
+  // Default company overrides default values whenever entered in Settings -> Companies
+  const defaultCustomized = resolveDocumentIssuer({
+    code: 'PHI',
+    name: 'فاي تك',
+    legal_name: 'مؤسسة فاي تك للمقاولات العامة',
+    tax_number: '311111111100003',
+    address: 'جدة - حي الروضة',
+    is_default: true,
+  });
+  assert.equal(defaultCustomized.nameAr, 'مؤسسة فاي تك للمقاولات العامة');
+  assert.equal(defaultCustomized.taxNumber, '311111111100003');
+  assert.equal(defaultCustomized.address, 'جدة - حي الروضة');
+
+  // Header, footer, invoice print modal, and company settings all wire per-company invoice identity
+  for (const rel of [
+    'components/ReportOfficialHeader.tsx',
+    'components/ReportContactFooter.tsx',
+    'app/invoices/InvoicePrintModal.tsx',
+    'app/invoices/ZatcaQRCode.tsx',
+  ]) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.ok(src.includes('resolveCompanyPrintProfile'), `${rel} must use resolveCompanyPrintProfile`);
+  }
+  const companiesSettings = fs.readFileSync(path.resolve('app/settings/companies/page.tsx'), 'utf8');
+  assert.ok(companiesSettings.includes('اسم الشركة في الفاتورة'));
+  assert.ok(companiesSettings.includes('عنوان الشركة في الفاتورة'));
+  assert.ok(companiesSettings.includes('معاينة ترويسة الفاتورة لهذه الشركة'));
 });

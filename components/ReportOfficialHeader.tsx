@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { PHI_COMPANY_CONTACTS, type DocumentIssuer } from '@/lib/company-contacts';
+import { PHI_COMPANY_CONTACTS, resolveCompanyPrintProfile, type DocumentIssuer } from '@/lib/company-contacts';
+import { useOptionalCompany } from '@/lib/CompanyContext';
 import { buildDocumentFileName, computeReportRefCode } from '@/lib/documentFileName';
 import { installGlobalPrintTitleSync } from '@/lib/printWithTitle';
 
@@ -152,14 +153,29 @@ export default function ReportOfficialHeader({
   qrNode,
   qrCaption = 'امسح للتحقق',
 }: ReportOfficialHeaderProps) {
-  // الترويسة باسم فاي تك فقط. البيانات الضريبية بتظهر بس لما المستند يبعتها صراحةً (الفاتورة الضريبية).
+  const companyCtx = useOptionalCompany();
+  const activeCompany = companyCtx?.activeCompany ?? null;
+  const companyProfile = useMemo(() => resolveCompanyPrintProfile(activeCompany), [activeCompany]);
+
+  // الترويسة تتبع الشركة المفتوحة بشكل مستقل (الاسم والرقم الضريبي والعنوان والتواصل).
   const resolvedIssuer = useMemo<DocumentIssuer | null>(() => (issuer ? issuer : null), [issuer]);
   const issuerName = cleanValue(resolvedIssuer?.nameAr);
   const issuerNameEn = cleanValue(resolvedIssuer?.nameEn);
   const issuerTax = cleanValue(resolvedIssuer?.taxNumber);
   const issuerUnified = cleanValue(resolvedIssuer?.unifiedNumber);
   const issuerAddress = cleanValue(resolvedIssuer?.address);
-  const showIssuerName = !!issuerName && issuerName !== PHI_COMPANY_CONTACTS.nameAr;
+  const headerCompanyName = issuerName || companyProfile.invoiceName || PHI_COMPANY_CONTACTS.nameAr;
+  const headerCommercialSub =
+    companyProfile.displayName && companyProfile.displayName !== headerCompanyName
+      ? companyProfile.displayName
+      : undefined;
+  const headerAddress = issuerAddress || companyProfile.address;
+  const headerLogoUrl = cleanValue(resolvedIssuer?.logoUrl) || companyProfile.logoUrl;
+  const headerBrandColor = cleanValue(resolvedIssuer?.brandColor) || companyProfile.brandColor;
+  const headerPhones = resolvedIssuer?.phone
+    ? [resolvedIssuer.phone]
+    : companyProfile.phones;
+  const headerEmail = cleanValue(resolvedIssuer?.email) || companyProfile.email;
   const resolvedDate = issueDate || new Date().toLocaleDateString('en-GB');
   const { ar: titleAr, en: titleEn } = splitTitle(title || '');
 
@@ -260,6 +276,7 @@ export default function ReportOfficialHeader({
     <header
       className={`phi-official-report-header phi-orh dossier-keep-together${compact ? ' is-compact' : ''}`}
       dir="rtl"
+      style={headerBrandColor ? ({ '--brand': headerBrandColor } as React.CSSProperties) : undefined}
       data-phi-doc-title={officialFileMeta.baseName}
       data-phi-doc-type={officialFileMeta.docType}
       data-phi-doc-ref={resolvedRefCode}
@@ -269,27 +286,48 @@ export default function ReportOfficialHeader({
       <div className="phi-orh-stripe" aria-hidden="true"><span /><span /><span /></div>
 
       <div className="phi-orh-main">
-        {/* الهوية: الشعار مفرّغ + بيانات الشركة */}
+        {/* الهوية: شعار الشركة المفتوحة + اسمها في الفاتورة وبياناتها الرسمية */}
         <div className="phi-orh-brand">
-          <img src="/brand/phitech-lockup-color.svg" alt="فاي تك PhiTech للمقاولات والتوريدات" className="phi-orh-logo" />
-          <div className="phi-orh-company">{PHI_COMPANY_CONTACTS.nameAr}</div>
-          <div className="phi-orh-tagline">{PHI_COMPANY_CONTACTS.address}</div>
-          {(showIssuerName || issuerTax || issuerUnified || issuerAddress) && (
+          {headerLogoUrl ? (
+            <img src={headerLogoUrl} alt={headerCompanyName} className="phi-orh-logo" />
+          ) : companyProfile.isDefaultCompany ? (
+            <img src="/brand/phitech-lockup-color.svg" alt={headerCompanyName} className="phi-orh-logo" />
+          ) : (
+            <div
+              className="phi-orh-monogram"
+              style={headerBrandColor ? { borderColor: headerBrandColor, color: headerBrandColor } : undefined}
+            >
+              {companyProfile.code || headerCompanyName.slice(0, 2)}
+            </div>
+          )}
+          <div className="phi-orh-company">
+            {headerCompanyName}
+            {issuerNameEn && <span dir="ltr"> {issuerNameEn}</span>}
+          </div>
+          {headerCommercialSub && <div className="phi-orh-tagline">{headerCommercialSub}</div>}
+          {!issuerAddress && headerAddress && <div className="phi-orh-tagline">{headerAddress}</div>}
+          {(issuerTax || issuerUnified || issuerAddress) && (
             <div className="phi-orh-issuer">
-              {showIssuerName && <div className="phi-orh-issuer-name">{issuerName}{issuerNameEn && <span dir="ltr">{issuerNameEn}</span>}</div>}
               {(issuerTax || issuerUnified) && (
                 <div className="phi-orh-issuer-ids">
                   {issuerTax && <span>الرقم الضريبي <b dir="ltr">{issuerTax}</b></span>}
-                  {issuerUnified && <span>الرقم الموحد <b dir="ltr">{issuerUnified}</b></span>}
+                  {issuerUnified && <span>السجل التجاري <b dir="ltr">{issuerUnified}</b></span>}
                 </div>
               )}
               {issuerAddress && <div className="phi-orh-issuer-ids"><span>العنوان <b>{issuerAddress}</b></span></div>}
             </div>
           )}
-          <div className="phi-orh-contacts" dir="ltr">
-            <span>{PHI_COMPANY_CONTACTS.phone1}</span><i>|</i><span>{PHI_COMPANY_CONTACTS.phone2}</span>
-          </div>
-          <div className="phi-orh-contacts" dir="ltr"><span>{PHI_COMPANY_CONTACTS.email}</span></div>
+          {headerPhones.length > 0 && (
+            <div className="phi-orh-contacts" dir="ltr">
+              {headerPhones.map((phone, idx) => (
+                <React.Fragment key={`${phone}-${idx}`}>
+                  {idx > 0 && <i>|</i>}
+                  <span>{phone}</span>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
+          {headerEmail && <div className="phi-orh-contacts" dir="ltr"><span>{headerEmail}</span></div>}
         </div>
 
         {/* العنوان */}
@@ -329,7 +367,7 @@ export default function ReportOfficialHeader({
       )}
 
       <div className="phi-orh-foot">
-        <span>مستند رسمي صادر إلكترونيًا من نظام الرقابة الهندسية والمالية الموحد — {PHI_COMPANY_CONTACTS.nameAr}</span>
+        <span>مستند رسمي صادر إلكترونيًا — {headerCompanyName}</span>
         <span dir="ltr">DOC ID: <b>{resolvedRefCode}</b></span>
       </div>
     </header>
@@ -353,6 +391,7 @@ const ORH_CSS = `
 .phi-orh.is-compact .phi-orh-main > div { padding:11px 14px; }
 .phi-orh-brand { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:4px; border:0 !important; background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); }
 .phi-orh-logo { height:74px; width:auto; max-width:100%; object-fit:contain; object-position:center; display:block; background:var(--phi-badge-bg, transparent); /* official light badge: #f7eee2 */ margin:0 auto 6px; }
+.phi-orh-monogram { min-width:54px; height:42px; padding:0 12px; border-radius:10px; border:2px solid var(--brand); background:#ffffff; color:var(--brand); font-weight:900; font-size:14px; letter-spacing:.5px; display:inline-flex; align-items:center; justify-content:center; margin:0 auto 4px; }
 .phi-orh.is-compact .phi-orh-logo { height:66px; }
 .phi-orh.is-compact .phi-orh-contacts { display:none; }
 .phi-orh.is-compact .phi-orh-logo { margin-bottom:2px; }
