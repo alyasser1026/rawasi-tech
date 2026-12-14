@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveCompanyPrintProfile, resolveDocumentIssuer } from '../lib/company-contacts.ts';
+import {
+  COMPANY_LOGO_NONE,
+  PHI_TECH_LOGO_PATH,
+  resolveCompanyPrintProfile,
+  resolveDocumentIssuer,
+} from '../lib/company-contacts.ts';
 
 test('Company Contacts: Official Phi Tech contact details are correct and standardized', async () => {
   const filePath = path.resolve('lib/company-contacts.ts');
@@ -129,4 +134,26 @@ test('Company Print Isolation: each company prints its own invoice name, tax num
   assert.ok(companiesSettings.includes('اسم الشركة في الفاتورة'));
   assert.ok(companiesSettings.includes('عنوان الشركة في الفاتورة'));
   assert.ok(companiesSettings.includes('معاينة ترويسة الفاتورة لهذه الشركة'));
+  assert.ok(companiesSettings.includes('إظهار شعار فاي تك'));
+
+  // Per-company Phi Tech logo toggle works independently on both default and non-default companies
+  const defaultNoLogo = resolveCompanyPrintProfile({
+    code: 'PHI',
+    name: 'فاي تك',
+    logo_url: COMPANY_LOGO_NONE,
+    is_default: true,
+  });
+  assert.equal(defaultNoLogo.showPhiTechLogo, false);
+  assert.equal(defaultNoLogo.hideLogo, true);
+  assert.equal(defaultNoLogo.logoUrl, undefined);
+
+  const secondaryWithPhiLogo = resolveCompanyPrintProfile({
+    code: 'ALNOOR',
+    name: 'النور',
+    logo_url: PHI_TECH_LOGO_PATH,
+    is_default: false,
+  });
+  assert.equal(secondaryWithPhiLogo.showPhiTechLogo, true);
+  assert.equal(secondaryWithPhiLogo.hideLogo, false);
+  assert.equal(secondaryWithPhiLogo.logoUrl, PHI_TECH_LOGO_PATH);
 });

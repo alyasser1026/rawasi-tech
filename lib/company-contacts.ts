@@ -28,6 +28,10 @@ export const PHI_COMPANY_CONTACTS = {
   ].join('\r\n')
 };
 
+/** مسار شعار فاي تك الرسمي وقيمة الإخفاء الصريح للشعار في إعدادات الشركة. */
+export const PHI_TECH_LOGO_PATH = '/brand/phitech-lockup-color.svg';
+export const COMPANY_LOGO_NONE = '__none__';
+
 /** بيانات الكيان القانوني اللي بتظهر في ترويسة المستندات (الاسم والرقم الضريبي والرقم الموحد والعنوان). */
 export interface DocumentIssuer {
   nameAr?: string;
@@ -38,6 +42,7 @@ export interface DocumentIssuer {
   phone?: string;
   email?: string;
   logoUrl?: string;
+  hideLogo?: boolean;
   brandColor?: string;
 }
 
@@ -76,6 +81,8 @@ export interface CompanyPrintProfile {
   formattedPhones?: string;
   email?: string;
   logoUrl?: string;
+  showPhiTechLogo: boolean;
+  hideLogo: boolean;
   brandColor?: string;
   vCard: string;
 }
@@ -165,7 +172,33 @@ export function resolveCompanyPrintProfile(company: IssuerCompany): CompanyPrint
   const email =
     cleanText(company?.email) ||
     (isDefaultCompany ? PHI_COMPANY_CONTACTS.email : undefined);
-  const logoUrl = cleanText(company?.logo_url);
+  const rawLogo = cleanText(company?.logo_url);
+  let logoUrl: string | undefined;
+  let showPhiTechLogo = false;
+  let hideLogo = false;
+
+  if (rawLogo === COMPANY_LOGO_NONE) {
+    logoUrl = undefined;
+    showPhiTechLogo = false;
+    hideLogo = true;
+  } else if (rawLogo === PHI_TECH_LOGO_PATH) {
+    logoUrl = PHI_TECH_LOGO_PATH;
+    showPhiTechLogo = true;
+    hideLogo = false;
+  } else if (rawLogo) {
+    logoUrl = rawLogo;
+    showPhiTechLogo = false;
+    hideLogo = false;
+  } else if (isDefaultCompany) {
+    logoUrl = PHI_TECH_LOGO_PATH;
+    showPhiTechLogo = true;
+    hideLogo = false;
+  } else {
+    logoUrl = undefined;
+    showPhiTechLogo = false;
+    hideLogo = true;
+  }
+
   const brandColor = cleanText(company?.brand_color);
 
   const usesDefaultContactCard =
@@ -196,6 +229,8 @@ export function resolveCompanyPrintProfile(company: IssuerCompany): CompanyPrint
     formattedPhones,
     email,
     logoUrl,
+    showPhiTechLogo,
+    hideLogo,
     brandColor,
     vCard,
   };
@@ -212,6 +247,7 @@ export function resolveDocumentIssuer(company: IssuerCompany): DocumentIssuer {
     phone: profile.formattedPhones,
     email: profile.email,
     logoUrl: profile.logoUrl,
+    hideLogo: profile.hideLogo,
     brandColor: profile.brandColor,
   };
 }

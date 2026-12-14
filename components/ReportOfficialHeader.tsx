@@ -170,7 +170,10 @@ export default function ReportOfficialHeader({
       ? companyProfile.displayName
       : undefined;
   const headerAddress = issuerAddress || companyProfile.address;
-  const headerLogoUrl = cleanValue(resolvedIssuer?.logoUrl) || companyProfile.logoUrl;
+  const hideLogo = resolvedIssuer?.hideLogo ?? companyProfile.hideLogo;
+  const headerLogoUrl = hideLogo
+    ? undefined
+    : cleanValue(resolvedIssuer?.logoUrl) || companyProfile.logoUrl;
   const headerBrandColor = cleanValue(resolvedIssuer?.brandColor) || companyProfile.brandColor;
   const headerPhones = resolvedIssuer?.phone
     ? [resolvedIssuer.phone]
@@ -286,19 +289,14 @@ export default function ReportOfficialHeader({
       <div className="phi-orh-stripe" aria-hidden="true"><span /><span /><span /></div>
 
       <div className="phi-orh-main">
-        {/* الهوية: شعار الشركة المفتوحة + اسمها في الفاتورة وبياناتها الرسمية */}
+        {/* الهوية: شعار الشركة المفتوحة (حسب إعداداتها) + اسمها في الفاتورة وبياناتها الرسمية */}
         <div className="phi-orh-brand">
-          {headerLogoUrl ? (
-            <img src={headerLogoUrl} alt={headerCompanyName} className="phi-orh-logo" />
-          ) : companyProfile.isDefaultCompany ? (
-            <img src="/brand/phitech-lockup-color.svg" alt={headerCompanyName} className="phi-orh-logo" />
-          ) : (
-            <div
-              className="phi-orh-monogram"
-              style={headerBrandColor ? { borderColor: headerBrandColor, color: headerBrandColor } : undefined}
-            >
-              {companyProfile.code || headerCompanyName.slice(0, 2)}
-            </div>
+          {!hideLogo && (
+            headerLogoUrl ? (
+              <img src={headerLogoUrl} alt={headerCompanyName} className="phi-orh-logo" />
+            ) : companyProfile.showPhiTechLogo ? (
+              <img src="/brand/phitech-lockup-color.svg" alt={headerCompanyName} className="phi-orh-logo" />
+            ) : null
           )}
           <div className="phi-orh-company">
             {headerCompanyName}

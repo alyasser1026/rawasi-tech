@@ -16,7 +16,7 @@ export default function ZatcaQRCode({ record }: { record: any }) {
   const profile = resolveCompanyPrintProfile(activeCompany);
   const sellerName = profile.invoiceName;
   const sellerTaxNumber = profile.taxNumber || '';
-  const qrLogo = profile.isDefaultCompany
+  const qrLogo = profile.showPhiTechLogo
     ? { src: "/phitech-symbol.svg", height: 20, width: 20, excavate: true }
     : undefined;
 

@@ -514,6 +514,7 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                         phone: companyProfile.formattedPhones,
                         email: sellerEmail || undefined,
                         logoUrl: companyProfile.logoUrl,
+                        hideLogo: companyProfile.hideLogo,
                         brandColor: companyProfile.brandColor,
                     }}
                     qrNode={record.skip_zatca ? undefined : <ZatcaQRCode record={record} />}

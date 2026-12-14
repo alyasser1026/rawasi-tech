@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase';
 import { notify } from '@/lib/notify';
 import { useCompany } from '@/lib/CompanyContext';
 import { usePermissions } from '@/lib/PermissionsContext';
+import { COMPANY_LOGO_NONE, PHI_TECH_LOGO_PATH, resolveCompanyPrintProfile } from '@/lib/company-contacts';
 import type { Company, CompanyInput, CompanyRole } from '@/types/company';
 
 type Member = { user_id: string; full_name: string | null; email: string | null; role: CompanyRole; is_active: boolean; is_default: boolean; system_role: string };
@@ -87,6 +88,7 @@ export default function CompaniesSettingsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Company | null>(null);
   const [form, setForm] = useState<CompanyInput>(EMPTY_FORM);
+  const [showPhiTechLogo, setShowPhiTechLogo] = useState(false);
   const [makeDefault, setMakeDefault] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -130,6 +132,7 @@ export default function CompaniesSettingsPage() {
     if (!isPlatformAdmin) { notify.warning('إضافة الشركات متاحة لمدير النظام فقط.'); return; }
     setEditing(null);
     setForm(EMPTY_FORM);
+    setShowPhiTechLogo(false);
     setMakeDefault(false);
     setIsActive(true);
     setCopyAccounts(true);
@@ -139,6 +142,7 @@ export default function CompaniesSettingsPage() {
   const openEdit = (company: Company) => {
     setEditing(company);
     setForm(toForm(company));
+    setShowPhiTechLogo(resolveCompanyPrintProfile(company).showPhiTechLogo);
     setMakeDefault(company.is_default);
     setIsActive(company.is_active);
     setDialogOpen(true);
@@ -155,7 +159,11 @@ export default function CompaniesSettingsPage() {
   const save = async () => {
     const problem = validate(form);
     if (problem) { notify.warning(problem); return; }
-    const payload: Record<string, unknown> = { ...form, code: form.code.trim().toUpperCase() };
+    const payload: Record<string, unknown> = {
+      ...form,
+      code: form.code.trim().toUpperCase(),
+      logo_url: showPhiTechLogo ? PHI_TECH_LOGO_PATH : COMPANY_LOGO_NONE,
+    };
     setSaving(true);
     try {
       if (editing) {
@@ -368,6 +376,17 @@ export default function CompaniesSettingsPage() {
               <textarea id="co-address" rows={2} placeholder="مثال: الدمام - حي الفيصلية - شارع السعيرة" {...field('address')} />
               <span className="ent-field-note">يظهر في ترويسة وتذييل الفواتير والمستندات المطبوعة لهذه الشركة فقط.</span>
             </div>
+            <div className="ent-form-field ent-form-full">
+              <label className="phi-check" style={{ cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={showPhiTechLogo}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setShowPhiTechLogo(e.target.checked)}
+                />
+                إظهار شعار فاي تك (Phi Tech) في الفواتير والمطبوعات لهذه الشركة
+              </label>
+              <span className="ent-field-note">عند إلغاء التحديد تُطبع فواتير ومستندات هذه الشركة باسمها وبياناتها فقط بدون شعار فاي تك.</span>
+            </div>
           </div>
           <div
             className="specular-top"
@@ -383,6 +402,13 @@ export default function CompaniesSettingsPage() {
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', fontWeight: 800, marginBottom: '0.35rem' }}>
               معاينة ترويسة الفاتورة لهذه الشركة
             </div>
+            {showPhiTechLogo && (
+              <img
+                src={PHI_TECH_LOGO_PATH}
+                alt="شعار فاي تك"
+                style={{ height: '38px', width: 'auto', objectFit: 'contain', display: 'block', marginBottom: '0.4rem' }}
+              />
+            )}
             <div style={{ fontSize: 'var(--fs-base)', fontWeight: 900, color: 'var(--text-primary)' }}>
               {form.legal_name.trim() || form.name.trim() || 'اسم الشركة في الفاتورة'}
             </div>
