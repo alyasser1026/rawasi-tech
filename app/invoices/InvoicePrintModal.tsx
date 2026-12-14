@@ -517,6 +517,7 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                         address: sellerAddress || undefined,
                         phone: companyProfile.formattedPhones,
                         email: sellerEmail || undefined,
+                        website: companyProfile.website,
                         logoUrl: companyProfile.logoUrl,
                         hideLogo: companyProfile.hideLogo,
                         brandColor: companyProfile.brandColor,

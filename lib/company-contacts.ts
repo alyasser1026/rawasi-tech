@@ -7,6 +7,8 @@ export const PHI_COMPANY_CONTACTS = {
   nameAr: 'فاي تك للمقاولات والتوريدات',
   nameEn: 'Phi Tech',
   email: 'phi.tech.eg@gmail.com',
+  website: 'www.phi-tech.org',
+  websiteUrl: 'https://www.phi-tech.org',
   phone1: '+201026332733',
   phone2: '+201558888744',
   phones: ['+201026332733', '+201558888744'],
@@ -23,6 +25,7 @@ export const PHI_COMPANY_CONTACTS = {
     'TEL;TYPE=CELL,VOICE:+201026332733',
     'TEL;TYPE=WORK,VOICE:+201558888744',
     'EMAIL;TYPE=INTERNET,PREF:phi.tech.eg@gmail.com',
+    'URL:https://www.phi-tech.org',
     'NOTE:Official Contacts - Phi Tech',
     'END:VCARD'
   ].join('\r\n')
@@ -41,6 +44,7 @@ export interface DocumentIssuer {
   address?: string;
   phone?: string;
   email?: string;
+  website?: string;
   logoUrl?: string;
   hideLogo?: boolean;
   brandColor?: string;
@@ -64,6 +68,8 @@ export type IssuerCompany = {
   address?: string | null;
   phone?: string | null;
   email?: string | null;
+  website?: string | null;
+  settings?: Record<string, unknown> | null;
   logo_url?: string | null;
   brand_color?: string | null;
   is_default?: boolean | null;
@@ -80,6 +86,8 @@ export interface CompanyPrintProfile {
   phones: string[];
   formattedPhones?: string;
   email?: string;
+  website?: string;
+  websiteUrl?: string;
   logoUrl?: string;
   showPhiTechLogo: boolean;
   hideLogo: boolean;
@@ -106,6 +114,7 @@ function buildCompanyVCard(params: {
   name: string;
   phones: string[];
   email?: string;
+  websiteUrl?: string;
   address?: string;
 }): string {
   const safe = (v: string) => v.replace(/[\r\n]+/g, ' ').trim();
@@ -124,6 +133,9 @@ function buildCompanyVCard(params: {
   });
   if (params.email) {
     lines.push(`EMAIL;TYPE=INTERNET,PREF:${safe(params.email)}`);
+  }
+  if (params.websiteUrl) {
+    lines.push(`URL:${safe(params.websiteUrl)}`);
   }
   if (params.address) {
     lines.push(`ADR;TYPE=WORK:;;${safe(params.address)};;;;`);
@@ -199,6 +211,19 @@ export function resolveCompanyPrintProfile(company: IssuerCompany): CompanyPrint
     hideLogo = true;
   }
 
+  const rawSettingsWebsite =
+    typeof company?.settings?.website === 'string' ? company.settings.website : undefined;
+  const rawWebsite =
+    cleanText(company?.website) ||
+    cleanText(rawSettingsWebsite) ||
+    (isDefaultCompany || showPhiTechLogo ? PHI_COMPANY_CONTACTS.website : undefined);
+  const website = rawWebsite ? rawWebsite.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : undefined;
+  const websiteUrl = rawWebsite
+    ? /^https?:\/\//i.test(rawWebsite)
+      ? rawWebsite
+      : `https://${website}`
+    : undefined;
+
   const brandColor = cleanText(company?.brand_color);
 
   const usesDefaultContactCard =
@@ -206,7 +231,9 @@ export function resolveCompanyPrintProfile(company: IssuerCompany): CompanyPrint
     !legalName &&
     (!commercialName || commercialName === PHI_COMPANY_CONTACTS.nameAr) &&
     customPhones.length === 0 &&
-    !cleanText(company?.email);
+    !cleanText(company?.email) &&
+    !cleanText(company?.website) &&
+    !cleanText(rawSettingsWebsite);
 
   const vCard = usesDefaultContactCard
     ? PHI_COMPANY_CONTACTS.vCard
@@ -214,6 +241,7 @@ export function resolveCompanyPrintProfile(company: IssuerCompany): CompanyPrint
         name: invoiceName,
         phones,
         email,
+        websiteUrl,
         address,
       });
 
@@ -228,6 +256,8 @@ export function resolveCompanyPrintProfile(company: IssuerCompany): CompanyPrint
     phones,
     formattedPhones,
     email,
+    website,
+    websiteUrl,
     logoUrl,
     showPhiTechLogo,
     hideLogo,
@@ -246,6 +276,7 @@ export function resolveDocumentIssuer(company: IssuerCompany): DocumentIssuer {
     address: profile.address,
     phone: profile.formattedPhones,
     email: profile.email,
+    website: profile.website,
     logoUrl: profile.logoUrl,
     hideLogo: profile.hideLogo,
     brandColor: profile.brandColor,

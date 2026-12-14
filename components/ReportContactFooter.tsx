@@ -3,7 +3,7 @@
 
 import React, { useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Mail, Phone } from 'lucide-react';
+import { Globe, Mail, Phone } from 'lucide-react';
 import { PHI_COMPANY_CONTACTS, resolveCompanyPrintProfile } from '@/lib/company-contacts';
 import { useOptionalCompany } from '@/lib/CompanyContext';
 import { THEME } from '@/lib/theme';
@@ -43,7 +43,9 @@ export default function ReportContactFooter({
   const resolvedAddress = customAddress || profile.address;
   const phones = profile.phones;
   const email = profile.email;
-  const hasContactInfo = phones.length > 0 || Boolean(email) || Boolean(resolvedAddress);
+  const website = profile.website;
+  const websiteUrl = profile.websiteUrl;
+  const hasContactInfo = phones.length > 0 || Boolean(email) || Boolean(resolvedAddress) || Boolean(website);
 
   if (layout === 'minimal') {
     return (
@@ -73,6 +75,16 @@ export default function ReportContactFooter({
             </span>
           )}
           {email && <span style={{ fontWeight: 700 }}>{email}</span>}
+          {website && (
+            <a
+              href={websiteUrl || `https://${website}`}
+              target="_blank"
+              rel="noreferrer"
+              style={{ direction: 'ltr', unicodeBidi: 'embed', fontWeight: 800, color: brandColor, textDecoration: 'none' }}
+            >
+              {website}
+            </a>
+          )}
         </div>
         {showQr && hasContactInfo && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -121,7 +133,7 @@ export default function ReportContactFooter({
           )}
         </div>
 
-        {(phones.length > 0 || email) && (
+        {(phones.length > 0 || email || website) && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap', marginTop: '2px' }}>
             {phones.map((phone, idx) => (
               <div key={`${phone}-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
@@ -155,6 +167,27 @@ export default function ReportContactFooter({
                   }}
                 >
                   {email}
+                </a>
+              </div>
+            )}
+
+            {website && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <Globe size={13} color={brandColor} style={{ flexShrink: 0 }} />
+                <a
+                  href={websiteUrl || `https://${website}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    direction: 'ltr',
+                    unicodeBidi: 'embed',
+                    fontWeight: 800,
+                    fontSize: '12px',
+                    color: brandColor,
+                    textDecoration: 'none'
+                  }}
+                >
+                  {website}
                 </a>
               </div>
             )}
