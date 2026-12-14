@@ -40,11 +40,16 @@ export default function ZatcaQRCode({ record }: { record: any }) {
     return btoa(String.fromCharCode(...new Uint8Array(tlvs)));
   };
 
-  // 🚀 إجمالي الفاتورة شامل الضريبة (Tag 4) وفق مواصفة هيئة الزكاة والضريبة والجمارك
-  const grossWithTax = Number(record.taxable_amount || 0) > 0
-    ? Number(record.taxable_amount || 0) + Number(record.tax_amount || 0)
-    : Number(record.total_amount || 0);
-  const invoiceTotal = grossWithTax.toFixed(2);
+  // إجمالي الفاتورة في الباركود (Tag 4) مطابق لإجمالي الفاتورة الصافي المستحق (total_amount)
+  const resolvedTotal =
+    record.total_amount !== null &&
+    record.total_amount !== undefined &&
+    Number.isFinite(Number(record.total_amount))
+      ? Number(record.total_amount)
+      : Number(record.taxable_amount || 0) +
+        Number(record.tax_amount || 0) -
+        Number(record.guarantee_amount || 0);
+  const invoiceTotal = resolvedTotal.toFixed(2);
   const taxTotal = Number(record.tax_amount || 0).toFixed(2);
 
   return (
