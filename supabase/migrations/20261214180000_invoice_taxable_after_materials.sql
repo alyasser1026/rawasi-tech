@@ -29,11 +29,14 @@ DECLARE
   price numeric;
   line_base numeric;
   line_retention numeric;
+  line_materials numeric;
+  line_taxable numeric;
   totals_base numeric := 0;
   totals_retention numeric := 0;
   clean_materials numeric := round(coalesce(p_materials_discount, 0), 2);
   taxable_total numeric := 0;
   totals_tax numeric := 0;
+  allocated_materials numeric := 0;
   allocated_tax numeric := 0;
   line_tax numeric := 0;
   line_count integer := 0;
@@ -69,9 +72,7 @@ BEGIN
 
     line_base := round(qty * price, 2);
     IF line_base <= 0 THEN RAISE EXCEPTION 'قيمة بند الفاتورة أقل من هللة' USING ERRCODE = '23514'; END IF;
-    line_retention := round(line_base * order_row.retention_percent / 100, 2);
     totals_base := totals_base + line_base;
-    totals_retention := totals_retention + line_retention;
     line_count := line_count + 1;
 
     raw_lines := raw_lines || jsonb_build_array(item || jsonb_build_object(
@@ -79,8 +80,7 @@ BEGIN
       'order_number', order_row.order_number,
       'total_price', line_base,
       'base_amount', line_base,
-      'retention_percent', order_row.retention_percent,
-      'retention_amount', line_retention
+      'retention_percent', order_row.retention_percent
     ));
   END LOOP;
 
@@ -94,7 +94,18 @@ BEGIN
   FOR item IN SELECT value FROM jsonb_array_elements(raw_lines) LOOP
     idx := idx + 1;
     line_base := (item->>'base_amount')::numeric;
-    line_retention := (item->>'retention_amount')::numeric;
+    IF clean_materials = 0 THEN
+      line_materials := 0;
+    ELSIF idx = line_count THEN
+      line_materials := round(clean_materials - allocated_materials, 2);
+    ELSE
+      line_materials := round(clean_materials * (line_base / totals_base), 2);
+      allocated_materials := allocated_materials + line_materials;
+    END IF;
+    line_taxable := GREATEST(0, round(line_base - line_materials, 2));
+    line_retention := round(line_taxable * (item->>'retention_percent')::numeric / 100, 2);
+    totals_retention := totals_retention + line_retention;
+
     IF p_skip_tax IS TRUE OR totals_tax = 0 THEN
       line_tax := 0;
     ELSIF idx = line_count THEN
@@ -105,7 +116,9 @@ BEGIN
     END IF;
 
     lines := lines || jsonb_build_array(item || jsonb_build_object(
+      'taxable_amount', line_taxable,
       'tax_amount', line_tax,
+      'retention_amount', line_retention,
       'receivable_amount', line_base + line_tax - line_retention
     ));
   END LOOP;

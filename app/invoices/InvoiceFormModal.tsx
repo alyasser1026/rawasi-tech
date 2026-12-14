@@ -34,15 +34,13 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
     });
     const rawLineAmounts = lines.map(line => {
         const base = cents(Number(line.quantity) * Number(line.unit_price));
-        const retention = Math.round(base * Number(line.retention_percent ?? 0) / 100);
-        return { base, retention };
+        const retentionPercent = Number(line.retention_percent ?? 0);
+        return { base, retentionPercent };
     });
-    const baseTotals = rawLineAmounts.reduce((sum, line) => ({
-        base: sum.base + line.base, retention: sum.retention + line.retention
-    }), { base: 0, retention: 0 });
+    const baseTotalCents = rawLineAmounts.reduce((sum, line) => sum + line.base, 0);
     const originalMaterials = new Map<string, number>((record?.customer_materials || []).map((row: any) => [row.receipt_id, Number(row.amount)]));
     const credits = materialQuery.data || [];
-    let remaining = baseTotals.base;
+    let remaining = baseTotalCents;
     const allocations = credits.map(credit => {
         const available = cents(Number(credit.available_amount));
         const saved = record?.id && !record.use_available_materials ? originalMaterials.get(credit.receipt_id) ?? 0 : undefined;
@@ -55,23 +53,37 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
         return { ...credit, input, amount, amountInCents, valid };
     });
     const materials = allocations.reduce((sum, row) => sum + (row.valid ? row.amountInCents : 0), 0);
-    const taxableCents = Math.max(0, baseTotals.base - materials);
+    const taxableCents = Math.max(0, baseTotalCents - materials);
     const taxCents = record?.skip_zatca ? 0 : Math.round(taxableCents * 0.15);
-    const netTotalCents = taxableCents + taxCents - baseTotals.retention;
+    let allocatedMaterials = 0;
     let allocatedTax = 0;
     const lineAmounts = rawLineAmounts.map((line, idx) => {
+        let lineMaterials = 0;
+        if (materials > 0 && baseTotalCents > 0) {
+            if (idx === rawLineAmounts.length - 1) {
+                lineMaterials = materials - allocatedMaterials;
+            } else {
+                lineMaterials = Math.round(materials * (line.base / baseTotalCents));
+                allocatedMaterials += lineMaterials;
+            }
+        }
+        const lineTaxable = Math.max(0, line.base - lineMaterials);
+        const retention = Math.round(lineTaxable * line.retentionPercent / 100);
+
         let tax = 0;
-        if (!record?.skip_zatca && taxCents > 0 && baseTotals.base > 0) {
+        if (!record?.skip_zatca && taxCents > 0 && baseTotalCents > 0) {
             if (idx === rawLineAmounts.length - 1) {
                 tax = taxCents - allocatedTax;
             } else {
-                tax = Math.round(taxCents * (line.base / baseTotals.base));
+                tax = Math.round(taxCents * (line.base / baseTotalCents));
                 allocatedTax += tax;
             }
         }
-        return { ...line, tax };
+        return { base: line.base, taxable: lineTaxable, retention, tax };
     });
-    const totals = { base: baseTotals.base, tax: taxCents, retention: baseTotals.retention };
+    const retentionTotalCents = lineAmounts.reduce((sum, line) => sum + line.retention, 0);
+    const netTotalCents = taxableCents + taxCents - retentionTotalCents;
+    const totals = { base: baseTotalCents, tax: taxCents, retention: retentionTotalCents };
     const defaultAccountsQuery = useQuery({
         queryKey: ['invoice-modal-default-accounts', activeCompany?.id],
         enabled: Boolean(isOpen && activeCompany?.id),
