@@ -48,7 +48,7 @@ export default function PhiDialog({ open, onClose, title, subtitle, icon, childr
 
   return createPortal(<div className="ent-dialog-backdrop no-print" onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <div className={`ent-voucher-dialog phi-dialog-${size}`} ref={panel} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
-      {onSubmit ? <form onSubmit={submit}>{content}</form> : <div className="phi-dialog-frame">{content}</div>}
+      {onSubmit ? <form onSubmit={submit} className="phi-dialog-frame">{content}</form> : <div className="phi-dialog-frame">{content}</div>}
     </div>
   </div>, document.body);
 }

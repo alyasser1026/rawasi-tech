@@ -315,12 +315,6 @@ export function useInvoicesLogic() {
             let invoiceHeader: Record<string, any>;
 
             if (isLineAccounting) {
-                const { data: calc, error: calcErr } = await supabase.rpc('preview_invoice_work_order_lines', {
-                    p_lines: rawLines,
-                    p_skip_tax: skipZatca
-                });
-                if (calcErr) throw calcErr;
-
                 const customerMaterials = Array.isArray(record.customer_materials)
                     ? record.customer_materials
                         .filter((m: any) => Number(m?.amount) > 0 && m?.receipt_id)
@@ -329,10 +323,30 @@ export function useInvoicesLogic() {
                 const materialsDiscount = Number(
                     customerMaterials.reduce((sum: number, m: any) => sum + Number(m.amount), 0).toFixed(2)
                 );
+
+                let calcRes = await supabase.rpc('preview_invoice_work_order_lines', {
+                    p_lines: rawLines,
+                    p_skip_tax: skipZatca,
+                    p_materials_discount: materialsDiscount
+                });
+                if (calcRes.error && (calcRes.error.code === 'PGRST202' || String(calcRes.error.message || '').includes('preview_invoice_work_order_lines'))) {
+                    if (materialsDiscount > 0) {
+                        throw new Error("يلزم تشغيل تحديث قاعدة البيانات (20261214180000_invoice_taxable_after_materials.sql) في Supabase لحساب الخاضع للضريبة بعد خصم خامات العميل.");
+                    }
+                    calcRes = await supabase.rpc('preview_invoice_work_order_lines', {
+                        p_lines: rawLines,
+                        p_skip_tax: skipZatca
+                    });
+                }
+                if (calcRes.error) throw calcRes.error;
+                const calc = calcRes.data;
+
                 const receivableBeforeMaterials = Number(calc?.receivable_before_materials || 0);
-                const totalAmount = Number((receivableBeforeMaterials - materialsDiscount).toFixed(2));
+                const totalAmount = Number(
+                    (calc?.net_total != null ? Number(calc.net_total) : receivableBeforeMaterials - materialsDiscount).toFixed(2)
+                );
                 if (totalAmount < 0) {
-                    throw new Error("تسوية خامات العميل تتجاوز صافي الفاتورة المطلوب.");
+                    throw new Error("خصم خامات العميل يتجاوز صافي الفاتورة المطلوب.");
                 }
 
                 invoiceHeader = {

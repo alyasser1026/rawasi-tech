@@ -250,10 +250,14 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
     let displayLineTotal = (hasMainItem ? (calcQty * calcPrice) : 0) + calcPrintLinesTotal;
     
     if (displayLineTotal === 0 && Number(record.taxable_amount) > 0) {
-        displayLineTotal = record.line_accounting
-            ? Number(record.taxable_amount)
-            : Number(record.taxable_amount) + Number(record.materials_discount || 0);
+        displayLineTotal = Number(record.taxable_amount) + Number(record.materials_discount || 0);
     }
+    const isLegacyAfterTaxMaterials = Boolean(
+        record.line_accounting &&
+        Number(record.materials_discount) > 0 &&
+        displayLineTotal > 0 &&
+        Math.abs(Number(record.taxable_amount || 0) - displayLineTotal) < 0.02
+    );
 
     const companyProfile = resolveCompanyPrintProfile(activeCompany);
     const sellerName = companyProfile.invoiceName;
@@ -583,12 +587,12 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                     </div>
                     <DocTotals
                         rows={([
-                            { label: 'إجمالي الأعمال / Subtotal', value: formatCurrencyEn(record.line_accounting ? record.taxable_amount : (record.line_total || displayLineTotal)) },
-                            { label: 'يخصم (مواد) / Mat. Discount', value: `- ${formatCurrencyEn(record.materials_discount)}`, tone: 'discount', hidden: !(!record.line_accounting && Number(record.materials_discount) > 0) },
-                            { label: 'الخاضع للضريبة / Taxable', value: formatCurrencyEn(record.taxable_amount), hidden: !!record.line_accounting },
+                            { label: 'إجمالي الأعمال / Subtotal', value: formatCurrencyEn(displayLineTotal || record.line_total || record.taxable_amount) },
+                            { label: 'يخصم خامات العميل / Customer Materials', value: `- ${formatCurrencyEn(record.materials_discount)}`, tone: 'discount', hidden: !(Number(record.materials_discount) > 0 && !isLegacyAfterTaxMaterials) },
+                            { label: 'الخاضع للضريبة / Taxable', value: formatCurrencyEn(record.taxable_amount), hidden: isLegacyAfterTaxMaterials },
                             { label: record.skip_zatca ? 'الضريبة (غير خاضعة) / VAT 0%' : 'الضريبة 15% / VAT 15%', value: formatCurrencyEn(record.tax_amount), tone: 'tax' },
                             { label: `ضمان أعمال / Guarantee${Number(record.guarantee_percent) > 0 ? ` (${record.guarantee_percent}%)` : ''}`, value: `- ${formatCurrencyEn(record.guarantee_amount)}`, tone: 'discount', hidden: !(Number(record.guarantee_amount) > 0) },
-                            { label: 'تسوية خامات العميل / Customer Materials', value: `- ${formatCurrencyEn(record.materials_discount)}`, tone: 'discount', hidden: !(record.line_accounting && Number(record.materials_discount) > 0) },
+                            { label: 'تسوية خامات العميل / Customer Materials', value: `- ${formatCurrencyEn(record.materials_discount)}`, tone: 'discount', hidden: !isLegacyAfterTaxMaterials },
                             { label: 'الدفعة المسددة / Paid Amount', value: `- ${formatCurrencyEn(record.paid_amount)}`, tone: 'discount', hidden: !(Number(record.paid_amount) > 0) },
                         ] as DocTotalRow[])}
                         grand={{

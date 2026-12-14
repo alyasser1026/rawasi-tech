@@ -377,13 +377,13 @@ export default function CompaniesSettingsPage() {
               <span className="ent-field-note">يظهر في ترويسة وتذييل الفواتير والمستندات المطبوعة لهذه الشركة فقط.</span>
             </div>
             <div className="ent-form-field ent-form-full">
-              <label className="phi-check" style={{ cursor: 'pointer' }}>
+              <label className="phi-check" style={{ cursor: 'pointer', width: '100%', padding: '0.625rem 0.875rem', fontSize: 'var(--fs-sm)' }}>
                 <input
                   type="checkbox"
                   checked={showPhiTechLogo}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setShowPhiTechLogo(e.target.checked)}
                 />
-                إظهار شعار فاي تك (Phi Tech) في الفواتير والمطبوعات لهذه الشركة
+                <span>إظهار شعار فاي تك (Phi Tech) في الفواتير والمطبوعات لهذه الشركة</span>
               </label>
               <span className="ent-field-note">عند إلغاء التحديد تُطبع فواتير ومستندات هذه الشركة باسمها وبياناتها فقط بدون شعار فاي تك.</span>
             </div>

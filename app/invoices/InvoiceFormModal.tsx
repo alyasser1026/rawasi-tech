@@ -32,19 +32,17 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
             return (data || []) as MaterialCredit[];
         }
     });
-    const lineAmounts = lines.map(line => {
+    const rawLineAmounts = lines.map(line => {
         const base = cents(Number(line.quantity) * Number(line.unit_price));
-        const tax = record?.skip_zatca ? 0 : Math.round(base * 0.15);
         const retention = Math.round(base * Number(line.retention_percent ?? 0) / 100);
-        return { base, tax, retention };
+        return { base, retention };
     });
-    const totals = lineAmounts.reduce((sum, line) => ({
-        base: sum.base + line.base, tax: sum.tax + line.tax, retention: sum.retention + line.retention
-    }), { base: 0, tax: 0, retention: 0 });
-    const beforeMaterials = totals.base + totals.tax - totals.retention;
+    const baseTotals = rawLineAmounts.reduce((sum, line) => ({
+        base: sum.base + line.base, retention: sum.retention + line.retention
+    }), { base: 0, retention: 0 });
     const originalMaterials = new Map<string, number>((record?.customer_materials || []).map((row: any) => [row.receipt_id, Number(row.amount)]));
     const credits = materialQuery.data || [];
-    let remaining = beforeMaterials;
+    let remaining = baseTotals.base;
     const allocations = credits.map(credit => {
         const available = cents(Number(credit.available_amount));
         const saved = record?.id && !record.use_available_materials ? originalMaterials.get(credit.receipt_id) ?? 0 : undefined;
@@ -57,6 +55,23 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
         return { ...credit, input, amount, amountInCents, valid };
     });
     const materials = allocations.reduce((sum, row) => sum + (row.valid ? row.amountInCents : 0), 0);
+    const taxableCents = Math.max(0, baseTotals.base - materials);
+    const taxCents = record?.skip_zatca ? 0 : Math.round(taxableCents * 0.15);
+    const netTotalCents = taxableCents + taxCents - baseTotals.retention;
+    let allocatedTax = 0;
+    const lineAmounts = rawLineAmounts.map((line, idx) => {
+        let tax = 0;
+        if (!record?.skip_zatca && taxCents > 0 && baseTotals.base > 0) {
+            if (idx === rawLineAmounts.length - 1) {
+                tax = taxCents - allocatedTax;
+            } else {
+                tax = Math.round(taxCents * (line.base / baseTotals.base));
+                allocatedTax += tax;
+            }
+        }
+        return { ...line, tax };
+    });
+    const totals = { base: baseTotals.base, tax: taxCents, retention: baseTotals.retention };
     const defaultAccountsQuery = useQuery({
         queryKey: ['invoice-modal-default-accounts', activeCompany?.id],
         enabled: Boolean(isOpen && activeCompany?.id),
@@ -316,7 +331,7 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
             showToast("في بند مكتوب ولسه ما اتدرجش؛ اضغط «إدراج البند في الفاتورة» أو امسحه", "warning");
             return;
         }
-        const previewNetTotal = perLine ? (beforeMaterials - materials) / 100 : Number(record.total_amount || 0);
+        const previewNetTotal = perLine ? netTotalCents / 100 : Number(record.total_amount || 0);
         const previewLineTotal = perLine ? totals.base / 100 : Number(record.line_total || 0);
         if (previewNetTotal <= 0 && previewLineTotal <= 0) {
             showToast("تنبيه: إجمالي الفاتورة 0، يرجى التأكد من السعر والكمية", "warning");
@@ -338,8 +353,8 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
             showToast('تعذّر مراجعة رصيد خامات الفاتورة. أعد تحميله قبل الحفظ.', 'error');
             return;
         }
-        if (allocations.some(row => !row.valid) || materials > beforeMaterials) {
-            showToast('راجع مبالغ الخامات. التسوية لا تتجاوز رصيد السند أو صافي الفاتورة.', 'warning');
+        if (allocations.some(row => !row.valid) || materials > totals.base || netTotalCents < 0) {
+            showToast('راجع مبالغ الخامات. خصم الخامات لا يتجاوز إجمالي الأعمال أو صافي الفاتورة.', 'warning');
             return;
         }
         const rawDate = String(record.date).split('T')[0];
@@ -359,7 +374,7 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
 
     const units = ['متر طولي', 'متر مربع', 'متر مكعب', 'مقطوعية', 'عدد'];
     const linesTotal = lines.reduce((sum: number, line: any) => sum + Number(line.total_price || 0), 0);
-    const previewNetTotal = perLine ? (beforeMaterials - materials) / 100 : Number(record.total_amount ?? 0);
+    const previewNetTotal = perLine ? netTotalCents / 100 : Number(record.total_amount ?? 0);
     const paidAmount = Number(record.paid_amount || 0);
     const remainingBalance = Number((previewNetTotal - paidAmount).toFixed(2));
 
@@ -471,7 +486,7 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
             <div className="ent-form-divider" />
             {perLine ? <section className="ent-form-section">
                 <h3><Percent size={17} aria-hidden="true" />تسوية خامات العميل</h3>
-                <p className="ent-field-note">تُخصم من المبلغ المطلوب بعد الضريبة والضمان. أي رصيد غير مستخدم يفضل على السند.</p>
+                <p className="ent-field-note">تُخصم من إجمالي الأعمال قبل احتساب الضريبة (الخاضع للضريبة = إجمالي البنود − خامات العميل). أي رصيد غير مستخدم يفضل على السند.</p>
                 {materialQuery.isFetching && <p role="status">جاري تحميل سندات الخامات…</p>}
                 {materialQuery.isError && <p role="alert">تعذّر عرض رصيد الخامات. راجع صلاحية عرض الخامات والقيود أو أعد المحاولة.</p>}
                 {materialQuery.isSuccess && !credits.length && <p className="ent-field-note">مفيش رصيد خامات مرحّل لنفس العميل وأوامر الشغل المختارة.</p>}
@@ -720,10 +735,10 @@ export default function InvoiceFormModal({ isOpen, onClose, record, setRecord, o
 
             <div className="phi-totals" aria-live="polite">
                 <div className="phi-total"><small>إجمالي البنود</small><strong>{formatCurrency(perLine ? totals.base / 100 : record.line_total ?? 0)}</strong></div>
-                {!perLine && <div className="phi-total"><small>الخاضع للضريبة</small><strong>{formatCurrency(record.taxable_amount ?? 0)}</strong></div>}
-                <div className="phi-total"><small>{record.skip_zatca ? 'الضريبة (غير خاضعة)' : 'ضريبة القيمة المضافة 15٪'}</small><strong>{formatCurrency(perLine ? totals.tax / 100 : record.tax_amount ?? 0)}</strong></div>
+                <div className="phi-total is-bad"><small>خصم خامات العميل</small><strong>{formatCurrency(perLine ? materials / 100 : Number(record.materials_discount || 0))}</strong></div>
+                <div className="phi-total"><small>الخاضع للضريبة</small><strong>{formatCurrency(perLine ? taxableCents / 100 : record.taxable_amount ?? 0)}</strong></div>
+                <div className="phi-total"><small>{record.skip_zatca ? 'الضريبة (غير خاضعة)' : 'ضريبة القيمة المضافة 15٪'}</small><strong>{formatCurrency(perLine ? taxCents / 100 : record.tax_amount ?? 0)}</strong></div>
                 <div className="phi-total is-bad"><small>محتجز ضمان الأعمال</small><strong>{formatCurrency(perLine ? totals.retention / 100 : record.guarantee_amount ?? 0)}</strong></div>
-                {perLine && <div className="phi-total is-bad"><small>تسوية خامات العميل</small><strong>{formatCurrency(materials / 100)}</strong></div>}
                 <div className="phi-total"><small>صافي الفاتورة</small><strong>{formatCurrency(previewNetTotal)}</strong></div>
                 <div className="phi-total is-good"><small>الدفعة المسددة</small><strong>{formatCurrency(paidAmount)}</strong></div>
                 <div className={`phi-total is-grand ${remainingBalance > 0 && paidAmount > 0 ? 'is-warning' : ''}`}><small>المتبقي المستحق</small><strong>{formatCurrency(remainingBalance)}</strong></div>
