@@ -179,7 +179,6 @@ export default function ReportOfficialHeader({
     ? [resolvedIssuer.phone]
     : companyProfile.phones;
   const headerEmail = cleanValue(resolvedIssuer?.email) || companyProfile.email;
-  const headerWebsite = cleanValue(resolvedIssuer?.website) || companyProfile.website;
   const resolvedDate = issueDate || new Date().toLocaleDateString('en-GB');
   const { ar: titleAr, en: titleEn } = splitTitle(title || '');
 
@@ -305,7 +304,7 @@ export default function ReportOfficialHeader({
           </div>
           {headerCommercialSub && <div className="phi-orh-tagline">{headerCommercialSub}</div>}
           {!issuerAddress && headerAddress && <div className="phi-orh-tagline">{headerAddress}</div>}
-          {(issuerTax || issuerUnified || issuerAddress || headerWebsite) && (
+          {(issuerTax || issuerUnified || issuerAddress) && (
             <div className="phi-orh-issuer">
               {(issuerTax || issuerUnified) && (
                 <div className="phi-orh-issuer-ids">
@@ -314,11 +313,6 @@ export default function ReportOfficialHeader({
                 </div>
               )}
               {issuerAddress && <div className="phi-orh-issuer-ids"><span>العنوان <b>{issuerAddress}</b></span></div>}
-              {headerWebsite && (
-                <div className="phi-orh-issuer-ids">
-                  <span>الموقع الإلكتروني <b dir="ltr">{headerWebsite}</b></span>
-                </div>
-              )}
             </div>
           )}
           {headerPhones.length > 0 && (

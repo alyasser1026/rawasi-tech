@@ -205,9 +205,10 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
     // =========================================================================
     // 🚀 دالة الطباعة السحرية
     // =========================================================================
+    const rawInvNo = String(record.invoice_number || '').trim();
     const invoiceRefCode = computeReportRefCode({
-        explicitCode: record.invoice_number
-            ? `INV-${record.invoice_number}`
+        explicitCode: rawInvNo
+            ? (/^INV-/i.test(rawInvNo) ? rawInvNo : `INV-${rawInvNo}`)
             : record.id?.slice(0, 8)?.toUpperCase(),
         prefix: 'INV',
         issueDate: record.date || record.created_at || undefined,
@@ -553,7 +554,14 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                         {hasMainItem && (
                             <tr>
                                 <td>1</td>
-                                <td className="is-start is-strong">{record.description || '---'}</td>
+                                <td className="is-start is-strong">
+                                    {record.description || '---'}
+                                    {projectNames && projectNames !== '---' && (
+                                        <span style={{ color: '#475569', fontWeight: 700, fontSize: '11px', marginInlineStart: '6px' }}>
+                                            — ({projectNames})
+                                        </span>
+                                    )}
+                                </td>
                                 <td>{record.unit || '---'}</td>
                                 <td>{formatNumberEn(record.quantity || 0)}</td>
                                 <td>{formatCurrencyEn(record.unit_price)}</td>
@@ -566,11 +574,28 @@ export default function InvoicePrintModal({ isOpen, onClose, record, setRecord =
                             const qty = Number(line.quantity || 0);
                             const price = Number(line.unit_price || 0);
                             const total = Number(line.total_price ?? (qty * price));
+                            const matchedProject =
+                                !line.project_name && line.project_id && Array.isArray(projects)
+                                    ? projects.find((p: any) => String(p.id) === String(line.project_id))
+                                    : null;
+                            const lineProjectName =
+                                line.project_name ||
+                                matchedProject?.Property ||
+                                matchedProject?.project_name ||
+                                matchedProject?.name ||
+                                '';
 
                             return (
                                 <tr key={`pline-${idx}`}>
                                     <td>{rowNum}</td>
-                                    <td className="is-start is-strong">{line.description || line.item_name || line.name || '---'}</td>
+                                    <td className="is-start is-strong">
+                                        {line.description || line.item_name || line.name || '---'}
+                                        {lineProjectName && (
+                                            <span style={{ color: '#475569', fontWeight: 700, fontSize: '11px', marginInlineStart: '6px' }}>
+                                                — ({lineProjectName})
+                                            </span>
+                                        )}
+                                    </td>
                                     <td>{line.unit || '---'}</td>
                                     <td>{formatNumberEn(qty || 0)}</td>
                                     <td>{formatCurrencyEn(price)}</td>

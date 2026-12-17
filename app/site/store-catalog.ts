@@ -202,14 +202,6 @@ export const PRODUCT_CATEGORIES: ProductCategoryMeta[] = [
     accent: '#ef4444',
   },
   {
-    id: 'hvac',
-    title: 'التكييف والتهوية',
-    shortTitle: 'تكييف وتهوية',
-    icon: '❄️',
-    description: 'تكييفات سبليت وإنفرتر ومخفي (Concealed) ومستلزمات التهوية وخطوط النحاس والعزل.',
-    accent: '#0ea5e9',
-  },
-  {
     id: 'building_materials',
     title: 'مواد البناء والإنشاء والكيماويات',
     shortTitle: 'مواد بناء وعظم',
@@ -224,14 +216,6 @@ export const PRODUCT_CATEGORIES: ProductCategoryMeta[] = [
     icon: '🚪',
     description: 'أبواب مصفحة وخشبية ونوافذ وكوالين أمان ومقابض وإكسسوارات الأبواب.',
     accent: '#7c3aed',
-  },
-  {
-    id: 'appliances',
-    title: 'الأجهزة المنزلية وتجهيزات المطابخ',
-    shortTitle: 'أجهزة منزلية',
-    icon: '🏠',
-    description: 'سخانات مياه، شفاطات، بوتاجازات وأجهزة بلت إن وتجهيزات المطابخ والمنازل.',
-    accent: '#0f766e',
   },
   {
     id: 'tools_hardware',

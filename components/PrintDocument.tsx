@@ -157,8 +157,8 @@ export const PHI_DOC_CSS = `
 
 .phi-doc .phi-doc-table { width:100%; border-collapse:separate; border-spacing:0; border:0 !important; border-radius:10px; overflow:hidden; margin:0 0 16px; font-size:11.5px; background:#fff; }
 .phi-doc .phi-doc-table thead { display:table-header-group; }
-.phi-doc .phi-doc-table thead th { background:linear-gradient(180deg, #1e293b 0%, #0f172a 100%); color:#fff; font-weight:900; font-size:10.5px; line-height:1.4; padding:9px 10px; text-align:center; border:0 !important; letter-spacing:.2px; }
-.phi-doc .phi-doc-table tbody td { padding:8px 10px; border:0 !important; text-align:center; color:#1e293b; font-weight:700; font-variant-numeric:tabular-nums; vertical-align:middle; background:#fff; }
+.phi-doc .phi-doc-table thead th { position:static !important; top:auto !important; backdrop-filter:none !important; -webkit-backdrop-filter:none !important; background:linear-gradient(180deg, #1e293b 0%, #0f172a 100%) !important; color:#ffffff !important; font-weight:900; font-size:11.5px !important; line-height:1.45; padding:10px 10px !important; text-align:center; border:0 !important; letter-spacing:.2px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.phi-doc .phi-doc-table tbody td { padding:9px 10px; border:0 !important; text-align:center; color:#1e293b; font-weight:700; font-variant-numeric:tabular-nums; vertical-align:middle; background:#fff; }
 .phi-doc .phi-doc-table tbody tr:first-child td { border:0 !important; }
 .phi-doc .phi-doc-table tbody tr:nth-child(even) td { background:#f1f5f9; }
 .phi-doc .phi-doc-table tfoot td { background:linear-gradient(180deg, #fff7ed 0%, #ffedd5 100%); color:var(--d-ink); font-weight:900; border:0 !important; padding:9px 10px; text-align:center; font-variant-numeric:tabular-nums; }

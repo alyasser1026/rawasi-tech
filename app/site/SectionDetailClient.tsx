@@ -203,10 +203,8 @@ export default function SectionDetailClient({
     'ceramics',
     'marble',
     'decor',
-    'hvac',
     'building_materials',
     'doors_windows',
-    'appliances',
     'tools_hardware',
   ];
   const activeMaterialSource =

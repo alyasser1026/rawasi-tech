@@ -86,6 +86,27 @@ const CATEGORY_TITLES: Record<string, string> = Object.fromEntries(
   PRODUCT_CATEGORIES.map((c) => [c.id, `${c.icon} ${c.shortTitle}`])
 );
 
+function calcDiscountPercent(price: number, oldPrice: number | null | undefined): number {
+  if (!oldPrice || !price || oldPrice <= price || price <= 0) return 0;
+  return Math.min(95, Math.max(0, Math.round(((oldPrice - price) / oldPrice) * 100)));
+}
+
+function calcOldPriceFromDiscount(price: number, discountPct: number): number | null {
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(discountPct) || discountPct <= 0) {
+    return null;
+  }
+  const clamped = Math.min(95, Math.max(0, discountPct));
+  const rawOld = price / (1 - clamped / 100);
+  return Number.isInteger(price) ? Math.round(rawOld) : Math.round(rawOld * 100) / 100;
+}
+
+function syncDiscountBadge(currentBadge: string, discountPct: number): string {
+  const clean = (currentBadge || '').trim();
+  const isAutoDiscountBadge = !clean || /^خصم\s*\d+%$/.test(clean);
+  if (!isAutoDiscountBadge) return clean;
+  return discountPct > 0 ? `خصم ${Math.round(discountPct)}%` : '';
+}
+
 function buildDraftFromProduct(p: AdminCatalogProduct): EditorDraft {
   return {
     mode: 'edit',
@@ -167,6 +188,7 @@ export default function StoreProductsManagerPage() {
   const [totalMatched, setTotalMatched] = useState(0);
 
   const [quickPrices, setQuickPrices] = useState<Record<string, string>>({});
+  const [quickDiscounts, setQuickDiscounts] = useState<Record<string, string>>({});
   const [savingQuickId, setSavingQuickId] = useState<string | null>(null);
   const [togglingStockId, setTogglingStockId] = useState<string | null>(null);
   const [bulkStockBusy, setBulkStockBusy] = useState(false);
@@ -262,10 +284,14 @@ export default function StoreProductsManagerPage() {
       if (json.summary) setSummary(json.summary);
 
       const nextPrices: Record<string, string> = {};
+      const nextDiscounts: Record<string, string> = {};
       for (const item of loaded) {
         nextPrices[item.id] = String(item.price ?? 0);
+        const pct = calcDiscountPercent(item.price, item.oldPrice);
+        nextDiscounts[item.id] = pct > 0 ? String(pct) : '';
       }
       setQuickPrices(nextPrices);
+      setQuickDiscounts(nextDiscounts);
     } catch (err: any) {
       setErrorMsg(err?.message || 'حدث خطأ أثناء الاتصال بالخادم.');
     } finally {
@@ -299,6 +325,16 @@ export default function StoreProductsManagerPage() {
       return;
     }
 
+    const rawDisc = (quickDiscounts[item.id] ?? '').trim();
+    const discPct = rawDisc === '' ? 0 : Number(rawDisc);
+    if (!Number.isFinite(discPct) || discPct < 0 || discPct > 95) {
+      showToast('نسبة الخصم يجب أن تكون بين 0% و 95%.', 'error');
+      return;
+    }
+
+    const nextOldPrice = calcOldPriceFromDiscount(num, discPct);
+    const nextBadge = syncDiscountBadge(item.badge, discPct);
+
     setSavingQuickId(item.id);
     try {
       const token = await getAccessToken();
@@ -308,15 +344,30 @@ export default function StoreProductsManagerPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ id: item.id, price: num }),
+        body: JSON.stringify({
+          id: item.id,
+          price: num,
+          oldPrice: nextOldPrice,
+          badge: nextBadge,
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json?.ok) {
-        showToast(json?.error || 'تعذر تحديث السعر.', 'error');
+        showToast(json?.error || 'تعذر تحديث السعر والخصم.', 'error');
         return;
       }
       setItems((prev) => prev.map((row) => (row.id === item.id ? json.item : row)));
-      showToast(`تم تحديث سعر "${item.name}" وتحديث المتجر مباشرة`, 'success');
+      const savedPct = calcDiscountPercent(json.item.price, json.item.oldPrice);
+      setQuickDiscounts((prev) => ({
+        ...prev,
+        [item.id]: savedPct > 0 ? String(savedPct) : '',
+      }));
+      showToast(
+        savedPct > 0
+          ? `تم حفظ سعر "${item.name}" مع خصم ${savedPct}% وتحديث المتجر مباشرة`
+          : `تم حفظ سعر "${item.name}" بدون خصم وتحديث المتجر مباشرة`,
+        'success'
+      );
     } catch (err: any) {
       showToast(err?.message || 'حدث خطأ أثناء حفظ السعر.', 'error');
     } finally {
@@ -792,12 +843,13 @@ export default function StoreProductsManagerPage() {
         ) : (
           <section className={styles.productsGrid} aria-label="بطاقات المنتجات">
             {items.map((item) => {
-              const discountPct =
-                item.oldPrice && item.oldPrice > item.price && item.price > 0
-                  ? Math.round(((item.oldPrice - item.price) / item.oldPrice) * 100)
-                  : 0;
+              const discountPct = calcDiscountPercent(item.price, item.oldPrice);
               const draftPrice = quickPrices[item.id] ?? String(item.price ?? 0);
-              const priceChanged = Number(draftPrice) !== item.price;
+              const draftDiscount = quickDiscounts[item.id] ?? (discountPct > 0 ? String(discountPct) : '');
+              const draftDiscountNum = draftDiscount.trim() === '' ? 0 : Number(draftDiscount);
+              const priceChanged =
+                Number(draftPrice) !== item.price ||
+                (Number.isFinite(draftDiscountNum) && draftDiscountNum !== discountPct);
 
               return (
                 <article key={item.id} className={styles.productCard}>
@@ -903,6 +955,26 @@ export default function StoreProductsManagerPage() {
                         />
                       </div>
 
+                      <div className={styles.quickPriceInputWrap} style={{ maxWidth: '84px', flex: '0 0 84px' }}>
+                        <div className={styles.quickPriceLabel}>
+                          <span>خصم %</span>
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          max="95"
+                          step="1"
+                          dir="ltr"
+                          placeholder="0"
+                          aria-label={`نسبة خصم ${item.name}`}
+                          className={`${styles.sunkenControl} ${styles.num}`}
+                          value={draftDiscount}
+                          onChange={(e) =>
+                            setQuickDiscounts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                          }
+                        />
+                      </div>
+
                       <button
                         type="button"
                         className={`${styles.btn} ${
@@ -910,10 +982,10 @@ export default function StoreProductsManagerPage() {
                         }`}
                         disabled={savingQuickId === item.id}
                         onClick={() => void handleQuickSavePrice(item)}
-                        title="حفظ السعر مباشرة"
+                        title="حفظ السعر ونسبة الخصم مباشرة"
                       >
                         <Check size={16} aria-hidden="true" />
-                        {savingQuickId === item.id ? '...' : 'حفظ السعر'}
+                        {savingQuickId === item.id ? '...' : 'حفظ'}
                       </button>
                     </div>
 
@@ -1168,7 +1240,7 @@ export default function StoreProductsManagerPage() {
               </div>
 
               {/* 3. التسعير والخصم والتركيب */}
-              <div className={styles.formGrid3}>
+              <div className={styles.formGrid2}>
                 <div className={styles.field}>
                   <label className={styles.fieldLabel} htmlFor="edit-product-price">
                     السعر الحالي ({editor.currency}) *
@@ -1188,8 +1260,52 @@ export default function StoreProductsManagerPage() {
                 </div>
 
                 <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="edit-product-discount-pct">
+                    نسبة الخصم (%) — اختياري
+                  </label>
+                  <input
+                    id="edit-product-discount-pct"
+                    type="number"
+                    min="0"
+                    max="95"
+                    step="1"
+                    dir="ltr"
+                    className={`${styles.sunkenControl} ${styles.num}`}
+                    value={(() => {
+                      const pct = calcDiscountPercent(
+                        Number(editor.price || 0),
+                        editor.oldPrice.trim() ? Number(editor.oldPrice) : null
+                      );
+                      return pct > 0 ? String(pct) : '';
+                    })()}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      setEditor((prev) => {
+                        if (!prev) return null;
+                        if (raw === '' || Number(raw) <= 0) {
+                          return {
+                            ...prev,
+                            oldPrice: '',
+                            badge: syncDiscountBadge(prev.badge, 0),
+                          };
+                        }
+                        const pct = Math.min(95, Math.max(0, Number(raw)));
+                        const curPrice = Number(prev.price || 0);
+                        const computedOld = calcOldPriceFromDiscount(curPrice, pct);
+                        return {
+                          ...prev,
+                          oldPrice: computedOld !== null ? String(computedOld) : '',
+                          badge: syncDiscountBadge(prev.badge, pct),
+                        };
+                      });
+                    }}
+                    placeholder="مثال: 15 (اتركه فارغاً بدون خصم)"
+                  />
+                </div>
+
+                <div className={styles.field}>
                   <label className={styles.fieldLabel} htmlFor="edit-product-old-price">
-                    السعر قبل الخصم (اختياري)
+                    السعر قبل الخصم (تلقائي أو يدوي)
                   </label>
                   <input
                     id="edit-product-old-price"

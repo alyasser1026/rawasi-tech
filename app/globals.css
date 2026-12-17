@@ -495,13 +495,13 @@ body {
   margin-bottom: 1.5625rem;
 }
 
-table:where(:not(.pw *)) {
+table:where(:not(.pw *):not(.phi-doc *)) {
   width: 100%;
   border-collapse: collapse;
   text-align: right;
 }
 
-thead:where(:not(.pw *)) th {
+thead:where(:not(.pw *):not(.phi-doc *)) th {
   position: sticky;
   top: 0;
   z-index: 10;
@@ -515,17 +515,17 @@ thead:where(:not(.pw *)) th {
   border-bottom: 1px solid var(--table-zebra-bg);
 }
 
-tbody:where(:not(.pw *)) tr {
+tbody:where(:not(.pw *):not(.phi-doc *)) tr {
   transition: background-color 0.3s ease;
   border-bottom: 1px solid var(--table-zebra-bg);
 }
 
-tbody:where(:not(.pw *)) tr:hover {
+tbody:where(:not(.pw *):not(.phi-doc *)) tr:hover {
   background: var(--table-row-hover) !important;
 }
 
-:where(:not(.pw *)) > td,
-tbody:where(:not(.pw *)) td {
+:where(:not(.pw *):not(.phi-doc *)) > td,
+tbody:where(:not(.pw *):not(.phi-doc *)) td {
   padding: 1rem;
   font-size: var(--fs-md);
   color: var(--text-main);
