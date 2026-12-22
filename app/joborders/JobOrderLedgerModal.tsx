@@ -23,6 +23,7 @@ import { useRealtimeTableRefresh } from '@/lib/useRealtimeSync';
 import {
     computeJobOrderBudgetComparison,
     computeJobOrderClientReceivable,
+    computeJobOrderProfitAfterRetention,
     isHelperOrGeneralWorkerRole,
     resolveAuthoritativeWorkerRole,
     resolveJobOrderTargetBudget,
@@ -297,6 +298,12 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             subClaimsTotal -
             penaltiesTotal;
 
+        const profitSummary = computeJobOrderProfitAfterRetention(
+            clientReceivable,
+            totalActualCost,
+            materialsTotal
+        );
+
         const boqBudget = resolveJobOrderTargetBudget(jobOrder, effectiveBoqBudget);
 
         const budgetRemaining = boqBudget - totalActualCost;
@@ -320,6 +327,7 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             totalCollectedRevenue,
             customerRemainingBalance,
             clientReceivable,
+            profitSummary,
             totalActualCost,
             boqBudget,
             contractValue,
@@ -993,10 +1001,13 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                         بعد الضمان ({metrics.clientReceivable.retentionPercent}%): {formatCurrency(metrics.clientReceivable.remainingAtClient)}
                     </div>
                 </div>
-                <div style={{ background: metrics.netCashFlow >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${metrics.netCashFlow >= 0 ? '#bbf7d0' : '#fecaca'}`, borderRadius: '10px', padding: '0.75rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '10.5px', color: metrics.netCashFlow >= 0 ? '#166534' : '#991b1b', fontWeight: 800 }}>💎 صافي التدفق النقدي</div>
-                    <div style={{ fontSize: '13px', fontWeight: 900, color: metrics.netCashFlow >= 0 ? '#16a34a' : '#dc2626', marginTop: '0.2rem' }} dir="ltr">
-                        {formatCurrency(metrics.netCashFlow)}
+                <div style={{ background: metrics.profitSummary.profitAfterRetention >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${metrics.profitSummary.profitAfterRetention >= 0 ? '#bbf7d0' : '#fecaca'}`, borderRadius: '10px', padding: '0.75rem', textAlign: 'center' }}>
+                    <div style={{ fontSize: '10.5px', color: metrics.profitSummary.profitAfterRetention >= 0 ? '#166534' : '#991b1b', fontWeight: 800 }}>📈 مكسب البند (بعد الضمان)</div>
+                    <div style={{ fontSize: '12.5px', fontWeight: 900, color: metrics.profitSummary.profitAfterRetention >= 0 ? '#16a34a' : '#dc2626', marginTop: '0.2rem' }} dir="ltr">
+                        {metrics.profitSummary.profitAfterRetention > 0 ? '+' : ''}{formatCurrency(metrics.profitSummary.profitAfterRetention)}
+                    </div>
+                    <div style={{ fontSize: '9.5px', color: '#475569', fontWeight: 800, marginTop: '0.15rem' }}>
+                        مع الضمان: {formatCurrency(metrics.profitSummary.profitWithRetention)}
                     </div>
                 </div>
             </div>
@@ -1623,6 +1634,34 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                             </div>
                             <div style={{ fontSize: '11px', color: 'rgba(237, 233, 254, 0.9)', fontWeight: 800, marginTop: '0.15rem', fontVariantNumeric: 'tabular-nums' }}>
                                 متبقي: {formatCurrency(metrics.clientReceivable.remainingAtClient)}{metrics.clientReceivable.clientMaterialsAmount > 0 ? ` | خامات: ${formatCurrency(metrics.clientReceivable.clientMaterialsAmount)}` : ''}
+                            </div>
+                        </div>
+
+                        <div
+                            style={{
+                                background: metrics.profitSummary.profitAfterRetention >= 0 ? 'rgba(16, 185, 129, 0.24)' : 'rgba(239, 68, 68, 0.24)',
+                                padding: '0.85rem 1rem',
+                                borderRadius: '12px',
+                                border: `1px solid ${metrics.profitSummary.profitAfterRetention >= 0 ? 'rgba(52, 211, 153, 0.5)' : 'rgba(248, 113, 113, 0.5)'}`
+                            }}
+                        >
+                            <div style={{ fontSize: '11px', color: metrics.profitSummary.profitAfterRetention >= 0 ? '#a7f3d0' : '#fecaca', fontWeight: 800 }}>
+                                {metrics.profitSummary.profitAfterRetention >= 0 ? '📈 مكسب البند (بعد خصم الضمان)' : '📉 خسارة البند (بعد خصم الضمان)'}
+                            </div>
+                            <div
+                                style={{
+                                    fontSize: 'var(--fs-lg)',
+                                    fontWeight: 900,
+                                    marginTop: '0.25rem',
+                                    color: metrics.profitSummary.profitAfterRetention >= 0 ? '#6ee7b7' : '#fca5a5',
+                                    fontVariantNumeric: 'tabular-nums'
+                                }}
+                                dir="ltr"
+                            >
+                                {metrics.profitSummary.profitAfterRetention > 0 ? '+' : ''}{formatCurrency(metrics.profitSummary.profitAfterRetention)}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.88)', fontWeight: 800, marginTop: '0.15rem', fontVariantNumeric: 'tabular-nums' }}>
+                                مع الضمان: {metrics.profitSummary.profitWithRetention > 0 ? '+' : ''}{formatCurrency(metrics.profitSummary.profitWithRetention)} | تكلفة: {formatCurrency(metrics.profitSummary.companyActualCost)}
                             </div>
                         </div>
                     </div>

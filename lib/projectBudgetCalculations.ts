@@ -666,3 +666,39 @@ export function summarizeJobOrdersClientReceivables(
     remainingAtClient: roundMoney2(remainingAtClient),
   };
 }
+
+export interface JobOrderProfitAfterRetention {
+  companyActualCost: number;
+  profitWithRetention: number;
+  profitAfterRetention: number;
+  marginAfterRetentionPercent: number;
+}
+
+/**
+ * يحسب صافي مكسب (أو خسارة) بند أمر الشغل مخصوماً منه ضمان الأعمال (10% على شغل اليد):
+ * - يستبعد من التكلفة الفعلية أي خامات عميل صُرفت بالفعل (Math.min(materialsIssued, clientMaterials))
+ *   لمنع خصم خامات العميل مرتين لأنها مطروحة مسبقاً من laborNetAmount و netAfterRetention.
+ * - مكسب البند بعد خصم الضمان = netAfterRetention - companyActualCost
+ * - مكسب البند مع الضمان = laborNetAmount - companyActualCost
+ */
+export function computeJobOrderProfitAfterRetention(
+  clientReceivable: JobOrderClientReceivableBreakdown,
+  totalActualCost: number,
+  materialsIssuedTotal = 0
+): JobOrderProfitAfterRetention {
+  const issued = Math.max(0, toNum(materialsIssuedTotal));
+  const clientMat = Math.max(0, toNum(clientReceivable?.clientMaterialsAmount));
+  const overlapClientMaterials = Math.min(issued, clientMat);
+  const companyActualCost = roundMoney2(Math.max(0, toNum(totalActualCost) - overlapClientMaterials));
+  const profitWithRetention = roundMoney2(toNum(clientReceivable?.laborNetAmount) - companyActualCost);
+  const profitAfterRetention = roundMoney2(toNum(clientReceivable?.netAfterRetention) - companyActualCost);
+  const base = toNum(clientReceivable?.netAfterRetention);
+  const marginAfterRetentionPercent = base > 0 ? roundMoney2((profitAfterRetention / base) * 100) : 0;
+
+  return {
+    companyActualCost,
+    profitWithRetention,
+    profitAfterRetention,
+    marginAfterRetentionPercent,
+  };
+}

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   computeJobOrderClientReceivable,
+  computeJobOrderProfitAfterRetention,
   summarizeJobOrdersClientReceivables,
 } from '../lib/projectBudgetCalculations.ts';
 
@@ -104,5 +105,40 @@ test('summarizeJobOrdersClientReceivables aggregates across filtered job orders 
   const ledgerSrc = fs.readFileSync(path.join(process.cwd(), 'app', 'joborders', 'JobOrderLedgerModal.tsx'), 'utf8');
   assert.match(ledgerSrc, /عند العميل \(مع ضمان الأعمال\)/);
   assert.match(ledgerSrc, /عند العميل \(بعد خصم الضمان/);
+  assert.match(ledgerSrc, /مكسب البند \(بعد خصم الضمان\)/);
   assert.match(ledgerSrc, /computeJobOrderClientReceivable/);
+  assert.match(ledgerSrc, /computeJobOrderProfitAfterRetention/);
+});
+
+test('computeJobOrderProfitAfterRetention calculates exact profit without double-counting client materials', () => {
+  // Villa 599 (JO-2026-0015): 532.27 contract, 0 client materials, 10% retention -> 479.04 net, 451.50 actual cost
+  const v599Rec = computeJobOrderClientReceivable(
+    {
+      assigned_qty: 532.27,
+      unit_price: 1,
+      retention_percent: 10,
+      boq_budget: { contract_quantity: 532.27, unit_contract_price: 1, total_contract_amount: 532.27 },
+    },
+    { clientMaterialsAmount: 0 }
+  );
+  const v599Profit = computeJobOrderProfitAfterRetention(v599Rec, 451.5, 0);
+  assert.equal(v599Profit.companyActualCost, 451.5);
+  assert.equal(v599Profit.profitAfterRetention, 27.54);
+  assert.equal(v599Profit.profitWithRetention, 80.77);
+
+  // Villa 657 paint item with 960 client materials issued: 3601.14 - 960 = 2641.14, 10% ret = 264.11 -> 2377.03 net
+  // Total ledger cost = 2460 (1500 labor/exp + 960 client materials issued) -> company cost = 1500 -> profit = 877.03
+  const v657Rec = computeJobOrderClientReceivable(
+    {
+      assigned_qty: 600.19,
+      unit_price: 6,
+      retention_percent: 10,
+      boq_budget: { contract_quantity: 600.19, unit_contract_price: 6, total_contract_amount: 3601.14 },
+    },
+    { clientMaterialsAmount: 960 }
+  );
+  const v657Profit = computeJobOrderProfitAfterRetention(v657Rec, 2460, 960);
+  assert.equal(v657Profit.companyActualCost, 1500);
+  assert.equal(v657Profit.profitAfterRetention, 877.03);
+  assert.equal(v657Profit.profitWithRetention, 1141.14);
 });
