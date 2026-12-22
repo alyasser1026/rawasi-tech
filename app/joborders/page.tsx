@@ -16,9 +16,10 @@ import SmartCombo from '@/components/SmartCombo';
 import JobOrderModal from './JobOrderModal';
 import JobOrderLedgerModal from './JobOrderLedgerModal'; 
 import LoadingScreen from '@/components/LoadingScreen';
-import { HardHat, Handshake, Activity, CircleCheck, CirclePause, ClipboardList, Building2, BookOpen, Edit3, CheckCircle2, Clock } from 'lucide-react';
+import { HardHat, Handshake, Activity, CircleCheck, CirclePause, ClipboardList, Building2, BookOpen, Edit3, CheckCircle2, Clock, Wallet } from 'lucide-react';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { resolveJobOrderTargetBudget, roundMoney2 } from '@/lib/projectBudgetCalculations';
+import { formatCompactCurrency } from '@/lib/helpers';
 import KpiStrip from '@/components/KpiStrip';
 import PhiIcon from '@/components/PhiIcon';
 
@@ -94,6 +95,15 @@ export default function JobOrdersPage() {
             { label: 'جاري التنفيذ', value: logic.kpis.running.toLocaleString('en-US'), tone: 'info', icon: <Activity /> },
             { label: 'موقوف', value: logic.kpis.suspended.toLocaleString('en-US'), tone: 'danger', icon: <CirclePause /> },
             { label: 'مكتمل', value: logic.kpis.completed.toLocaleString('en-US'), tone: 'success', icon: <CircleCheck /> },
+            {
+              label: 'عند العميل (بعد خصم 10%)',
+              amount: logic.kpis.clientReceivableRemaining,
+              tone: 'warning',
+              icon: <Wallet />,
+              hint: logic.kpis.clientCollectedTotal > 0
+                ? `شغل يد ${formatCompactCurrency(logic.kpis.clientLaborNet)} − ضمان ${formatCompactCurrency(logic.kpis.clientRetentionTotal)} − محصّل ${formatCompactCurrency(logic.kpis.clientCollectedTotal)}`
+                : `البند ${formatCompactCurrency(logic.kpis.clientGrossContract)} − خامات ${formatCompactCurrency(logic.kpis.clientMaterialsTotal)} − ضمان ${formatCompactCurrency(logic.kpis.clientRetentionTotal)}`,
+            },
           ]} />
         }
         actions={sidebarActions}
@@ -512,6 +522,20 @@ export default function JobOrdersPage() {
                         {targetBudget.toLocaleString()} {currencySymbol()}
                       </span>
                     </div>
+
+                    {row.client_receivable && row.client_receivable.grossContractAmount > 0 && (
+                      <div
+                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                        title={`سعر البند (${row.client_receivable.grossContractAmount.toLocaleString()}) − خامات (${row.client_receivable.clientMaterialsAmount.toLocaleString()}) = شغل يد (${row.client_receivable.laborNetAmount.toLocaleString()}) − ضمان ${row.client_receivable.retentionPercent}% (${row.client_receivable.retentionAmount.toLocaleString()})${row.client_receivable.collectedAmount > 0 ? ` − محصّل (${row.client_receivable.collectedAmount.toLocaleString()})` : ''}`}
+                      >
+                        <span style={{ color: 'var(--text-secondary)', fontWeight: 800 }}>
+                          عند العميل (بعد خصم {row.client_receivable.retentionPercent}%)
+                        </span>
+                        <span style={{ color: 'var(--accent-ink, #d97706)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                          {row.client_receivable.remainingAtClient.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol()}
+                        </span>
+                      </div>
+                    )}
 
                     {row.executor_type === 'مقاول باطن' || subcontractorClaimed > 0 ? (
                       <>

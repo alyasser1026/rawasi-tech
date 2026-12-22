@@ -541,3 +541,119 @@ export function computeJobOrderBudgetComparison(
     hasBoqBreakdown,
   };
 }
+
+export interface JobOrderClientReceivableBreakdown {
+  grossContractAmount: number;
+  clientMaterialsAmount: number;
+  laborNetAmount: number;
+  retentionPercent: number;
+  retentionAmount: number;
+  netAfterRetention: number;
+  collectedAmount: number;
+  remainingAtClient: number;
+}
+
+/**
+ * يحسب صافي المستحق طرف العميل لأمر تشغيل بعد طرح خامات العميل ثم خصم نسبة ضمان الأعمال (الافتراضي 10%)
+ * من صافي شغل اليد فقط (وليس من الخامات)، مع طرح ما تم تحصيله فعلياً بسندات القبض:
+ * 1) إجمالي سعر البند التعاقدي (من boq_budget أو assigned_qty × unit_price)
+ * 2) (-) الخامات المخصومة (توريد العميل) = صافي شغل اليد
+ * 3) (-) ضمان الأعمال (نسبة الضمان × صافي شغل اليد) = الصافي المستحق بعد الضمان
+ * 4) (-) المحصّل بسندات القبض = المتبقي عند العميل
+ */
+export function computeJobOrderClientReceivable(
+  jobOrder: any,
+  options: {
+    boqOverride?: any;
+    clientMaterialsAmount?: number;
+    collectedAmount?: number;
+    defaultRetentionPercent?: number;
+  } = {}
+): JobOrderClientReceivableBreakdown {
+  const boq = options.boqOverride ?? jobOrder?.boq_budget ?? null;
+  const assignedQty = toNum(jobOrder?.assigned_qty);
+  const joUnitPrice = toNum(jobOrder?.unit_price);
+
+  let grossContractAmount = 0;
+  if (boq && typeof boq === 'object') {
+    const boqUnitPrice = toNum(boq.unit_contract_price);
+    const boqContractQty = toNum(boq.contract_quantity);
+    const boqContractTotal =
+      toNum(boq.total_contract_amount) || roundMoney2(boqContractQty * boqUnitPrice);
+
+    if (assignedQty > 0 && boqUnitPrice > 0) {
+      if (boqContractQty > 0 && Math.abs(assignedQty - boqContractQty) < 0.001) {
+        grossContractAmount = roundMoney2(boqContractTotal);
+      } else {
+        grossContractAmount = roundMoney2(assignedQty * boqUnitPrice);
+      }
+    } else if (boqContractTotal > 0) {
+      grossContractAmount = roundMoney2(boqContractTotal);
+    } else {
+      grossContractAmount = roundMoney2(assignedQty * joUnitPrice);
+    }
+  } else {
+    grossContractAmount = roundMoney2(assignedQty * joUnitPrice);
+  }
+
+  const clientMaterialsAmount = roundMoney2(Math.max(0, toNum(options.clientMaterialsAmount)));
+  const laborNetAmount = roundMoney2(Math.max(0, grossContractAmount - clientMaterialsAmount));
+
+  const rawRet = jobOrder?.retention_percent;
+  const fallbackRet = options.defaultRetentionPercent ?? 10;
+  const parsedRet =
+    rawRet !== null && rawRet !== undefined && String(rawRet).trim() !== '' && Number.isFinite(Number(rawRet))
+      ? Number(rawRet)
+      : fallbackRet;
+  const retentionPercent = Math.min(100, Math.max(0, parsedRet));
+
+  const retentionAmount = roundMoney2(laborNetAmount * (retentionPercent / 100));
+  const netAfterRetention = roundMoney2(Math.max(0, laborNetAmount - retentionAmount));
+  const collectedAmount = roundMoney2(Math.max(0, toNum(options.collectedAmount)));
+  const remainingAtClient = roundMoney2(Math.max(0, netAfterRetention - collectedAmount));
+
+  return {
+    grossContractAmount,
+    clientMaterialsAmount,
+    laborNetAmount,
+    retentionPercent,
+    retentionAmount,
+    netAfterRetention,
+    collectedAmount,
+    remainingAtClient,
+  };
+}
+
+export function summarizeJobOrdersClientReceivables(
+  items: Array<{ client_receivable?: JobOrderClientReceivableBreakdown | null }>
+): Omit<JobOrderClientReceivableBreakdown, 'retentionPercent'> {
+  let grossContractAmount = 0;
+  let clientMaterialsAmount = 0;
+  let laborNetAmount = 0;
+  let retentionAmount = 0;
+  let netAfterRetention = 0;
+  let collectedAmount = 0;
+  let remainingAtClient = 0;
+
+  for (const item of items || []) {
+    const rec = item?.client_receivable;
+    if (!rec) continue;
+    grossContractAmount += toNum(rec.grossContractAmount);
+    clientMaterialsAmount += toNum(rec.clientMaterialsAmount);
+    laborNetAmount += toNum(rec.laborNetAmount);
+    retentionAmount += toNum(rec.retentionAmount);
+    netAfterRetention += toNum(rec.netAfterRetention);
+    collectedAmount += toNum(rec.collectedAmount);
+    remainingAtClient += toNum(rec.remainingAtClient);
+  }
+
+  return {
+    grossContractAmount: roundMoney2(grossContractAmount),
+    clientMaterialsAmount: roundMoney2(clientMaterialsAmount),
+    laborNetAmount: roundMoney2(laborNetAmount),
+    retentionAmount: roundMoney2(retentionAmount),
+    netAfterRetention: roundMoney2(netAfterRetention),
+    collectedAmount: roundMoney2(collectedAmount),
+    remainingAtClient: roundMoney2(remainingAtClient),
+  };
+}

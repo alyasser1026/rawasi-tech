@@ -7,9 +7,11 @@ import { fetchAllSupabaseData } from '@/lib/helpers';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { fetchDailyWorkerExpenseAllocations } from '@/lib/dailyWorkerExpenseAllocation';
 import {
+    computeJobOrderClientReceivable,
     computeJobOrderSubcontractorTotals,
     resolveJobOrderTargetBudget,
-    roundMoney2
+    roundMoney2,
+    summarizeJobOrdersClientReceivables
 } from '@/lib/projectBudgetCalculations';
 
 export function useJobOrdersLogic() {
@@ -125,6 +127,77 @@ export function useJobOrdersLogic() {
         }
     });
 
+    // 4. جلب خامات العميل المورّدة لأوامر الشغل (توريد عميل) لخصمها من سعر البند قبل احتساب ضمان الـ 10%
+    const { data: clientMaterialReceipts = [] } = useQuery({
+        queryKey: ['job_orders_client_materials'],
+        queryFn: async () => {
+            try {
+                return await fetchAllSupabaseData(
+                    supabase,
+                    'material_receipts',
+                    'id, job_order_id, receipt_type, total_amount, status'
+                ) || [];
+            } catch {
+                return [];
+            }
+        }
+    });
+
+    // 5. جلب سندات القبض المرتبطة بأوامر الشغل لخصم المحصّل من المتبقي عند العميل
+    const { data: jobOrderReceipts = [] } = useQuery({
+        queryKey: ['job_orders_receipt_vouchers'],
+        queryFn: async () => {
+            try {
+                return await fetchAllSupabaseData(
+                    supabase,
+                    'receipt_vouchers',
+                    'id, amount, status, job_order_id, job_order_allocations'
+                ) || [];
+            } catch {
+                try {
+                    return await fetchAllSupabaseData(
+                        supabase,
+                        'receipt_vouchers',
+                        'id, amount, status, job_order_id'
+                    ) || [];
+                } catch {
+                    return [];
+                }
+            }
+        }
+    });
+
+    const clientMaterialsByJobOrder = useMemo(() => {
+        const map = new Map<string, number>();
+        (clientMaterialReceipts || []).forEach((mr: any) => {
+            if (!mr?.job_order_id) return;
+            if (mr.receipt_type !== 'توريد عميل') return;
+            if (mr.status === 'ملغي') return;
+            const key = String(mr.job_order_id);
+            map.set(key, roundMoney2((map.get(key) || 0) + Number(mr.total_amount || 0)));
+        });
+        return map;
+    }, [clientMaterialReceipts]);
+
+    const collectedByJobOrder = useMemo(() => {
+        const map = new Map<string, number>();
+        (jobOrderReceipts || []).forEach((rv: any) => {
+            if (!rv || rv.status === 'ملغي') return;
+            const allocs = Array.isArray(rv.job_order_allocations) ? rv.job_order_allocations : [];
+            if (allocs.length > 0) {
+                allocs.forEach((alloc: any) => {
+                    if (!alloc?.job_order_id) return;
+                    const key = String(alloc.job_order_id);
+                    map.set(key, roundMoney2((map.get(key) || 0) + Number(alloc.amount || 0)));
+                });
+            } else if (rv.job_order_id) {
+                const key = String(rv.job_order_id);
+                map.set(key, roundMoney2((map.get(key) || 0) + Number(rv.amount || 0)));
+            }
+        });
+        return map;
+    }, [jobOrderReceipts]);
+
     // ================= Data Merging & Filtering =================
     
     const mergedJobOrders = useMemo(() => {
@@ -169,6 +242,11 @@ export function useJobOrdersLogic() {
             const itemProgress = computeJobOrderProgressAndTimeline(jo, baseJobOrders);
             const linkedBoqBudget = resolveJobOrderTargetBudget(jo);
             const finalEffectiveCost = roundMoney2(effectiveCost + subClaimedTotal);
+            const clientReceivable = computeJobOrderClientReceivable(jo, {
+                clientMaterialsAmount: clientMaterialsByJobOrder.get(String(jo.id)) || 0,
+                collectedAmount: collectedByJobOrder.get(String(jo.id)) || 0,
+                defaultRetentionPercent: 10,
+            });
 
             return { 
                 ...jo, 
@@ -182,10 +260,11 @@ export function useJobOrdersLogic() {
                 subcontractor_paid: subPaidTotal, // المسدد نقداً للمقاول من إجمالي المستخلصات
                 total_allocated_overhead: totalAllocatedOverhead, // المصروفات العامة المحملة على أمر الشغل
                 effective_cost_with_overhead: roundMoney2(effectiveCost),
-                final_effective_cost: finalEffectiveCost // إجمالي التكلفة الفعلية متضمناً العمالة والخامات والمستخلصات المعتمدة
+                final_effective_cost: finalEffectiveCost, // إجمالي التكلفة الفعلية متضمناً العمالة والخامات والمستخلصات المعتمدة
+                client_receivable: clientReceivable // صافي المستحق طرف العميل بعد خصم الخامات ثم خصم 10% ضمان أعمال من شغل اليد
             }; 
         });
-    }, [baseJobOrders, joPerformance, generalAllocations]);
+    }, [baseJobOrders, joPerformance, generalAllocations, clientMaterialsByJobOrder, collectedByJobOrder]);
 
     const allFiltered = useMemo(() => {
         if (!mergedJobOrders) return [];
@@ -254,12 +333,22 @@ export function useJobOrdersLogic() {
         return allFiltered.slice(start, start + rowsPerPage);
     }, [allFiltered, currentPage, rowsPerPage]);
 
-    const kpis = useMemo(() => ({
-        total: allFiltered.length,
-        completed: allFiltered.filter((i: any) => i.status === 'مكتمل').length,
-        running: allFiltered.filter((i: any) => i.status === 'جاري التنفيذ').length,
-        suspended: allFiltered.filter((i: any) => i.status === 'موقوف').length
-    }), [allFiltered]);
+    const kpis = useMemo(() => {
+        const clientSummary = summarizeJobOrdersClientReceivables(allFiltered);
+        return {
+            total: allFiltered.length,
+            completed: allFiltered.filter((i: any) => i.status === 'مكتمل').length,
+            running: allFiltered.filter((i: any) => i.status === 'جاري التنفيذ').length,
+            suspended: allFiltered.filter((i: any) => i.status === 'موقوف').length,
+            clientGrossContract: clientSummary.grossContractAmount,
+            clientMaterialsTotal: clientSummary.clientMaterialsAmount,
+            clientLaborNet: clientSummary.laborNetAmount,
+            clientRetentionTotal: clientSummary.retentionAmount,
+            clientNetAfterRetention: clientSummary.netAfterRetention,
+            clientCollectedTotal: clientSummary.collectedAmount,
+            clientReceivableRemaining: clientSummary.remainingAtClient,
+        };
+    }, [allFiltered]);
 
     // ================= Handlers =================
     const handleAddNew = () => { 
