@@ -122,9 +122,23 @@ test('aggregateMultiVillaJobOrderReport rolls up multiple villas and items witho
   assert.equal(result.totals.totalActualCost, 2211.5);
   assert.equal(result.totals.companyActualCost, 1251.5);
   assert.equal(result.totals.profitAfterRetention, 2144.74);
+
+  const villa599 = result.byVilla.find((v) => v.projectId === 'p-599');
+  assert.ok(villa599);
+  assert.equal(villa599.laborTotal, 360);
+  assert.equal(villa599.laborDays, 3);
+  assert.equal(villa599.expensesTotal, 91.5);
+  assert.equal(villa599.materialsTotal, 0);
+  assert.equal(villa599.profitAfterRetention, 27.54);
+
+  const villa657 = result.byVilla.find((v) => v.projectId === 'p-657');
+  assert.ok(villa657);
+  assert.equal(villa657.laborTotal, 800);
+  assert.equal(villa657.materialsTotal, 960);
+  assert.equal(villa657.clientMaterialsAmount, 960);
 });
 
-test('MultiVillaJobOrderReportModal is wired into both Job Orders and Reports pages and excludes receipts/invoices', () => {
+test('MultiVillaJobOrderReportModal is wired into both Job Orders and Reports pages and renders per-villa frames', () => {
   const joPage = fs.readFileSync(path.join(process.cwd(), 'app', 'joborders', 'page.tsx'), 'utf8');
   const reportsPage = fs.readFileSync(path.join(process.cwd(), 'app', 'reports', 'page.tsx'), 'utf8');
   const modalSrc = fs.readFileSync(path.join(process.cwd(), 'app', 'joborders', 'MultiVillaJobOrderReportModal.tsx'), 'utf8');
@@ -133,6 +147,10 @@ test('MultiVillaJobOrderReportModal is wired into both Job Orders and Reports pa
   assert.match(reportsPage, /MultiVillaJobOrderReportModal/);
   assert.match(reportsPage, /كشف حساب أوامر الشغل/);
   assert.match(modalSrc, /r\.trans_type !== 'فواتير' && r\.trans_type !== 'سندات قبض'/);
+  assert.match(modalSrc, /كشف الحركات التفصيلي حسب كل فيلا/);
+  assert.match(modalSrc, /مكسب الفيلا/);
+  assert.match(modalSrc, /العمالة اليومية/);
+  assert.match(modalSrc, /row\.work_item/);
   assert.doesNotMatch(modalSrc, /فواتير المبيعات/);
   assert.doesNotMatch(modalSrc, /المحصل الفعلي/);
 });

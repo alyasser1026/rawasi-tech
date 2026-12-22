@@ -47,6 +47,12 @@ export interface MultiVillaGroupSummary {
   villaName: string;
   ordersCount: number;
   boqBudget: number;
+  laborTotal: number;
+  laborDays: number;
+  materialsTotal: number;
+  expensesTotal: number;
+  subClaimsTotal: number;
+  penaltiesTotal: number;
   totalActualCost: number;
   companyActualCost: number;
   invoicesTotal: number;
@@ -451,6 +457,12 @@ export function aggregateMultiVillaJobOrderReport(params: {
       villaName,
       ordersCount: 0,
       boqBudget: 0,
+      laborTotal: 0,
+      laborDays: 0,
+      materialsTotal: 0,
+      expensesTotal: 0,
+      subClaimsTotal: 0,
+      penaltiesTotal: 0,
       totalActualCost: 0,
       companyActualCost: 0,
       invoicesTotal: 0,
@@ -467,6 +479,12 @@ export function aggregateMultiVillaJobOrderReport(params: {
     };
     vg.ordersCount += 1;
     vg.boqBudget = roundMoney2(vg.boqBudget + boqBudget);
+    vg.laborTotal = roundMoney2(vg.laborTotal + laborTotal);
+    vg.laborDays = roundMoney2(vg.laborDays + techDays + helperDays);
+    vg.materialsTotal = roundMoney2(vg.materialsTotal + materialsTotal);
+    vg.expensesTotal = roundMoney2(vg.expensesTotal + directExpensesTotal + allocatedExpensesTotal);
+    vg.subClaimsTotal = roundMoney2(vg.subClaimsTotal + subClaimsTotal);
+    vg.penaltiesTotal = roundMoney2(vg.penaltiesTotal + penaltiesTotal);
     vg.totalActualCost = roundMoney2(vg.totalActualCost + totalActualCost);
     vg.companyActualCost = roundMoney2(vg.companyActualCost + profitSummary.companyActualCost);
     vg.invoicesTotal = roundMoney2(vg.invoicesTotal + invoicesTotal);
