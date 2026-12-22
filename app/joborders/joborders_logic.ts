@@ -346,6 +346,7 @@ export function useJobOrdersLogic() {
             clientRetentionTotal: clientSummary.retentionAmount,
             clientNetAfterRetention: clientSummary.netAfterRetention,
             clientCollectedTotal: clientSummary.collectedAmount,
+            clientRemainingWithRetention: clientSummary.remainingWithRetention,
             clientReceivableRemaining: clientSummary.remainingAtClient,
         };
     }, [allFiltered]);

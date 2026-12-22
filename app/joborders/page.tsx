@@ -96,12 +96,19 @@ export default function JobOrdersPage() {
             { label: 'موقوف', value: logic.kpis.suspended.toLocaleString('en-US'), tone: 'danger', icon: <CirclePause /> },
             { label: 'مكتمل', value: logic.kpis.completed.toLocaleString('en-US'), tone: 'success', icon: <CircleCheck /> },
             {
+              label: 'عند العميل (مع الضمان)',
+              amount: logic.kpis.clientRemainingWithRetention,
+              tone: 'info',
+              icon: <Wallet />,
+              hint: `شغل يد ${formatCompactCurrency(logic.kpis.clientLaborNet)} | الضمان ${formatCompactCurrency(logic.kpis.clientRetentionTotal)}`,
+            },
+            {
               label: 'عند العميل (بعد خصم 10%)',
               amount: logic.kpis.clientReceivableRemaining,
               tone: 'warning',
               icon: <Wallet />,
               hint: logic.kpis.clientCollectedTotal > 0
-                ? `شغل يد ${formatCompactCurrency(logic.kpis.clientLaborNet)} − ضمان ${formatCompactCurrency(logic.kpis.clientRetentionTotal)} − محصّل ${formatCompactCurrency(logic.kpis.clientCollectedTotal)}`
+                ? `صافي بعد الضمان ${formatCompactCurrency(logic.kpis.clientNetAfterRetention)} − محصّل ${formatCompactCurrency(logic.kpis.clientCollectedTotal)}`
                 : `البند ${formatCompactCurrency(logic.kpis.clientGrossContract)} − خامات ${formatCompactCurrency(logic.kpis.clientMaterialsTotal)} − ضمان ${formatCompactCurrency(logic.kpis.clientRetentionTotal)}`,
             },
           ]} />
@@ -524,17 +531,30 @@ export default function JobOrdersPage() {
                     </div>
 
                     {row.client_receivable && row.client_receivable.grossContractAmount > 0 && (
-                      <div
-                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-                        title={`سعر البند (${row.client_receivable.grossContractAmount.toLocaleString()}) − خامات (${row.client_receivable.clientMaterialsAmount.toLocaleString()}) = شغل يد (${row.client_receivable.laborNetAmount.toLocaleString()}) − ضمان ${row.client_receivable.retentionPercent}% (${row.client_receivable.retentionAmount.toLocaleString()})${row.client_receivable.collectedAmount > 0 ? ` − محصّل (${row.client_receivable.collectedAmount.toLocaleString()})` : ''}`}
-                      >
-                        <span style={{ color: 'var(--text-secondary)', fontWeight: 800 }}>
-                          عند العميل (بعد خصم {row.client_receivable.retentionPercent}%)
-                        </span>
-                        <span style={{ color: 'var(--accent-ink, #d97706)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
-                          {row.client_receivable.remainingAtClient.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol()}
-                        </span>
-                      </div>
+                      <>
+                        <div
+                          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                          title={`سعر البند (${row.client_receivable.grossContractAmount.toLocaleString()}) − خامات (${row.client_receivable.clientMaterialsAmount.toLocaleString()}) = شغل يد مع الضمان (${row.client_receivable.laborNetAmount.toLocaleString()})${row.client_receivable.collectedAmount > 0 ? ` − محصّل (${row.client_receivable.collectedAmount.toLocaleString()})` : ''}`}
+                        >
+                          <span style={{ color: 'var(--text-secondary)', fontWeight: 800 }}>
+                            عند العميل (مع الضمان)
+                          </span>
+                          <span style={{ color: 'var(--status-info, #0284c7)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                            {row.client_receivable.remainingWithRetention.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol()}
+                          </span>
+                        </div>
+                        <div
+                          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                          title={`شغل يد (${row.client_receivable.laborNetAmount.toLocaleString()}) − ضمان ${row.client_receivable.retentionPercent}% (${row.client_receivable.retentionAmount.toLocaleString()}) = صافي بعد الضمان (${row.client_receivable.netAfterRetention.toLocaleString()})${row.client_receivable.collectedAmount > 0 ? ` − محصّل (${row.client_receivable.collectedAmount.toLocaleString()})` : ''}`}
+                        >
+                          <span style={{ color: 'var(--text-secondary)', fontWeight: 800 }}>
+                            عند العميل (بعد خصم {row.client_receivable.retentionPercent}%)
+                          </span>
+                          <span style={{ color: 'var(--accent-ink, #d97706)', fontWeight: 900, fontSize: 'var(--fs-sm, 13px)', fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                            {row.client_receivable.remainingAtClient.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol()}
+                          </span>
+                        </div>
+                      </>
                     )}
 
                     {row.executor_type === 'مقاول باطن' || subcontractorClaimed > 0 ? (

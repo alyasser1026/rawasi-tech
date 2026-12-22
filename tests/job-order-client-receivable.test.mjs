@@ -58,10 +58,11 @@ test('computeJobOrderClientReceivable handles zero-material items, partial qty, 
   assert.equal(partial.retentionAmount, 62.95);
   assert.equal(partial.netAfterRetention, 566.51);
   assert.equal(partial.collectedAmount, 200);
+  assert.equal(partial.remainingWithRetention, 429.46);
   assert.equal(partial.remainingAtClient, 366.51);
 });
 
-test('summarizeJobOrdersClientReceivables aggregates across filtered job orders and UI wires summary KPI', () => {
+test('summarizeJobOrdersClientReceivables aggregates across filtered job orders and UI wires both with/after retention', () => {
   const first = computeJobOrderClientReceivable(
     {
       assigned_qty: 600.19,
@@ -91,9 +92,17 @@ test('summarizeJobOrdersClientReceivables aggregates across filtered job orders 
   assert.equal(summary.laborNetAmount, 3241.33);
   assert.equal(summary.retentionAmount, 324.13);
   assert.equal(summary.netAfterRetention, 2917.2);
+  assert.equal(summary.remainingWithRetention, 3241.33);
   assert.equal(summary.remainingAtClient, 2917.2);
 
   const pageSrc = fs.readFileSync(path.join(process.cwd(), 'app', 'joborders', 'page.tsx'), 'utf8');
+  assert.match(pageSrc, /عند العميل \(مع الضمان\)/);
   assert.match(pageSrc, /عند العميل \(بعد خصم 10%\)/);
+  assert.match(pageSrc, /clientRemainingWithRetention/);
   assert.match(pageSrc, /clientReceivableRemaining/);
+
+  const ledgerSrc = fs.readFileSync(path.join(process.cwd(), 'app', 'joborders', 'JobOrderLedgerModal.tsx'), 'utf8');
+  assert.match(ledgerSrc, /عند العميل \(مع ضمان الأعمال\)/);
+  assert.match(ledgerSrc, /عند العميل \(بعد خصم الضمان/);
+  assert.match(ledgerSrc, /computeJobOrderClientReceivable/);
 });

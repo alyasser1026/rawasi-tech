@@ -22,6 +22,7 @@ import { fetchDailyWorkerExpenseAllocations } from '@/lib/dailyWorkerExpenseAllo
 import { useRealtimeTableRefresh } from '@/lib/useRealtimeSync';
 import {
     computeJobOrderBudgetComparison,
+    computeJobOrderClientReceivable,
     isHelperOrGeneralWorkerRole,
     resolveAuthoritativeWorkerRole,
     resolveJobOrderTargetBudget,
@@ -36,11 +37,12 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
     const [assignmentData, setAssignmentData] = useState<any[]>([]);
     const [claimsData, setClaimsData] = useState<any[]>([]);
     const [directPaymentsData, setDirectPaymentsData] = useState<any[]>([]);
+    const [clientMaterialsTotal, setClientMaterialsTotal] = useState<number>(0);
     const [liveBoqBudget, setLiveBoqBudget] = useState<any>(null);
     const [refreshNonce, setRefreshNonce] = useState(0);
 
     useRealtimeTableRefresh(
-        ['labor_daily_logs', 'expenses', 'boq_budget', 'job_orders', 'material_issues', 'material_issue_lines', 'sub_claims', 'partners', 'violations'],
+        ['labor_daily_logs', 'expenses', 'boq_budget', 'job_orders', 'material_issues', 'material_issue_lines', 'material_receipts', 'sub_claims', 'partners', 'violations', 'receipt_vouchers'],
         () => {
             if (isOpen) setRefreshNonce((n) => n + 1);
         }
@@ -53,8 +55,8 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             setLoading(true);
             const targetId = jobOrder.id || jobOrder.job_order_id;
 
-            // 1. جلب السجل الموحد لأمر الشغل من الفيو + سحب المسمى الوظيفي المعتمد من جدول الشركاء (partners.job_role)
-            const [{ data: ledger }, { data: laborLogMeta }] = await Promise.all([
+            // 1. جلب السجل الموحد لأمر الشغل من الفيو + سحب المسمى الوظيفي المعتمد من جدول الشركاء (partners.job_role) + خامات العميل
+            const [{ data: ledger }, { data: laborLogMeta }, { data: clientReceipts }] = await Promise.all([
                 supabase
                     .from('job_order_ledger_view')
                     .select('*')
@@ -63,8 +65,17 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                 supabase
                     .from('labor_daily_logs')
                     .select('id, skill_level, worker_partner_id, partners:worker_partner_id(job_role)')
+                    .eq('job_order_id', targetId),
+                supabase
+                    .from('material_receipts')
+                    .select('id, receipt_type, total_amount, status')
                     .eq('job_order_id', targetId)
             ]);
+
+            const clientMatSum = (clientReceipts || [])
+                .filter((mr: any) => mr?.receipt_type === 'توريد عميل' && mr?.status !== 'ملغي')
+                .reduce((sum: number, mr: any) => sum + Number(mr.total_amount || 0), 0);
+            setClientMaterialsTotal(clientMatSum);
 
             const laborRoleByLogId = new Map<string, string>();
             (laborLogMeta || []).forEach((logRow: any) => {
@@ -269,6 +280,15 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
         // المتبقي غير المحصل طرف العميل (قيمة الفواتير/العقد ناقص المحصل بسندات القبض)
         const customerRemainingBalance = Math.max(0, targetBilledOrContract - receiptsTotal);
 
+        // تفصيل المستحق عند العميل: مع ضمان الأعمال (شغل اليد بعد طرح خامات العميل) وبعد خصم ضمان الأعمال (10% على شغل اليد)
+        const clientReceivable = computeJobOrderClientReceivable(jobOrder, {
+            boqOverride: effectiveBoqBudget,
+            grossAmountOverride: invoicesTotal > 0 ? invoicesTotal : undefined,
+            clientMaterialsAmount: clientMaterialsTotal,
+            collectedAmount: receiptsTotal,
+            defaultRetentionPercent: 10,
+        });
+
         const totalActualCost =
             laborTotal +
             materialsTotal +
@@ -299,13 +319,14 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
             totalBilledRevenue,
             totalCollectedRevenue,
             customerRemainingBalance,
+            clientReceivable,
             totalActualCost,
             boqBudget,
             contractValue,
             budgetRemaining,
             netCashFlow
         };
-    }, [ledgerData, claimsData, jobOrder, effectiveBoqBudget]);
+    }, [ledgerData, claimsData, jobOrder, effectiveBoqBudget, clientMaterialsTotal]);
 
     const budgetComparison = useMemo(
         () =>
@@ -965,8 +986,11 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                 </div>
                 <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '0.75rem', textAlign: 'center' }}>
                     <div style={{ fontSize: '10.5px', color: '#92400e', fontWeight: 800 }}>⏳ المتبقي طرف العميل</div>
-                    <div style={{ fontSize: '13px', fontWeight: 900, color: '#d97706', marginTop: '0.2rem' }} dir="ltr">
-                        {formatCurrency(metrics.customerRemainingBalance)}
+                    <div style={{ fontSize: '12.5px', fontWeight: 900, color: '#d97706', marginTop: '0.2rem' }} dir="ltr">
+                        {formatCurrency(metrics.clientReceivable.remainingWithRetention)}
+                    </div>
+                    <div style={{ fontSize: '9.5px', color: '#78350f', fontWeight: 800, marginTop: '0.15rem' }}>
+                        بعد الضمان ({metrics.clientReceivable.retentionPercent}%): {formatCurrency(metrics.clientReceivable.remainingAtClient)}
                     </div>
                 </div>
                 <div style={{ background: metrics.netCashFlow >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${metrics.netCashFlow >= 0 ? '#bbf7d0' : '#fecaca'}`, borderRadius: '10px', padding: '0.75rem', textAlign: 'center' }}>
@@ -1583,9 +1607,22 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                         </div>
 
                         <div style={{ background: 'rgba(245, 158, 11, 0.22)', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid rgba(251, 191, 36, 0.45)' }}>
-                            <div style={{ fontSize: '11px', color: '#fef08a', fontWeight: 800 }}>⏳ المتبقي طرف العميل</div>
-                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#fde047' }}>
-                                {formatCurrency(metrics.customerRemainingBalance)}
+                            <div style={{ fontSize: '11px', color: '#fef08a', fontWeight: 800 }}>⏳ عند العميل (مع ضمان الأعمال)</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatCurrency(metrics.clientReceivable.laborNetAmount)}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'rgba(254, 240, 138, 0.9)', fontWeight: 800, marginTop: '0.15rem', fontVariantNumeric: 'tabular-nums' }}>
+                                متبقي: {formatCurrency(metrics.clientReceivable.remainingWithRetention)} | ضمان {metrics.clientReceivable.retentionPercent}%: {formatCurrency(metrics.clientReceivable.retentionAmount)}
+                            </div>
+                        </div>
+
+                        <div style={{ background: 'rgba(139, 92, 246, 0.22)', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid rgba(167, 139, 250, 0.45)' }}>
+                            <div style={{ fontSize: '11px', color: '#ede9fe', fontWeight: 800 }}>✅ عند العميل (بعد خصم الضمان {metrics.clientReceivable.retentionPercent}%)</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#ddd6fe', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatCurrency(metrics.clientReceivable.netAfterRetention)}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'rgba(237, 233, 254, 0.9)', fontWeight: 800, marginTop: '0.15rem', fontVariantNumeric: 'tabular-nums' }}>
+                                متبقي: {formatCurrency(metrics.clientReceivable.remainingAtClient)}{metrics.clientReceivable.clientMaterialsAmount > 0 ? ` | خامات: ${formatCurrency(metrics.clientReceivable.clientMaterialsAmount)}` : ''}
                             </div>
                         </div>
                     </div>
