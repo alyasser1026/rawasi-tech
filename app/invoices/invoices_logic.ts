@@ -6,6 +6,10 @@ import { useToast } from '@/lib/toast-context';
 import { useCompany } from '@/lib/CompanyContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchPaginatedData } from '@/lib/supabase-pagination';
+import {
+    buildReceiptJobOrderAllocationsFromInvoice,
+    normalizeReceiptJobOrderPayload,
+} from '@/lib/receipt-job-orders';
 
 type CompanyAccountRow = { id: string; code: string; name: string };
 type AdjustmentBalanceRow = { invoice_id: string; paid_amount: number | string; net_adjustment: number | string; balance: number | string };
@@ -197,9 +201,13 @@ export function useInvoicesLogic() {
         const selectedProjects = projects.filter((p: any) => pIds.includes(String(p.id)));
         const pName = inv.client_name || inv.partners?.name || '';
 
-        const invLines = Array.isArray(inv.lines_data) ? inv.lines_data : [];
-        const invJobOrders = Array.from(new Set(invLines.map((l: any) => l?.job_order_id).filter(Boolean)));
-        const singleLine = invJobOrders.length === 1 ? invLines.find((l: any) => l?.job_order_id === invJobOrders[0]) : null;
+        const amountToCollect = balance > 0 ? Number(balance.toFixed(2)) : 0;
+        const invoiceAllocations = buildReceiptJobOrderAllocationsFromInvoice(
+            inv,
+            amountToCollect,
+            selectedProjects
+        );
+        const singleAlloc = invoiceAllocations.length === 1 ? invoiceAllocations[0] : null;
 
         const defaultCustomerAcc = defaultAccounts['123'];
         const defaultSafeAcc = defaultAccounts['122'] || defaultAccounts['121'];
@@ -213,10 +221,12 @@ export function useInvoicesLogic() {
             partner_name: pName,
             selected_projects: selectedProjects,
             project_ids: pIds,
-            jo_project_id: singleLine?.project_id || (selectedProjects.length === 1 ? selectedProjects[0].id : null),
-            job_order_id: singleLine ? singleLine.job_order_id : null,
-            amount: balance > 0 ? Number(balance.toFixed(2)) : 0,
+            jo_project_id: singleAlloc?.project_id || (selectedProjects.length === 1 ? selectedProjects[0].id : null),
+            job_order_id: singleAlloc ? singleAlloc.job_order_id : null,
+            job_order_allocations: invoiceAllocations,
+            amount: amountToCollect,
             payment_method: 'نقدي (كاش)',
+            notes: `تحصيل فاتورة #${inv.invoice_number}`,
             partner_acc_id: inv.debit_account_id || defaultCustomerAcc?.id || null,
             partner_acc_name: inv.debit_acc?.name || defaultCustomerAcc?.name || 'العملاء (أصحاب المشاريع)',
             safe_bank_acc_id: defaultSafeAcc?.id || null,
@@ -482,11 +492,18 @@ export function useInvoicesLogic() {
             const cleanId = (id: any) => (id && typeof id === 'string' && id.trim() !== '') ? id : null;
             const finalAmount = Number(receiptData.amount || 0);
             if (finalAmount <= 0) throw new Error("AMOUNT_ZERO");
-            if ((receiptData.project_ids || []).length > 0 && !cleanId(receiptData.job_order_id)) {
-                throw new Error("يرجى اختيار أمر الشغل عشان التحصيل يتسجل عليه");
+
+            const normalized = normalizeReceiptJobOrderPayload({
+                amount: finalAmount,
+                project_ids: receiptData.project_ids,
+                job_order_id: receiptData.job_order_id,
+                job_order_allocations: receiptData.job_order_allocations,
+            });
+            if (!normalized.ok) {
+                throw new Error(normalized.error);
             }
 
-            const dataToSave = {
+            const dataToSave: Record<string, any> = {
                 receipt_number: receiptData.receipt_number || autoNumber,
                 date: receiptData.date || new Date().toISOString().split('T')[0],
                 amount: finalAmount,
@@ -494,14 +511,24 @@ export function useInvoicesLogic() {
                 notes: receiptData.notes || `سداد دفعة من فاتورة #${receiptData.invoice_number}`,
                 partner_id: cleanId(receiptData.partner_id),
                 invoice_id: cleanId(receiptData.invoice_id),
-                job_order_id: cleanId(receiptData.job_order_id),
+                job_order_id: normalized.job_order_id,
+                job_order_allocations: normalized.job_order_allocations,
                 safe_bank_acc_id: cleanId(receiptData.safe_bank_acc_id),
                 partner_acc_id: cleanId(receiptData.partner_acc_id),
-                project_ids: receiptData.project_ids && receiptData.project_ids.length > 0 ? receiptData.project_ids : null,
+                project_ids: normalized.project_ids,
+                attachment_url: receiptData.attachment_url || null,
                 status: 'مسودة' // 🚀 السند ينشأ كمسودة لترحيله يدوياً لاحقاً
             };
 
-            const { error: receiptErr } = await supabase.from('receipt_vouchers').insert([dataToSave]);
+            let { error: receiptErr } = await supabase.from('receipt_vouchers').insert([dataToSave]);
+            if (receiptErr && (receiptErr.code === '42703' || String(receiptErr.message || '').includes('job_order_allocations'))) {
+                if (normalized.job_order_allocations.length > 1) {
+                    throw new Error('يلزم تشغيل تحديث قاعدة البيانات (20261222210000_receipt_voucher_multi_job_orders.sql) في Supabase لدعم أكثر من أمر شغل في سند القبض.');
+                }
+                const { job_order_allocations: _drop, ...legacyData } = dataToSave;
+                const retry = await supabase.from('receipt_vouchers').insert([legacyData]);
+                receiptErr = retry.error;
+            }
             if (receiptErr) throw receiptErr;
         },
         onError: (err: any) => {

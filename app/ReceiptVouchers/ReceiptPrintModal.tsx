@@ -49,7 +49,21 @@ export default function ReceiptPrintModal({ isOpen, onClose, record }: { isOpen:
                     next.treasury = label(record.safe_bank_acc_id);
                     next.partnerAccount = label(record.partner_acc_id);
                 }
-                if (record.job_order_id) {
+                const allocs = Array.isArray(record.job_order_allocations) ? record.job_order_allocations : [];
+                if (allocs.length > 0) {
+                    const labels = allocs
+                        .map((a: any) => [a.order_number, a.project_name ? `(${a.project_name})` : ''].filter(Boolean).join(' '))
+                        .filter(Boolean);
+                    if (labels.length > 0) {
+                        next.jobOrder = labels.join(' — ');
+                    } else {
+                        const ids = allocs.map((a: any) => a.job_order_id).filter(Boolean);
+                        if (ids.length) {
+                            const { data: jos } = await supabase.from('job_orders').select('order_number').in('id', ids);
+                            next.jobOrder = (jos || []).map((j: any) => j.order_number).filter(Boolean).join(' — ');
+                        }
+                    }
+                } else if (record.job_order_id) {
                     const { data: jo } = await supabase.from('job_orders').select('order_number').eq('id', record.job_order_id).maybeSingle();
                     next.jobOrder = jo?.order_number ? String(jo.order_number) : '';
                 }

@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/lib/toast-context';
 import { fetchPaginatedData } from '@/lib/supabase-pagination';
+import { normalizeReceiptJobOrderPayload } from '@/lib/receipt-job-orders';
 
 export function useReceiptVouchersLogic() {
     const queryClient = useQueryClient();
@@ -52,14 +53,25 @@ export function useReceiptVouchersLogic() {
                 .order('id', { ascending: true });
 
             const rec = await fetchPaginatedData(buildQuery, 'id');
-            const { data: allProjects } = await supabase.from('projects').select('id, "Property"');
+            const [{ data: allProjects }, { data: allJobOrders }] = await Promise.all([
+                supabase.from('projects').select('id, "Property"'),
+                supabase.from('job_orders').select('id, order_number'),
+            ]);
+            const joNoById = new Map((allJobOrders || []).map((j: any) => [String(j.id), String(j.order_number || '')]));
 
-            return rec?.map(voucher => ({
-                ...voucher,
-                project_names: voucher.project_ids && allProjects
-                    ? allProjects.filter(p => voucher.project_ids.includes(p.id)).map(p => p.Property).join(' ، ')
-                    : '---'
-            })) || [];
+            return rec?.map(voucher => {
+                const allocs = Array.isArray(voucher.job_order_allocations) ? voucher.job_order_allocations : [];
+                const joNumbers = allocs.length > 0
+                    ? allocs.map((a: any) => a.order_number || joNoById.get(String(a.job_order_id)) || '').filter(Boolean)
+                    : (voucher.job_order_id ? [joNoById.get(String(voucher.job_order_id)) || ''].filter(Boolean) : []);
+                return {
+                    ...voucher,
+                    project_names: voucher.project_ids && allProjects
+                        ? allProjects.filter(p => voucher.project_ids.includes(p.id)).map(p => p.Property).join(' ، ')
+                        : '---',
+                    job_order_numbers: joNumbers,
+                };
+            }) || [];
         }
     });
 
@@ -103,21 +115,26 @@ export function useReceiptVouchersLogic() {
         mutationFn: async (record: any) => {
             const cleanId = (id: any) => (id && typeof id === 'string' && id.trim() !== '') ? id : null;
             const amount = Number(record.amount || 0);
-            
-            if (amount <= 0) throw new Error("يجب أن يكون المبلغ أكبر من صفر");
-            if ((record.project_ids || []).length > 0 && !cleanId(record.job_order_id)) {
-                throw new Error("يرجى اختيار أمر الشغل عشان التحصيل يتسجل عليه");
+            const normalized = normalizeReceiptJobOrderPayload({
+                amount,
+                project_ids: record.project_ids,
+                job_order_id: record.job_order_id,
+                job_order_allocations: record.job_order_allocations,
+            });
+            if (!normalized.ok) {
+                throw new Error(normalized.error);
             }
 
-            const voucherData = {
+            const voucherData: Record<string, any> = {
                 receipt_number: record.receipt_number || `RV-${Date.now()}`, 
                 date: record.date || new Date().toISOString().split('T')[0],
                 payment_method: record.payment_method || 'نقدي (كاش)',
                 amount: amount, 
                 invoice_id: cleanId(record.invoice_id),
                 partner_id: cleanId(record.partner_id),
-                project_ids: record.project_ids || null,
-                job_order_id: cleanId(record.job_order_id),
+                project_ids: normalized.project_ids,
+                job_order_id: normalized.job_order_id,
+                job_order_allocations: normalized.job_order_allocations,
                 safe_bank_acc_id: cleanId(record.safe_bank_acc_id),
                 partner_acc_id: cleanId(record.partner_acc_id),
                 reference_number: record.reference_number || null,
@@ -126,13 +143,21 @@ export function useReceiptVouchersLogic() {
                 status: record.status || 'مسودة'
             };
 
-            if (record.id) {
-                const { error } = await supabase.from('receipt_vouchers').update(voucherData).eq('id', record.id);
-                if (error) throw error;
-            } else {
-                const { error } = await supabase.from('receipt_vouchers').insert([voucherData]);
-                if (error) throw error;
+            const persist = async (payload: Record<string, any>) =>
+                record.id
+                    ? supabase.from('receipt_vouchers').update(payload).eq('id', record.id)
+                    : supabase.from('receipt_vouchers').insert([payload]);
+
+            let { error } = await persist(voucherData);
+            if (error && (error.code === '42703' || String(error.message || '').includes('job_order_allocations'))) {
+                if (normalized.job_order_allocations.length > 1) {
+                    throw new Error('يلزم تشغيل تحديث قاعدة البيانات (20261222210000_receipt_voucher_multi_job_orders.sql) في Supabase لدعم أكثر من أمر شغل في سند القبض.');
+                }
+                const { job_order_allocations: _drop, ...legacyPayload } = voucherData;
+                const retry = await persist(legacyPayload);
+                error = retry.error;
             }
+            if (error) throw error;
         },
         onSuccess: () => {
             setIsEditModalOpen(false);

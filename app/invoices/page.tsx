@@ -261,12 +261,35 @@ export default function InvoicesPage() {
                 }}><FilePlus2 size={16} aria-hidden="true" /></button>
             )}
 
-            {/* 🚀 السحر هنا: دمجنا needsPayment في الشرط عشان يخفي الزرار */}
+            {/* زر تحصيل واضح ينزل مباشرة في سندات القبض على كل أوامر الشغل المربوطة بالفاتورة */}
             {needsPayment && isApproved && logic.handleOpenPaymentModal && (
-              <button onClick={(e) => {
-                  e.stopPropagation(); 
-                  logic.handleOpenPaymentModal(row); 
-                }} className="btn-glass-pay" title="تسجيل سند قبض / دفعة إضافية" style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-xl)', transition: '0.2s' }}><Banknote size={15} aria-hidden="true" /></button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  logic.handleOpenPaymentModal(row);
+                }}
+                className="btn-glass-pay"
+                title="تحصيل الفاتورة في سندات القبض على أوامر الشغل المرتبطة"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  padding: '0.38rem 0.72rem',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: 'rgba(16, 185, 129, 0.16)',
+                  color: '#059669',
+                  fontWeight: 900,
+                  fontSize: 'var(--fs-xs)',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  transition: '0.2s',
+                }}
+              >
+                <Banknote size={15} aria-hidden="true" />
+                <span>تحصيل</span>
+              </button>
             )}
           </div>
         );

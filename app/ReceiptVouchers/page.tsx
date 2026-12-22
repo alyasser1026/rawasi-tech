@@ -130,13 +130,21 @@ export default function ReceiptVouchersPage() {
             }
         },
         {
-            header: 'المشروع / العقار',
+            header: 'المشروع / أوامر الشغل',
             accessor: 'project_names',
             render: (row: any) => {
                 if (!row) return null;
+                const joNums: string[] = Array.isArray(row.job_order_numbers) ? row.job_order_numbers : [];
                 return (
-                    <div style={{ color: THEME.brand.gold, fontSize: 'var(--fs-sm)', fontWeight: 800, maxWidth: '11.25rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {row.project_names || '---'}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', maxWidth: '13rem' }}>
+                        <div style={{ color: THEME.brand.gold, fontSize: 'var(--fs-sm)', fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={row.project_names || ''}>
+                            {row.project_names || '---'}
+                        </div>
+                        {joNums.length > 0 && (
+                            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={joNums.join(' ، ')} dir="ltr">
+                                {joNums.length > 2 ? `${joNums.slice(0, 2).join(' ، ')} (+${joNums.length - 2})` : joNums.join(' ، ')}
+                            </div>
+                        )}
                     </div>
                 );
             }
