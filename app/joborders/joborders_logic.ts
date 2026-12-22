@@ -578,6 +578,7 @@ export function useJobOrdersLogic() {
 
     return {
         jobOrders: paginatedJobOrders,
+        allJobOrders: mergedJobOrders,
         allFiltered,
         projects,
         isLoading,

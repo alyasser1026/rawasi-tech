@@ -12,6 +12,7 @@ import { useCompany } from '@/lib/CompanyContext';
 import AllProjectsPrintModal from './AllProjectsPrintModal';
 import ProjectReportsHub from './ProjectReportsHub';
 import DailyExecutiveReport from './DailyExecutiveReport';
+import MultiVillaJobOrderReportModal from '@/app/joborders/MultiVillaJobOrderReportModal';
 import {
   ContractWaterfallChart,
   ProjectsPerformanceCharts,
@@ -42,6 +43,7 @@ export default function ReportsPage() {
   const [reportScope, setReportScope] = useState<'daily' | 'master' | 'project_reports'>('master');
   const [expandedProjects, setExpandedProjects] = useState<string[]>([]);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isMultiVillaReportOpen, setIsMultiVillaReportOpen] = useState(false);
 
   const toggleProject = (id: string) => {
     setExpandedProjects((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
@@ -233,6 +235,10 @@ export default function ReportsPage() {
                   <span>فتح التقرير اليومي والرسوم البيانية</span>
                 </button>
               )}
+              <button type="button" className="btn-main-glass rpt-btn-neutral" onClick={() => setIsMultiVillaReportOpen(true)}>
+                <Layers size={16} aria-hidden="true" />
+                <span>كشف حساب أوامر الشغل (فلل وبنود)</span>
+              </button>
               <button type="button" className="btn-main-glass gold" onClick={exportFullExcel} disabled={!d}>
                 <FileSpreadsheet size={16} aria-hidden="true" />
                 <span>تصدير التقرير الشامل (Excel)</span>
@@ -1164,6 +1170,10 @@ export default function ReportsPage() {
             />
           </div>
         )}
+        <MultiVillaJobOrderReportModal
+          isOpen={isMultiVillaReportOpen}
+          onClose={() => setIsMultiVillaReportOpen(false)}
+        />
       </MasterPage>
     </div>
   );

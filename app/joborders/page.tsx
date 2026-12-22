@@ -15,8 +15,9 @@ import SmartCombo from '@/components/SmartCombo';
 // 🎬 المودالات
 import JobOrderModal from './JobOrderModal';
 import JobOrderLedgerModal from './JobOrderLedgerModal'; 
+import MultiVillaJobOrderReportModal from './MultiVillaJobOrderReportModal';
 import LoadingScreen from '@/components/LoadingScreen';
-import { HardHat, Handshake, Activity, CircleCheck, CirclePause, ClipboardList, Building2, BookOpen, Edit3, CheckCircle2, Clock, Wallet } from 'lucide-react';
+import { HardHat, Handshake, Activity, CircleCheck, CirclePause, ClipboardList, Building2, BookOpen, Edit3, CheckCircle2, Clock, Wallet, Layers } from 'lucide-react';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { resolveJobOrderTargetBudget, roundMoney2 } from '@/lib/projectBudgetCalculations';
 import { formatCompactCurrency } from '@/lib/helpers';
@@ -27,6 +28,7 @@ export default function JobOrdersPage() {
   const logic = useJobOrdersLogic(); 
   
   const [mounted, setMounted] = useState(false);
+  const [isMultiReportOpen, setIsMultiReportOpen] = useState(false);
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -55,6 +57,16 @@ export default function JobOrdersPage() {
           إصدار أمر تشغيل جديد
         </button>
       </SecureAction>
+
+      <button
+        type="button"
+        className="btn-main-glass green"
+        onClick={() => setIsMultiReportOpen(true)}
+        title="اختر مجموعة فلل وبنود لإصدار كشف حساب مجمّع مطابق لدفتر الأستاذ"
+      >
+        <Layers size={16} />
+        <span>كشف حساب مجمع (فلل وبنود)</span>
+      </button>
 
       {logic.selectedIds.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.3125rem', paddingTop: '0.9375rem', borderTop: '1px dashed rgba(255,255,255,0.2)' }}>
@@ -783,6 +795,16 @@ export default function JobOrdersPage() {
           isOpen={logic.isLedgerOpen} 
           onClose={() => logic.setIsLedgerOpen(false)} 
           jobOrder={logic.ledgerRecord} 
+        />
+      )}
+
+      {/* 🏢 كشف الحساب المجمّع لمجموعة فلل وبنود */}
+      {mounted && isMultiReportOpen && (
+        <MultiVillaJobOrderReportModal
+          isOpen={isMultiReportOpen}
+          onClose={() => setIsMultiReportOpen(false)}
+          jobOrders={logic.allJobOrders}
+          initialSelectedJobOrderIds={logic.selectedIds}
         />
       )}
       
