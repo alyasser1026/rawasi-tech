@@ -296,6 +296,11 @@ export default function MultiVillaJobOrderReportModal({
     printReportElement('multi-villa-jo-printable', title);
   }, [report.totals.villasCount, report.totals.ordersCount]);
 
+  const visibleUnifiedLedger = useMemo(
+    () => report.unifiedLedger.filter((r) => r.trans_type !== 'فواتير' && r.trans_type !== 'سندات قبض'),
+    [report.unifiedLedger]
+  );
+
   const handleExportExcel = useCallback(() => {
     const wb = XLSX.utils.book_new();
 
@@ -310,8 +315,6 @@ export default function MultiVillaJobOrderReportModal({
       'شغل اليد (مع الضمان)': r.clientReceivable.laborNetAmount,
       'ضمان الأعمال': r.clientReceivable.retentionAmount,
       'عند العميل (بعد خصم الضمان)': r.clientReceivable.netAfterRetention,
-      'المحصّل فعلياً': r.receiptsTotal,
-      'المتبقي بعد الضمان': r.clientReceivable.remainingAtClient,
       'التكلفة الفعلية الكلية': r.totalActualCost,
       'تكلفة الشركة الفعلية': r.profitSummary.companyActualCost,
       'مكسب البند (مع الضمان)': r.profitSummary.profitWithRetention,
@@ -328,8 +331,6 @@ export default function MultiVillaJobOrderReportModal({
       'شغل اليد (مع الضمان)': report.totals.laborNetAmount,
       'ضمان الأعمال': report.totals.retentionAmount,
       'عند العميل (بعد خصم الضمان)': report.totals.netAfterRetention,
-      'المحصّل فعلياً': report.totals.receiptsTotal,
-      'المتبقي بعد الضمان': report.totals.remainingAtClient,
       'التكلفة الفعلية الكلية': report.totals.totalActualCost,
       'تكلفة الشركة الفعلية': report.totals.companyActualCost,
       'مكسب البند (مع الضمان)': report.totals.profitWithRetention,
@@ -337,7 +338,7 @@ export default function MultiVillaJobOrderReportModal({
     });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summarySheet), 'ملخص الفلل والبنود');
 
-    const ledgerSheet = report.unifiedLedger.map((l) => ({
+    const ledgerSheet = visibleUnifiedLedger.map((l) => ({
       'التاريخ': l.trans_date ? String(l.trans_date).slice(0, 10) : '---',
       'الفيلا': l.villa_name,
       'أمر الشغل': l.order_number,
@@ -355,7 +356,7 @@ export default function MultiVillaJobOrderReportModal({
       prefix: 'MVJO',
     }).baseName;
     XLSX.writeFile(wb, `${fileName}.xlsx`);
-  }, [report]);
+  }, [report, visibleUnifiedLedger]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -371,8 +372,8 @@ export default function MultiVillaJobOrderReportModal({
   }, [isOpen, handlePrint, onClose]);
 
   const countByType = (type: string) => {
-    if (type === 'الكل') return report.unifiedLedger.length;
-    return report.unifiedLedger.filter((d) => d.trans_type === type).length;
+    if (type === 'الكل') return visibleUnifiedLedger.length;
+    return visibleUnifiedLedger.filter((d) => d.trans_type === type).length;
   };
 
   const tabs = [
@@ -382,16 +383,14 @@ export default function MultiVillaJobOrderReportModal({
     { id: 'دفعات مقاولين', label: 'مستخلصات المقاولين', icon: HardHat, count: countByType('دفعات مقاولين') },
     { id: 'مصروفات نثرية', label: 'المصروفات المباشرة', icon: Wallet, count: countByType('مصروفات نثرية') },
     { id: 'خامات مصروفة', label: 'الخامات المنصرفة', icon: Package, count: countByType('خامات مصروفة') },
-    { id: 'فواتير', label: 'فواتير المبيعات', icon: FileSpreadsheet, count: countByType('فواتير') },
-    { id: 'سندات قبض', label: 'تحصيلات العميل', icon: Receipt, count: countByType('سندات قبض') },
     { id: 'جزاءات', label: 'الجزاءات', icon: AlertTriangle, count: countByType('جزاءات') },
     { id: 'تقرير الطباعة', label: 'معاينة وطباعة التقرير الشامل', icon: Printer, count: null },
   ];
 
   const activeLedgerRows = useMemo(() => {
-    if (activeTab === 'الكل') return report.unifiedLedger;
-    return report.unifiedLedger.filter((r) => r.trans_type === activeTab);
-  }, [activeTab, report.unifiedLedger]);
+    if (activeTab === 'الكل') return visibleUnifiedLedger;
+    return visibleUnifiedLedger.filter((r) => r.trans_type === activeTab);
+  }, [activeTab, visibleUnifiedLedger]);
 
   const activeLedgerSum = useMemo(
     () => activeLedgerRows.reduce((s, r) => s + Number(r.amount || 0), 0),
@@ -449,7 +448,7 @@ export default function MultiVillaJobOrderReportModal({
           table { page-break-inside: auto !important; }
           tr { page-break-inside: avoid !important; }
           thead { display: table-header-group !important; }
-          tfoot { display: table-footer-group !important; }
+          tfoot { display: table-row-group !important; }
         }
       `}</style>
 
@@ -474,7 +473,7 @@ export default function MultiVillaJobOrderReportModal({
       />
 
       {/* KPI Strip for Print */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0.6rem', margin: '1rem 0', pageBreakInside: 'avoid' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.6rem', margin: '1rem 0', pageBreakInside: 'avoid' }}>
         <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '0.65rem', textAlign: 'center' }}>
           <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 800 }}>🎯 الميزانية التقديرية</div>
           <div style={{ fontSize: '12.5px', fontWeight: 900, color: '#334155', marginTop: '0.2rem' }} dir="ltr">{formatCurrency(t.boqBudget)}</div>
@@ -492,11 +491,7 @@ export default function MultiVillaJobOrderReportModal({
         <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '10px', padding: '0.65rem', textAlign: 'center' }}>
           <div style={{ fontSize: '10px', color: '#5b21b6', fontWeight: 800 }}>✅ بعد خصم الضمان</div>
           <div style={{ fontSize: '12.5px', fontWeight: 900, color: '#6d28d9', marginTop: '0.2rem' }} dir="ltr">{formatCurrency(t.netAfterRetention)}</div>
-          <div style={{ fontSize: '9.5px', color: '#4c1d95', fontWeight: 700 }}>متبقي: {formatCurrency(t.remainingAtClient)}</div>
-        </div>
-        <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '0.65rem', textAlign: 'center' }}>
-          <div style={{ fontSize: '10px', color: '#065f46', fontWeight: 800 }}>💰 المحصل الفعلي</div>
-          <div style={{ fontSize: '12.5px', fontWeight: 900, color: '#059669', marginTop: '0.2rem' }} dir="ltr">{formatCurrency(t.receiptsTotal)}</div>
+          <div style={{ fontSize: '9.5px', color: '#4c1d95', fontWeight: 700 }}>خامات عميل: {formatCurrency(t.clientMaterialsAmount)}</div>
         </div>
         <div style={{ background: t.profitAfterRetention >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${t.profitAfterRetention >= 0 ? '#bbf7d0' : '#fecaca'}`, borderRadius: '10px', padding: '0.65rem', textAlign: 'center' }}>
           <div style={{ fontSize: '10px', color: t.profitAfterRetention >= 0 ? '#166534' : '#991b1b', fontWeight: 800 }}>📈 مكسب البنود (بعد الضمان)</div>
@@ -559,7 +554,7 @@ export default function MultiVillaJobOrderReportModal({
 
       {/* Unified Detailed Ledger Table */}
       <h4 style={{ margin: '1rem 0 0.5rem', fontSize: '13px', fontWeight: 900, color: '#0f172a' }}>
-        2) كشف الحركات التفصيلي الموحّد ({report.unifiedLedger.length} حركة)
+        2) كشف الحركات التفصيلي الموحّد ({visibleUnifiedLedger.length} حركة)
       </h4>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px', textAlign: 'right' }}>
         <thead>
@@ -574,7 +569,7 @@ export default function MultiVillaJobOrderReportModal({
           </tr>
         </thead>
         <tbody>
-          {report.unifiedLedger.map((row, idx) => (
+          {visibleUnifiedLedger.map((row, idx) => (
             <tr key={`${row.job_order_id}-${row.source_id || idx}-${idx}`} style={{ background: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
               <td style={{ padding: '0.4rem 0.5rem', whiteSpace: 'nowrap' }} dir="ltr">{formatDateClean(row.trans_date)}</td>
               <td style={{ padding: '0.4rem 0.5rem', fontWeight: 800, whiteSpace: 'nowrap' }}>{row.villa_name}</td>
@@ -961,21 +956,11 @@ export default function MultiVillaJobOrderReportModal({
               </div>
             </div>
 
-            <div style={{ background: 'rgba(56, 189, 248, 0.18)', padding: '0.8rem 0.95rem', borderRadius: '12px' }}>
-              <div style={{ fontSize: '11px', color: '#bae6fd', fontWeight: 800 }}>📄 فواتير المبيعات</div>
-              <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.2rem', color: '#7dd3fc', fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(t.invoicesTotal)}</div>
-            </div>
-
-            <div style={{ background: 'rgba(16, 185, 129, 0.22)', padding: '0.8rem 0.95rem', borderRadius: '12px' }}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', fontWeight: 800 }}>💰 المحصل الفعلي (قبض)</div>
-              <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.2rem', color: '#6ee7b7', fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(t.receiptsTotal)}</div>
-            </div>
-
             <div style={{ background: 'rgba(245, 158, 11, 0.22)', padding: '0.8rem 0.95rem', borderRadius: '12px' }}>
               <div style={{ fontSize: '11px', color: '#fef08a', fontWeight: 800 }}>⏳ عند العميل (مع الضمان)</div>
               <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.2rem', color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(t.laborNetAmount)}</div>
               <div style={{ fontSize: '11px', color: 'rgba(254,240,138,0.9)', fontWeight: 800, marginTop: '0.15rem', fontVariantNumeric: 'tabular-nums' }}>
-                متبقي: {formatCurrency(t.remainingWithRetention)} | ضمان: {formatCurrency(t.retentionAmount)}
+                ضمان الأعمال (10%): {formatCurrency(t.retentionAmount)}
               </div>
             </div>
 
@@ -983,7 +968,7 @@ export default function MultiVillaJobOrderReportModal({
               <div style={{ fontSize: '11px', color: '#ede9fe', fontWeight: 800 }}>✅ عند العميل (بعد خصم الضمان)</div>
               <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.2rem', color: '#ddd6fe', fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(t.netAfterRetention)}</div>
               <div style={{ fontSize: '11px', color: 'rgba(237,233,254,0.9)', fontWeight: 800, marginTop: '0.15rem', fontVariantNumeric: 'tabular-nums' }}>
-                متبقي: {formatCurrency(t.remainingAtClient)}{t.clientMaterialsAmount > 0 ? ` | خامات: ${formatCurrency(t.clientMaterialsAmount)}` : ''}
+                {t.clientMaterialsAmount > 0 ? `خامات عميل: ${formatCurrency(t.clientMaterialsAmount)}` : `سعر البنود: ${formatCurrency(t.grossContractAmount)}`}
               </div>
             </div>
 
@@ -1065,7 +1050,6 @@ export default function MultiVillaJobOrderReportModal({
                         <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>خامات العميل</th>
                         <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>مع الضمان</th>
                         <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>بعد الضمان</th>
-                        <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>المحصّل</th>
                         <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>تكلفة الشركة</th>
                         <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left' }}>المكسب (بعد الضمان)</th>
                       </tr>
@@ -1079,7 +1063,6 @@ export default function MultiVillaJobOrderReportModal({
                           <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums' }} dir="ltr">{formatCurrency(v.clientMaterialsAmount)}</td>
                           <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-warning, #d97706)' }} dir="ltr">{formatCurrency(v.laborNetAmount)}</td>
                           <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: '#7c3aed' }} dir="ltr">{formatCurrency(v.netAfterRetention)}</td>
-                          <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-positive, #059669)' }} dir="ltr">{formatCurrency(v.receiptsTotal)}</td>
                           <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-negative, #dc2626)' }} dir="ltr">{formatCurrency(v.companyActualCost)}</td>
                           <td style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', fontWeight: 900, color: v.profitAfterRetention >= 0 ? 'var(--status-positive, #059669)' : 'var(--status-negative, #dc2626)' }} dir="ltr">
                             {v.profitAfterRetention > 0 ? '+' : ''}{formatCurrency(v.profitAfterRetention)}
@@ -1107,7 +1090,6 @@ export default function MultiVillaJobOrderReportModal({
                       <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>مع الضمان</th>
                       <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>بعد الضمان</th>
                       <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>تكلفة الشركة</th>
-                      <th style={{ padding: '0.65rem 0.6rem', textAlign: 'left' }}>المحصّل</th>
                       <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left' }}>مكسب بعد الضمان</th>
                     </tr>
                   </thead>
@@ -1122,7 +1104,6 @@ export default function MultiVillaJobOrderReportModal({
                         <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-warning, #d97706)' }} dir="ltr">{formatCurrency(r.clientReceivable.laborNetAmount)}</td>
                         <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: '#7c3aed' }} dir="ltr">{formatCurrency(r.clientReceivable.netAfterRetention)}</td>
                         <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-negative, #dc2626)' }} dir="ltr">{formatCurrency(r.profitSummary.companyActualCost)}</td>
-                        <td style={{ padding: '0.65rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-positive, #059669)' }} dir="ltr">{formatCurrency(r.receiptsTotal)}</td>
                         <td style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', fontWeight: 900, color: r.profitSummary.profitAfterRetention >= 0 ? 'var(--status-positive, #059669)' : 'var(--status-negative, #dc2626)' }} dir="ltr">
                           {r.profitSummary.profitAfterRetention > 0 ? '+' : ''}{formatCurrency(r.profitSummary.profitAfterRetention)}
                         </td>
@@ -1137,7 +1118,6 @@ export default function MultiVillaJobOrderReportModal({
                       <td style={{ padding: '0.75rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-warning, #d97706)' }} dir="ltr">{formatCurrency(t.laborNetAmount)}</td>
                       <td style={{ padding: '0.75rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: '#7c3aed' }} dir="ltr">{formatCurrency(t.netAfterRetention)}</td>
                       <td style={{ padding: '0.75rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-negative, #dc2626)' }} dir="ltr">{formatCurrency(t.companyActualCost)}</td>
-                      <td style={{ padding: '0.75rem 0.6rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: 'var(--status-positive, #059669)' }} dir="ltr">{formatCurrency(t.receiptsTotal)}</td>
                       <td style={{ padding: '0.75rem 0.85rem', textAlign: 'left', fontVariantNumeric: 'tabular-nums', color: t.profitAfterRetention >= 0 ? 'var(--status-positive, #059669)' : 'var(--status-negative, #dc2626)' }} dir="ltr">
                         {t.profitAfterRetention > 0 ? '+' : ''}{formatCurrency(t.profitAfterRetention)}
                       </td>

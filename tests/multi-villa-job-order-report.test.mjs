@@ -124,11 +124,15 @@ test('aggregateMultiVillaJobOrderReport rolls up multiple villas and items witho
   assert.equal(result.totals.profitAfterRetention, 2144.74);
 });
 
-test('MultiVillaJobOrderReportModal is wired into both Job Orders and Reports pages', () => {
+test('MultiVillaJobOrderReportModal is wired into both Job Orders and Reports pages and excludes receipts/invoices', () => {
   const joPage = fs.readFileSync(path.join(process.cwd(), 'app', 'joborders', 'page.tsx'), 'utf8');
   const reportsPage = fs.readFileSync(path.join(process.cwd(), 'app', 'reports', 'page.tsx'), 'utf8');
+  const modalSrc = fs.readFileSync(path.join(process.cwd(), 'app', 'joborders', 'MultiVillaJobOrderReportModal.tsx'), 'utf8');
   assert.match(joPage, /MultiVillaJobOrderReportModal/);
   assert.match(joPage, /كشف حساب مجمع/);
   assert.match(reportsPage, /MultiVillaJobOrderReportModal/);
   assert.match(reportsPage, /كشف حساب أوامر الشغل/);
+  assert.match(modalSrc, /r\.trans_type !== 'فواتير' && r\.trans_type !== 'سندات قبض'/);
+  assert.doesNotMatch(modalSrc, /فواتير المبيعات/);
+  assert.doesNotMatch(modalSrc, /المحصل الفعلي/);
 });
