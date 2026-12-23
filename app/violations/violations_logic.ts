@@ -4,6 +4,11 @@ import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/lib/toast-context';
 import { fetchPaginatedData } from '@/lib/supabase-pagination';
+import { fetchAllSupabaseData } from '@/lib/helpers';
+import {
+    buildViolationRowsFromAllocations,
+    type ViolationAllocationTarget
+} from '@/lib/violationAllocations';
 
 export function useViolationsLogic() {
     const queryClient = useQueryClient();
@@ -13,35 +18,72 @@ export function useViolationsLogic() {
         queryClient.setQueryData(['violations'], (oldData: any[]) => {
             if (!oldData) return [];
             const stringIds = targetIds.map(String);
-            return oldData.map(row => 
-                stringIds.includes(String(row.id)) ? { ...row, ...updatedFields } : row 
+            return oldData.map(row =>
+                stringIds.includes(String(row.id)) ? { ...row, ...updatedFields } : row
             );
         });
     };
 
     const [globalSearch, setGlobalSearch] = useState('');
-    const deferredSearch = useDeferredValue(globalSearch); 
+    const deferredSearch = useDeferredValue(globalSearch);
     const [filterStatus, setFilterStatus] = useState('الكل');
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [editingRecord, setEditingRecord] = useState<any>(null);
 
     const { data: violations = [], isLoading: isFetching } = useQuery({
-        queryKey: ['violations'], 
+        queryKey: ['violations'],
         queryFn: async () => {
             const buildQuery = () => supabase
-                .from('violations') 
+                .from('violations')
                 .select(`
                     *,
                     partner:partners!partner_id(partner_type, name),
-                    project:projects!project_id(Property),
+                    project:projects!project_id(Property, unit_type),
+                    job_order:job_orders!job_order_id(order_number, boq_budget:boq_budget_id(work_item)),
                     debit_acc:accounts!violations_debit_account_id_fkey(name),
                     credit_acc:accounts!violations_credit_account_id_fkey(name)
                 `)
                 .order('date', { ascending: false })
                 .order('created_at', { ascending: false })
                 .order('id', { ascending: true });
-            return await fetchPaginatedData(buildQuery, 'id');
+            try {
+                return await fetchPaginatedData(buildQuery, 'id');
+            } catch {
+                const fallbackQuery = () => supabase
+                    .from('violations')
+                    .select(`
+                        *,
+                        partner:partners!partner_id(partner_type, name),
+                        project:projects!project_id(Property),
+                        debit_acc:accounts!violations_debit_account_id_fkey(name),
+                        credit_acc:accounts!violations_credit_account_id_fkey(name)
+                    `)
+                    .order('date', { ascending: false })
+                    .order('created_at', { ascending: false })
+                    .order('id', { ascending: true });
+                return await fetchPaginatedData(fallbackQuery, 'id');
+            }
+        }
+    });
+
+    const { data: projectsList = [] } = useQuery({
+        queryKey: ['violations_projects_list'],
+        queryFn: async () => {
+            return await fetchAllSupabaseData(supabase, 'projects', 'id, Property, project_name, unit_type', 'Property', true) || [];
+        }
+    });
+
+    const { data: jobOrdersList = [] } = useQuery({
+        queryKey: ['violations_job_orders_list'],
+        queryFn: async () => {
+            return await fetchAllSupabaseData(
+                supabase,
+                'job_orders',
+                'id, order_number, project_id, status, projects:project_id(Property, project_name, unit_type), boq_budget:boq_budget_id(work_item)',
+                'created_at',
+                false
+            ) || [];
         }
     });
 
@@ -52,11 +94,14 @@ export function useViolationsLogic() {
         }
         if (deferredSearch) {
             const lower = deferredSearch.toLowerCase().trim();
-            result = result.filter(v => 
+            result = result.filter(v =>
                 (v.emp_name?.toLowerCase().includes(lower)) ||
                 (v.partner?.name?.toLowerCase().includes(lower)) ||
                 (v.reason?.toLowerCase().includes(lower)) ||
-                (v.violation_type?.toLowerCase().includes(lower))
+                (v.violation_type?.toLowerCase().includes(lower)) ||
+                (v.site_name?.toLowerCase().includes(lower)) ||
+                (v.project?.Property?.toLowerCase().includes(lower)) ||
+                (v.job_order?.order_number?.toLowerCase().includes(lower))
             );
         }
         const sum = result.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
@@ -74,13 +119,13 @@ export function useViolationsLogic() {
                 const chunk = idsToPost.slice(i, i + chunkSize);
                 const { error } = await supabase.rpc('post_violations_bulk_journal', { violation_ids: chunk });
                 if (error) {
-                    queryClient.setQueryData(['violations'], previousData); 
+                    queryClient.setQueryData(['violations'], previousData);
                     throw error;
                 }
             }
         },
-        onSuccess: (data, ids) => {
-            showToast(`تم الترحيل وخصم المبالغ من ذمم ${ids.length} شريك`, 'success');
+        onSuccess: (_data, ids) => {
+            showToast(`تم الترحيل وخصم المبالغ من ذمم ${ids.length} سجل`, 'success');
             setSelectedIds([]);
             queryClient.invalidateQueries({ queryKey: ['violations'] });
         },
@@ -98,7 +143,7 @@ export function useViolationsLogic() {
                 const chunk = idsToSuspend.slice(i, i + chunkSize);
                 const { error } = await supabase.rpc('unpost_violations_bulk_journal', { violation_ids: chunk });
                 if (error) {
-                    queryClient.setQueryData(['violations'], previousData); 
+                    queryClient.setQueryData(['violations'], previousData);
                     throw error;
                 }
             }
@@ -119,24 +164,26 @@ export function useViolationsLogic() {
                     throw new Error("لا يمكن حذف مخالفة مرحلة. يرجى فك الترحيل أولاً.");
                 }
             }
-            
+
             const chunkSize = 50;
             for (let i = 0; i < ids.length; i += chunkSize) {
                 const chunk = ids.slice(i, i + chunkSize);
                 const { error } = await supabase.rpc('delete_violations_bulk', { p_ids: chunk });
                 if (error) throw error;
             }
-            return ids; 
+            return ids;
         },
         onSuccess: () => {
             showToast('تم الحذف بنجاح', 'success');
             setSelectedIds([]);
             queryClient.invalidateQueries({ queryKey: ['violations'] });
+            queryClient.invalidateQueries({ queryKey: ['job_orders'] });
+            queryClient.invalidateQueries({ queryKey: ['job_order_performance'] });
         },
         onError: (err: any) => showToast(`خطأ في الحذف: ${err.message}`, 'error')
     });
 
-    // 🧠 التوجيه المحاسبي الديناميكي الذكي
+    // 🧠 التوجيه المحاسبي الديناميكي الذكي + دعم التوزيع على عدة مشاريع وأوامر شغل
     const saveMutation = useMutation({
         mutationFn: async (payload: any) => {
             if (payload.id) {
@@ -145,18 +192,30 @@ export function useViolationsLogic() {
                     throw new Error("لا يمكن تعديل مخالفة مرحلة. يرجى فك الترحيل أولاً.");
                 }
             }
-            const { partner, project, debit_acc, credit_acc, ...cleanPayload } = payload;
-            
-            if (cleanPayload.project_id && !cleanPayload.job_order_id) {
+
+            const {
+                partner,
+                project,
+                job_order,
+                debit_acc,
+                credit_acc,
+                allocations: rawAllocations,
+                selected_project_ids,
+                ...cleanPayload
+            } = payload;
+
+            const allocations: ViolationAllocationTarget[] = Array.isArray(rawAllocations) ? rawAllocations : [];
+
+            if (allocations.length === 0 && cleanPayload.project_id && !cleanPayload.job_order_id) {
                 throw new Error("يرجى اختيار أمر الشغل عشان الجزاء يتحمّل عليه");
             }
 
-            // الحسابات بالكود جوه الشركة المفتوحة (مش أرقام ثابتة من شركة واحدة):
+            // الحسابات بالكود جوه الشركة المفتوحة:
             // المدين دايماً 216 (رواتب وأجور مستحقة)، والدائن حسب نوع الحركة
-            const creditCode = cleanPayload.violation_type === 'استقطاع سكن' ? '45'      // إيرادات استرداد مصاريف السكن
-                : cleanPayload.violation_type === 'سداد سلفة عمالة' ? '127'             // سلف عمالة الموقع
-                : cleanPayload.violation_type === 'سداد سلفة موظفين' ? '128'            // سلف موظفين الشركة
-                : '46';                                                                 // إيراد خصومات وجزاءات
+            const creditCode = cleanPayload.violation_type === 'استقطاع سكن' ? '45'
+                : cleanPayload.violation_type === 'سداد سلفة عمالة' ? '127'
+                : cleanPayload.violation_type === 'سداد سلفة موظفين' ? '128'
+                : '46';
             const { data: accs, error: accErr } = await supabase.from('accounts').select('id, code').in('code', ['216', creditCode]);
             if (accErr) throw accErr;
             const FIXED_DEBIT_ID = accs?.find((a: any) => a.code === '216')?.id;
@@ -165,25 +224,48 @@ export function useViolationsLogic() {
                 throw new Error(`الحساب رقم ${!FIXED_DEBIT_ID ? '216' : creditCode} مش موجود في دليل حسابات الشركة المفتوحة`);
             }
 
-            const finalPayload = {
+            const baseRecord = {
                 ...cleanPayload,
                 debit_account_id: FIXED_DEBIT_ID,
                 credit_account_id: dynamicCreditId,
                 is_posted: cleanPayload.id ? cleanPayload.is_posted : false
             };
 
-            if (finalPayload.id) {
-                const { error } = await supabase.from('violations').update(finalPayload).eq('id', finalPayload.id);
+            const rowsToSave = buildViolationRowsFromAllocations(baseRecord, allocations);
+
+            if (cleanPayload.id) {
+                const [firstRow, ...extraRows] = rowsToSave;
+                const { id: existingId, ...updateFields } = firstRow;
+                const { error } = await supabase.from('violations').update(updateFields).eq('id', cleanPayload.id);
                 if (error) throw error;
+
+                if (extraRows.length > 0) {
+                    const insertExtras = extraRows.map(({ id: _ignored, ...rest }) => ({
+                        ...rest,
+                        is_posted: false,
+                    }));
+                    const { error: extraErr } = await supabase.from('violations').insert(insertExtras);
+                    if (extraErr) throw extraErr;
+                }
             } else {
-                const { error } = await supabase.from('violations').insert([finalPayload]);
+                const insertRows = rowsToSave.map(({ id: _ignored, ...rest }) => rest);
+                const { error } = await supabase.from('violations').insert(insertRows);
                 if (error) throw error;
             }
+
+            return rowsToSave.length;
         },
-        onSuccess: () => {
-            showToast('تم الحفظ والتوجيه المحاسبي بنجاح', 'success');
+        onSuccess: (count) => {
+            showToast(
+                count && count > 1
+                    ? `تم حفظ وتوزيع الخصم على ${count} أمر شغل بنجاح`
+                    : 'تم الحفظ والتوجيه المحاسبي بنجاح',
+                'success'
+            );
             setIsEditModalOpen(false);
             queryClient.invalidateQueries({ queryKey: ['violations'] });
+            queryClient.invalidateQueries({ queryKey: ['job_orders'] });
+            queryClient.invalidateQueries({ queryKey: ['job_order_performance'] });
         },
         onError: (err: any) => showToast(`خطأ في الحفظ: ${err.message}`, 'error')
     });
@@ -192,6 +274,8 @@ export function useViolationsLogic() {
 
     return {
         data: displayedViolations,
+        projectsList,
+        jobOrdersList,
         isLoading: isTotalLoading,
         totals: { totalSum, totalCount },
         actions: {
@@ -199,21 +283,46 @@ export function useViolationsLogic() {
             setFilterStatus,
             setSelectedIds,
             handleEdit: (record: any = null) => {
-                if (record) setEditingRecord(record);
-                else setEditingRecord({ 
-                    date: new Date().toISOString().split('T')[0], 
-                    emp_name: '', 
-                    amount: 0, 
-                    is_posted: false,
-                    violation_type: 'غرامة' // القيمة الافتراضية
-                });
+                if (record) {
+                    const initialAllocations: ViolationAllocationTarget[] =
+                        record.project_id && record.job_order_id
+                            ? [{
+                                project_id: String(record.project_id),
+                                site_name: String(record.project?.Property || record.site_name || 'مشروع'),
+                                job_order_id: String(record.job_order_id),
+                                order_number: record.job_order?.order_number || '',
+                                work_item: record.job_order?.boq_budget?.work_item || '',
+                                amount: Number(record.amount || 0),
+                            }]
+                            : [];
+                    setEditingRecord({
+                        ...record,
+                        selected_project_ids: record.project_id ? [String(record.project_id)] : [],
+                        allocations: initialAllocations,
+                    });
+                } else {
+                    setEditingRecord({
+                        date: new Date().toISOString().split('T')[0],
+                        emp_name: '',
+                        amount: 0,
+                        is_posted: false,
+                        violation_type: 'غرامة',
+                        selected_project_ids: [],
+                        allocations: [],
+                    });
+                }
                 setIsEditModalOpen(true);
             },
             handleSave: () => saveMutation.mutate(editingRecord),
             handlePost: () => postMutation.mutate(selectedIds),
             handleUnpost: () => unpostMutation.mutate(selectedIds),
             handleDelete: async () => { if (confirm('تأكيد الحذف؟')) deleteMutation.mutate(selectedIds); },
-            handleEmployeeSelect: (v: any) => setEditingRecord({ ...editingRecord, emp_name: v?.name || v, partner_id: v?.id || null, profession: v?.partner_type || '' })
+            handleEmployeeSelect: (v: any) => setEditingRecord((prev: any) => ({
+                ...prev,
+                emp_name: v?.name || v,
+                partner_id: v?.id || null,
+                profession: v?.partner_type || ''
+            }))
         },
         state: { selectedIds, filterStatus, isEditModalOpen, editingRecord, setIsEditModalOpen, setEditingRecord }
     };
