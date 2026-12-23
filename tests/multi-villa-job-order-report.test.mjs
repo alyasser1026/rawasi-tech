@@ -19,7 +19,7 @@ const sampleJobOrders = [
     retention_percent: 10,
     status: 'جاري التنفيذ',
     executor_type: 'تنفيذ ذاتي',
-    projects: { Property: 'فيلا 657' },
+    projects: { Property: 'فيلا 657', unit_type: 'AE' },
     boq_budget: {
       work_item: 'تأسيس حوائط وأسقف دهان (3 سكينة معجون)',
       contract_quantity: 600.19,
@@ -40,7 +40,7 @@ const sampleJobOrders = [
     retention_percent: 10,
     status: 'مكتمل',
     executor_type: 'تنفيذ ذاتي',
-    projects: { Property: 'فيلا 657' },
+    projects: { Property: 'فيلا 657', unit_type: 'AE' },
     boq_budget: {
       work_item: 'أعمال تقفيل مساطر',
       contract_quantity: 600.19,
@@ -133,6 +133,7 @@ test('aggregateMultiVillaJobOrderReport rolls up multiple villas and items witho
 
   const villa657 = result.byVilla.find((v) => v.projectId === 'p-657');
   assert.ok(villa657);
+  assert.equal(villa657.villaName, 'فيلا 657 (AE)');
   assert.equal(villa657.laborTotal, 800);
   assert.equal(villa657.materialsTotal, 960);
   assert.equal(villa657.clientMaterialsAmount, 960);

@@ -94,7 +94,7 @@ export default function MultiVillaJobOrderReportModal({
           'job_orders',
           `
             *,
-            projects:project_id(project_name, Property),
+            projects:project_id(project_name, Property, unit_type),
             partners!job_orders_contractor_id_fkey(name),
             boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, actual_quantity, completed_percentage, execution_status, unit, start_date, end_date, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost, tech_count, tech_days, tech_daily_wage, helper_count, helper_days, helper_daily_wage, labor_days, subcontractor_rebar_cost, subcontractor_concrete_cost, subcontractor_other_cost),
             contractor_assignments:contractor_assignments!contractor_assignments_job_order_id_fkey(
@@ -112,7 +112,7 @@ export default function MultiVillaJobOrderReportModal({
           const fallback = await fetchAllSupabaseData(
             supabase,
             'job_orders',
-            `*, projects:project_id(project_name, Property), partners!job_orders_contractor_id_fkey(name), boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, unit, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost, tech_count, tech_days, tech_daily_wage, helper_count, helper_days, helper_daily_wage, labor_days)`,
+            `*, projects:project_id(project_name, Property, unit_type), partners!job_orders_contractor_id_fkey(name), boq_budget:boq_budget_id(id, work_item, budget_code, Property, contract_quantity, unit, total_contract_amount, unit_contract_price, estimated_labor_cost, estimated_material_cost, estimated_subcontractor_cost, estimated_expenses_cost, tech_count, tech_days, tech_daily_wage, helper_count, helper_days, helper_daily_wage, labor_days)`,
             'created_at',
             false
           );
@@ -441,10 +441,29 @@ export default function MultiVillaJobOrderReportModal({
       }}
     >
       <style>{`
+        #multi-villa-jo-printable thead th {
+          color: #ffffff !important;
+          background-color: #1e293b !important;
+          font-weight: 900 !important;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+        #multi-villa-jo-printable .mv-villa-ledger-table thead th {
+          background-color: #334155 !important;
+          color: #ffffff !important;
+        }
         @media print {
           @page { size: A4 landscape; margin: 10mm 12mm; }
           html, body { background: #ffffff !important; color: #0f172a !important; }
           #multi-villa-jo-printable { box-shadow: none !important; padding: 0 !important; }
+          #multi-villa-jo-printable thead th {
+            color: #ffffff !important;
+            background-color: #1e293b !important;
+          }
+          #multi-villa-jo-printable .mv-villa-ledger-table thead th {
+            background-color: #334155 !important;
+            color: #ffffff !important;
+          }
           table { page-break-inside: auto !important; }
           tr { page-break-inside: avoid !important; }
           thead { display: table-header-group !important; }
@@ -553,11 +572,11 @@ export default function MultiVillaJobOrderReportModal({
       </table>
 
       {/* Unified Detailed Ledger Grouped Per Villa */}
-      <h4 style={{ margin: '1.15rem 0 0.6rem', fontSize: '13px', fontWeight: 900, color: '#0f172a' }}>
+      <h4 style={{ margin: '1.15rem 0 0.6rem', fontSize: '13px', fontWeight: 900, color: '#0f172a', pageBreakAfter: 'avoid' }}>
         2) كشف الحركات التفصيلي حسب كل فيلا ({report.byVilla.length} فيلا — {visibleUnifiedLedger.length} حركة)
       </h4>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
-        {report.byVilla.map((villa) => {
+      <div style={{ display: 'block' }}>
+        {report.byVilla.map((villa, villaIdx) => {
           const villaMovements = visibleUnifiedLedger.filter(
             (r) => (r.project_id || r.villa_name) === villa.projectId
           );
@@ -567,58 +586,64 @@ export default function MultiVillaJobOrderReportModal({
               key={villa.projectId}
               style={{
                 border: '1.5px solid #cbd5e1',
-                borderRadius: '12px',
-                overflow: 'hidden',
+                borderRadius: '10px',
+                overflow: 'visible',
                 background: '#ffffff',
+                marginBottom: '1.15rem',
+                pageBreakBefore: villaIdx > 0 ? 'auto' : 'auto',
               }}
             >
-              {/* ترويسة وسامري الفيلا داخل الإطار */}
-              <div style={{ background: '#f8fafc', padding: '0.75rem 0.9rem', borderBottom: '1px solid #cbd5e1', pageBreakInside: 'avoid' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
-                  <div style={{ fontSize: '13px', fontWeight: 900, color: '#0f172a' }}>
+              {/* ترويسة وسامري الفيلا داخل الإطار — جدول ثابت لضمان الظهور الكامل في طباعة PDF */}
+              <div style={{ background: '#f8fafc', padding: '0.7rem 0.85rem', borderBottom: '1.5px solid #cbd5e1', pageBreakInside: 'avoid', breakInside: 'avoid', pageBreakAfter: 'avoid', breakAfter: 'avoid' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
+                  <div style={{ fontSize: '13.5px', fontWeight: 900, color: '#0f172a' }}>
                     🏢 {villa.villaName}
                   </div>
                   <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#475569' }}>
                     {villa.ordersCount} أمر شغل • {villaMovements.length} حركة
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0.45rem' }}>
-                  <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.45rem 0.5rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '9.5px', color: '#64748b', fontWeight: 800 }}>المتعاقد عليه</div>
-                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#0f172a' }} dir="ltr">{formatCurrency(villa.grossContractAmount)}</div>
-                  </div>
-                  <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '8px', padding: '0.45rem 0.5rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '9.5px', color: '#5b21b6', fontWeight: 800 }}>بعد الخصم (خامات + 10%)</div>
-                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#6d28d9' }} dir="ltr">{formatCurrency(villa.netAfterRetention)}</div>
-                    <div style={{ fontSize: '8.5px', color: '#6b21a8', fontWeight: 700 }}>خامات: {formatCurrency(villa.clientMaterialsAmount)} | ضمان: {formatCurrency(villa.retentionAmount)}</div>
-                  </div>
-                  <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '0.45rem 0.5rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '9.5px', color: '#1e40af', fontWeight: 800 }}>العمالة اليومية</div>
-                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#1d4ed8' }} dir="ltr">{formatCurrency(villa.laborTotal)}</div>
-                    <div style={{ fontSize: '8.5px', color: '#1e3a8a', fontWeight: 700 }}>
-                      {formatDaysNum(villa.laborDays)} يوم{villa.subClaimsTotal > 0 ? ` | مقاولين: ${formatCurrency(villa.subClaimsTotal)}` : ''}
-                    </div>
-                  </div>
-                  <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', padding: '0.45rem 0.5rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '9.5px', color: '#9a3412', fontWeight: 800 }}>الخامات</div>
-                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#c2410c' }} dir="ltr">{formatCurrency(villa.materialsTotal)}</div>
-                  </div>
-                  <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '8px', padding: '0.45rem 0.5rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '9.5px', color: '#6b21a8', fontWeight: 800 }}>المصروفات</div>
-                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#7e22ce' }} dir="ltr">{formatCurrency(villa.expensesTotal)}</div>
-                  </div>
-                  <div style={{ background: villa.profitAfterRetention >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${villa.profitAfterRetention >= 0 ? '#bbf7d0' : '#fecaca'}`, borderRadius: '8px', padding: '0.45rem 0.5rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '9.5px', color: villa.profitAfterRetention >= 0 ? '#166534' : '#991b1b', fontWeight: 800 }}>مكسب الفيلا</div>
-                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: villa.profitAfterRetention >= 0 ? '#16a34a' : '#dc2626' }} dir="ltr">
-                      {villa.profitAfterRetention > 0 ? '+' : ''}{formatCurrency(villa.profitAfterRetention)}
-                    </div>
-                    <div style={{ fontSize: '8.5px', color: '#475569', fontWeight: 700 }}>مع الضمان: {formatCurrency(villa.profitWithRetention)}</div>
-                  </div>
-                </div>
+                <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: '5px 0', margin: '0 -5px' }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.45rem 0.4rem', textAlign: 'center', verticalAlign: 'top' }}>
+                        <div style={{ fontSize: '9.5px', color: '#64748b', fontWeight: 800 }}>المتعاقد عليه</div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#0f172a', marginTop: '2px' }} dir="ltr">{formatCurrency(villa.grossContractAmount)}</div>
+                      </td>
+                      <td style={{ background: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: '8px', padding: '0.45rem 0.4rem', textAlign: 'center', verticalAlign: 'top' }}>
+                        <div style={{ fontSize: '9.5px', color: '#5b21b6', fontWeight: 800 }}>بعد الخصم (خامات + 10%)</div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#6d28d9', marginTop: '2px' }} dir="ltr">{formatCurrency(villa.netAfterRetention)}</div>
+                        <div style={{ fontSize: '8.5px', color: '#6b21a8', fontWeight: 700, marginTop: '2px' }}>خامات: {formatCurrency(villa.clientMaterialsAmount)} | ضمان: {formatCurrency(villa.retentionAmount)}</div>
+                      </td>
+                      <td style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '0.45rem 0.4rem', textAlign: 'center', verticalAlign: 'top' }}>
+                        <div style={{ fontSize: '9.5px', color: '#1e40af', fontWeight: 800 }}>العمالة اليومية</div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#1d4ed8', marginTop: '2px' }} dir="ltr">{formatCurrency(villa.laborTotal)}</div>
+                        <div style={{ fontSize: '8.5px', color: '#1e3a8a', fontWeight: 700, marginTop: '2px' }}>
+                          {formatDaysNum(villa.laborDays)} يوم{villa.subClaimsTotal > 0 ? ` | مقاولين: ${formatCurrency(villa.subClaimsTotal)}` : ''}
+                        </div>
+                      </td>
+                      <td style={{ background: '#fff7ed', border: '1px solid #fdba74', borderRadius: '8px', padding: '0.45rem 0.4rem', textAlign: 'center', verticalAlign: 'top' }}>
+                        <div style={{ fontSize: '9.5px', color: '#9a3412', fontWeight: 800 }}>الخامات</div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#c2410c', marginTop: '2px' }} dir="ltr">{formatCurrency(villa.materialsTotal)}</div>
+                      </td>
+                      <td style={{ background: '#faf5ff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.45rem 0.4rem', textAlign: 'center', verticalAlign: 'top' }}>
+                        <div style={{ fontSize: '9.5px', color: '#6b21a8', fontWeight: 800 }}>المصروفات</div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#7e22ce', marginTop: '2px' }} dir="ltr">{formatCurrency(villa.expensesTotal)}</div>
+                      </td>
+                      <td style={{ background: villa.profitAfterRetention >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${villa.profitAfterRetention >= 0 ? '#86efac' : '#fca5a5'}`, borderRadius: '8px', padding: '0.45rem 0.4rem', textAlign: 'center', verticalAlign: 'top' }}>
+                        <div style={{ fontSize: '9.5px', color: villa.profitAfterRetention >= 0 ? '#166534' : '#991b1b', fontWeight: 800 }}>مكسب الفيلا</div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 900, color: villa.profitAfterRetention >= 0 ? '#16a34a' : '#dc2626', marginTop: '2px' }} dir="ltr">
+                          {villa.profitAfterRetention > 0 ? '+' : ''}{formatCurrency(villa.profitAfterRetention)}
+                        </div>
+                        <div style={{ fontSize: '8.5px', color: '#475569', fontWeight: 700, marginTop: '2px' }}>مع الضمان: {formatCurrency(villa.profitWithRetention)}</div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
 
               {/* جدول حركات الفيلا */}
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px', textAlign: 'right' }}>
+              <table className="mv-villa-ledger-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px', textAlign: 'right' }}>
                 <thead>
                   <tr style={{ background: '#334155', color: '#ffffff' }}>
                     <th style={{ padding: '0.42rem 0.5rem' }}>التاريخ</th>

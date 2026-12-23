@@ -125,12 +125,23 @@ export interface MultiVillaReportAggregation {
   };
 }
 
+export function formatVillaDisplayName(jo: any): string {
+  const baseName = String(
+    jo?.projects?.Property || jo?.projects?.project_name || jo?.boq_budget?.Property || 'مشروع غير محدد'
+  ).trim();
+  const unitType = String(jo?.projects?.unit_type || '').trim();
+  if (unitType && !baseName.includes(`(${unitType})`)) {
+    return `${baseName} (${unitType})`;
+  }
+  return baseName;
+}
+
 export function extractDistinctVillas(jobOrders: any[]): Array<{ id: string; name: string; count: number }> {
   const map = new Map<string, { id: string; name: string; count: number }>();
   for (const jo of jobOrders || []) {
     const pid = String(jo?.project_id || '');
     if (!pid) continue;
-    const name = String(jo?.projects?.Property || jo?.projects?.project_name || jo?.boq_budget?.Property || 'مشروع غير محدد').trim();
+    const name = formatVillaDisplayName(jo);
     const existing = map.get(pid);
     if (existing) {
       existing.count += 1;
@@ -229,7 +240,7 @@ export function aggregateMultiVillaJobOrderReport(params: {
       job_order_id: joId,
       order_number: String(jo.order_number || 'JO'),
       project_id: String(jo.project_id || ''),
-      villa_name: String(jo?.projects?.Property || jo?.projects?.project_name || jo?.boq_budget?.Property || 'مشروع غير محدد'),
+      villa_name: formatVillaDisplayName(jo),
       work_item: String(jo?.boq_budget?.work_item || jo?.job_order_name || 'بند عام'),
     };
     unifiedLedger.push(enriched);
@@ -315,7 +326,7 @@ export function aggregateMultiVillaJobOrderReport(params: {
   for (const jo of jobOrders) {
     const joId = String(jo.id);
     const joLedger = ledgerByJo.get(joId) || [];
-    const villaName = String(jo?.projects?.Property || jo?.projects?.project_name || jo?.boq_budget?.Property || 'مشروع غير محدد');
+    const villaName = formatVillaDisplayName(jo);
     const workItem = String(jo?.boq_budget?.work_item || jo?.job_order_name || 'بند عام');
     distinctWorkItems.add(workItem);
 

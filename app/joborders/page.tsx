@@ -401,6 +401,11 @@ export default function JobOrdersPage() {
                         }}
                       >
                         {row.projects?.Property || row.projects?.project_name || 'مشروع غير محدد'}
+                        {row.projects?.unit_type ? (
+                          <span style={{ marginRight: '0.35rem', fontSize: 'var(--fs-xs, 12px)', fontWeight: 800, color: 'var(--accent-ink, #ea580c)' }}>
+                            ({row.projects.unit_type})
+                          </span>
+                        ) : null}
                       </h3>
                     </div>
 
