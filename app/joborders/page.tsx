@@ -17,7 +17,7 @@ import JobOrderModal from './JobOrderModal';
 import JobOrderLedgerModal from './JobOrderLedgerModal'; 
 import MultiVillaJobOrderReportModal from './MultiVillaJobOrderReportModal';
 import LoadingScreen from '@/components/LoadingScreen';
-import { HardHat, Handshake, Activity, CircleCheck, CirclePause, ClipboardList, Building2, BookOpen, Edit3, CheckCircle2, Clock, Wallet, Layers } from 'lucide-react';
+import { HardHat, Handshake, Activity, CircleCheck, CirclePause, ClipboardList, Building2, BookOpen, Edit3, CheckCircle2, Clock, Wallet, Layers, AlertTriangle } from 'lucide-react';
 import { computeJobOrderProgressAndTimeline } from '@/lib/jobOrderProgress';
 import { resolveJobOrderTargetBudget, roundMoney2 } from '@/lib/projectBudgetCalculations';
 import { formatCompactCurrency } from '@/lib/helpers';
@@ -122,6 +122,13 @@ export default function JobOrdersPage() {
               hint: logic.kpis.clientCollectedTotal > 0
                 ? `صافي بعد الضمان ${formatCompactCurrency(logic.kpis.clientNetAfterRetention)} − محصّل ${formatCompactCurrency(logic.kpis.clientCollectedTotal)}`
                 : `البند ${formatCompactCurrency(logic.kpis.clientGrossContract)} − خامات ${formatCompactCurrency(logic.kpis.clientMaterialsTotal)} − ضمان ${formatCompactCurrency(logic.kpis.clientRetentionTotal)}`,
+            },
+            {
+              label: 'الخصومات / الجزاءات',
+              amount: logic.kpis.totalViolations,
+              tone: 'danger',
+              icon: <AlertTriangle />,
+              hint: 'تُخصم تلقائياً من تكلفة أوامر الشغل',
             },
           ]} />
         }
@@ -604,6 +611,15 @@ export default function JobOrdersPage() {
                         <span style={{ fontWeight: 700 }}>منصرف عمالة وخامات</span>
                         <span style={{ color: 'var(--status-negative, #dc2626)', fontWeight: 800 }} dir="ltr">
                           - {materialsAndExpenses.toLocaleString()} {currencySymbol()}
+                        </span>
+                      </div>
+                    )}
+
+                    {Number(row.violations_total || 0) > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-secondary)' }}>
+                        <span style={{ fontWeight: 800 }}>خصومات / جزاءات (تُخفض التكلفة)</span>
+                        <span style={{ color: 'var(--status-positive, #059669)', fontWeight: 900, fontVariantNumeric: 'tabular-nums' }} dir="ltr">
+                          - {Number(row.violations_total).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol()}
                         </span>
                       </div>
                     )}

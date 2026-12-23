@@ -1596,6 +1596,16 @@ export default function JobOrderLedgerModal({ isOpen, onClose, jobOrder }: any) 
                             </div>
                         </div>
 
+                        <div style={{ background: 'rgba(225, 29, 72, 0.2)', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid rgba(251, 113, 133, 0.4)' }}>
+                            <div style={{ fontSize: '11px', color: '#fecdd3', fontWeight: 800 }}>⚖️ الخصومات / الجزاءات</div>
+                            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#fda4af', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatCurrency(metrics.penaltiesTotal)}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'rgba(254, 205, 211, 0.85)', fontWeight: 700, marginTop: '0.15rem' }}>
+                                تُخصم من تكلفة الأمر
+                            </div>
+                        </div>
+
                         <div style={{ background: 'rgba(244, 63, 94, 0.22)', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid rgba(251, 113, 133, 0.45)' }}>
                             <div style={{ fontSize: '11px', color: '#fecdd3', fontWeight: 800 }}>🛑 إجمالي التكلفة الفعلية للأمر</div>
                             <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.25rem', color: '#fda4af' }}>

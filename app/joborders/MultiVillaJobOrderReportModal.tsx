@@ -619,7 +619,7 @@ export default function MultiVillaJobOrderReportModal({
                         <div style={{ fontSize: '9.5px', color: '#1e40af', fontWeight: 800 }}>العمالة اليومية</div>
                         <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#1d4ed8', marginTop: '2px' }} dir="ltr">{formatCurrency(villa.laborTotal)}</div>
                         <div style={{ fontSize: '8.5px', color: '#1e3a8a', fontWeight: 700, marginTop: '2px' }}>
-                          {formatDaysNum(villa.laborDays)} يوم{villa.subClaimsTotal > 0 ? ` | مقاولين: ${formatCurrency(villa.subClaimsTotal)}` : ''}
+                          {formatDaysNum(villa.laborDays)} يوم{villa.subClaimsTotal > 0 ? ` | مقاولين: ${formatCurrency(villa.subClaimsTotal)}` : ''}{villa.penaltiesTotal > 0 ? ` | خصومات: -${formatCurrency(villa.penaltiesTotal)}` : ''}
                         </div>
                       </td>
                       <td style={{ background: '#fff7ed', border: '1px solid #fdba74', borderRadius: '8px', padding: '0.45rem 0.4rem', textAlign: 'center', verticalAlign: 'top' }}>
@@ -1055,6 +1055,16 @@ export default function MultiVillaJobOrderReportModal({
               </div>
             </div>
 
+            <div style={{ background: 'rgba(225, 29, 72, 0.2)', padding: '0.8rem 0.95rem', borderRadius: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#fecdd3', fontWeight: 800 }}>⚖️ الخصومات / الجزاءات</div>
+              <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.2rem', color: '#fda4af', fontVariantNumeric: 'tabular-nums' }}>
+                {formatCurrency(t.penaltiesTotal)}
+              </div>
+              <div style={{ fontSize: '11px', color: 'rgba(254,205,211,0.85)', fontWeight: 700, marginTop: '0.15rem' }}>
+                تُخصم من تكلفة الأوامر
+              </div>
+            </div>
+
             <div style={{ background: 'rgba(244, 63, 94, 0.22)', padding: '0.8rem 0.95rem', borderRadius: '12px' }}>
               <div style={{ fontSize: '11px', color: '#fecdd3', fontWeight: 800 }}>🛑 إجمالي التكلفة الفعلية</div>
               <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 900, marginTop: '0.2rem', color: '#fda4af', fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(t.totalActualCost)}</div>
@@ -1288,7 +1298,7 @@ export default function MultiVillaJobOrderReportModal({
                             {formatCurrency(villa.laborTotal)}
                           </div>
                           <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)', fontWeight: 700, marginTop: '0.1rem' }}>
-                            {formatDaysNum(villa.laborDays)} يومية{villa.subClaimsTotal > 0 ? ` | مقاولين: ${formatCurrency(villa.subClaimsTotal)}` : ''}
+                            {formatDaysNum(villa.laborDays)} يومية{villa.subClaimsTotal > 0 ? ` | مقاولين: ${formatCurrency(villa.subClaimsTotal)}` : ''}{villa.penaltiesTotal > 0 ? ` | خصومات: -${formatCurrency(villa.penaltiesTotal)}` : ''}
                           </div>
                         </div>
 

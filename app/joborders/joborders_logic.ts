@@ -179,6 +179,32 @@ export function useJobOrdersLogic() {
         return map;
     }, [clientMaterialReceipts]);
 
+    // 6. جلب الخصومات / الجزاءات المرتبطة بأوامر الشغل لعرضها في السامري
+    const { data: jobOrderViolations = [] } = useQuery({
+        queryKey: ['job_orders_violations'],
+        queryFn: async () => {
+            try {
+                return await fetchAllSupabaseData(
+                    supabase,
+                    'violations',
+                    'id, job_order_id, amount, is_deleted'
+                ) || [];
+            } catch {
+                return [];
+            }
+        }
+    });
+
+    const violationsByJobOrder = useMemo(() => {
+        const map = new Map<string, number>();
+        (jobOrderViolations || []).forEach((v: any) => {
+            if (!v?.job_order_id || v.is_deleted === true) return;
+            const key = String(v.job_order_id);
+            map.set(key, roundMoney2((map.get(key) || 0) + Number(v.amount || 0)));
+        });
+        return map;
+    }, [jobOrderViolations]);
+
     const collectedByJobOrder = useMemo(() => {
         const map = new Map<string, number>();
         (jobOrderReceipts || []).forEach((rv: any) => {
@@ -261,10 +287,11 @@ export function useJobOrdersLogic() {
                 total_allocated_overhead: totalAllocatedOverhead, // المصروفات العامة المحملة على أمر الشغل
                 effective_cost_with_overhead: roundMoney2(effectiveCost),
                 final_effective_cost: finalEffectiveCost, // إجمالي التكلفة الفعلية متضمناً العمالة والخامات والمستخلصات المعتمدة
+                violations_total: violationsByJobOrder.get(String(jo.id)) || 0, // إجمالي الخصومات / الجزاءات على أمر الشغل
                 client_receivable: clientReceivable // صافي المستحق طرف العميل بعد خصم الخامات ثم خصم 10% ضمان أعمال من شغل اليد
             }; 
         });
-    }, [baseJobOrders, joPerformance, generalAllocations, clientMaterialsByJobOrder, collectedByJobOrder]);
+    }, [baseJobOrders, joPerformance, generalAllocations, clientMaterialsByJobOrder, collectedByJobOrder, violationsByJobOrder]);
 
     const allFiltered = useMemo(() => {
         if (!mergedJobOrders) return [];
@@ -348,6 +375,7 @@ export function useJobOrdersLogic() {
             clientCollectedTotal: clientSummary.collectedAmount,
             clientRemainingWithRetention: clientSummary.remainingWithRetention,
             clientReceivableRemaining: clientSummary.remainingAtClient,
+            totalViolations: roundMoney2(allFiltered.reduce((sum: number, i: any) => sum + Number(i.violations_total || 0), 0)),
         };
     }, [allFiltered]);
 
